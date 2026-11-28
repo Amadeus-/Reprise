@@ -101,9 +101,15 @@ set /p "DORUN=Launch Reprise now? [y/N]: "
 if /i not "%DORUN%"=="Y" goto :norun
 echo.
 call "C:\Dev\+MuseScore+\+Run (dev)+.bat" %BTTOKEN%
-goto :eof
+REM Build was verified OK at :afterbuild, so force a clean 0 here: the deploy/launch
+REM prompts use "set /p", which leaves errorlevel 1 when the user just presses ENTER
+REM (no input). Falling through to "goto :eof" would RETURN that 1 on a GREEN build and
+REM false-fail a caller's "if errorlevel 1" push-gate (+Update). See build-gotchas.
+exit /b 0
 :norun
 
 echo.
 pause
-goto :eof
+REM Success path (build verified OK at :afterbuild): return 0 so the declined-launch
+REM "set /p" leftover errorlevel 1 can't false-fail a caller's push-gate (+Update).
+exit /b 0
