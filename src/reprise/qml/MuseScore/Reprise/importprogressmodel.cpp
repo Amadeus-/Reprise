@@ -668,6 +668,13 @@ void ImportProgressModel::openImported(const QString& outputPath)
     //! incomplete / over-long measures, and the Bad-timing navigator now surfaces every one of them as a clickable
     //! worklist row -- so the modal corruption dialog on open would be a duplicate notification. One-shot, honoured only
     //! by this open (ordinary File > Open of a .repr/.mscz still shows the dialog). See OpenProjectScenario::loadWithFallback.
+    //! Reprise 0.18.4: force MuseScore's DEFAULT typefaces for this scan import, so Audiveris's declared fonts -- notably a
+    //! sans-serif lyric-font in its MusicXML <defaults>, which would otherwise bake into lyricsOdd/EvenFontFace and leave
+    //! lyrics mismatched against the Edwin used everywhere else -- are IGNORED, and lyrics/text use the clean style defaults
+    //! (Edwin). The font analog of the scan-geometry strip above. Import-scoped override (does NOT write the user's global
+    //! MusicXML preference); mirrors consoleapp.cpp's --import useDefaultFont path.
+    musicXmlConfiguration()->setNeedUseDefaultFontOverride(true);
+
     const QUrl url = QUrl::fromLocalFile(pathToOpen);
     openProjectScenario()->openProject(muse::rcommand::Params{
         { "url", muse::Val(url.toString()) },
@@ -750,7 +757,8 @@ void ImportProgressModel::autoSaveImportedAsRepr()
     const std::string proofingScanSuffix = deskewed ? QFileInfo(consumed).suffix().toLower().toStdString() : std::string();
 
     project->setReprBundleInfo(io::path_t(m_sourcePath), suffix.toStdString(), importJson,
-                               proofingScanPath, proofingScanSuffix);
+                               proofingScanPath, proofingScanSuffix,
+                               m_runner ? m_runner->deskewAnglesDeg() : std::vector<double>());
 
     const io::path_t reprPath(candidate);
     const muse::Ret ret = project->save(reprPath, project::SaveMode::SaveAs);

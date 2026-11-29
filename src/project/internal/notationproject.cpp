@@ -739,7 +739,8 @@ void NotationProject::flushReprViewStateOnClose()
 
 void NotationProject::setReprBundleInfo(const muse::io::path_t& originalScanPath, const std::string& originalSuffix,
                                         const std::string& importProvenanceJson,
-                                        const muse::io::path_t& proofingScanPath, const std::string& proofingScanSuffix)
+                                        const muse::io::path_t& proofingScanPath, const std::string& proofingScanSuffix,
+                                        const std::vector<double>& skewAnglesDeg)
 {
     m_reprOriginalPath = originalScanPath;
     m_reprOriginalSuffix = originalSuffix;
@@ -751,6 +752,10 @@ void NotationProject::setReprBundleInfo(const muse::io::path_t& originalScanPath
     // byte-identical to a pre-0.16.5 save, storing only the literal original).
     m_reprProofingScanPath = proofingScanPath;
     m_reprProofingScanSuffix = proofingScanSuffix;
+    // Reprise 0.18.4: the detected per-page deskew angles (provenance only). The READ side (doLoadRepr) already seeds
+    // m_reprSkewAnglesDeg on open; this closes the WRITE side so a FRESH import's angles are persisted by doSaveRepr.
+    // Empty when the source was not deskewed -> the optional skewAnglesDeg key is omitted and the bundle stays identical.
+    m_reprSkewAnglesDeg = skewAnglesDeg;
 }
 
 Ret NotationProject::doImport(const muse::io::path_t& path, const OpenParams& openParams)

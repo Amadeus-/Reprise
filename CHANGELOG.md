@@ -8,6 +8,17 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.18.4] — 2026-11-28
+
+### Changed
+- **Imported lyrics now use the score's default font (Edwin)**, consistent with the rest of the score, instead of the
+  scanner's sans-serif. Reprise applies MuseScore's default typeface to a scan import (the font analog of re-engraving
+  with MuseScore's own layout).
+
+### Fixed
+- **A fresh scan import now saves the detected per-page deskew angles into the `.repr`** (provenance). Previously the
+  straightening angle was recorded only when a project was re-saved after reopening; a first import left it empty.
+
 ## [0.18.3] — 2026-11-27
 
 ### Added

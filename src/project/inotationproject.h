@@ -92,7 +92,8 @@ public:
     virtual void setReprBundleInfo(const muse::io::path_t& originalScanPath, const std::string& originalSuffix,
                                    const std::string& importProvenanceJson,
                                    const muse::io::path_t& proofingScanPath = {},
-                                   const std::string& proofingScanSuffix = {}) = 0;
+                                   const std::string& proofingScanSuffix = {},
+                                   const std::vector<double>& skewAnglesDeg = {}) = 0;
 };
 
 using INotationProjectPtr = std::shared_ptr<INotationProject>;

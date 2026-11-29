@@ -38,6 +38,7 @@
 #include "project/iopenprojectscenario.h"
 #include "project/iprojectconfiguration.h"
 #include "project/irecentfilescontroller.h"
+#include "importexport/musicxml/imusicxmlconfiguration.h"
 
 #include "internal/irepriseconfiguration.h"
 #include "internal/iimportprogresstracker.h"
@@ -82,6 +83,7 @@ class ImportProgressModel : public QObject, public muse::Contextable, public mus
     muse::GlobalInject<mu::reprise::IRepriseConfiguration> repriseConfiguration;
     muse::GlobalInject<mu::reprise::IImportProgressTracker> importProgressTracker;
     muse::GlobalInject<mu::reprise::IProofingMapService> proofingMapService;
+    muse::GlobalInject<mu::iex::musicxml::IMusicXmlConfiguration> musicXmlConfiguration;
 
 public:
     explicit ImportProgressModel(QObject* parent = nullptr);
