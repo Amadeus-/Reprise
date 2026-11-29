@@ -28,7 +28,8 @@ import Muse.UiComponents
 //! resolution), on the primary font color for legibility, appears on every import, above the settable controls. The
 //! read-only signal comes from the layout (no input control + a separator). The settable controls below it depend on
 //! the input type: a PDF gets the 3-tier "Recognition quality" selector (Faster/Standard/Best -> Audiveris
-//! pdfResolution 200/300/400) with a matched badge + a "why" caption naming the detected dpi; a multi-page input (PDF
+//! pdfResolution 200/300/400) with an inline auto-selection badge on the chosen tier's row (accent "Matched to your scan
+//! (~N dpi)" on a real detect, neutral "Default" on a no-detect preselect); a multi-page input (PDF
 //! or multi-frame TIFF) also gets the page-range field; a single-page image has NO settable control, just a one-line
 //! note. Shown after the file is picked and before Audiveris runs. Returns { accepted, pages, dpi } via openSync().
 StyledDialogView {
@@ -338,67 +339,89 @@ StyledDialogView {
                 required property int index
 
                 width: tierGroup.width
-                height: tierRow.implicitHeight
+                height: Math.max(tierRadio.height, badgeRect.height)
 
                 readonly property bool isMatchedTier: root.matched && tierItem.modelData.value === root.detectedTier
                 //! The auto-chosen tier when detection FAILED (no real match) -> gets a neutral "Default" badge. detectedTier
                 //! here is the snapped preselect (now Standard/300 on a miss), so the badge pins to the pre-selected row.
                 readonly property bool isDefaultTier: !root.matched && tierItem.modelData.value === root.detectedTier
 
-                Row {
-                    id: tierRow
+                //! True on the ONE row that carries the auto-selection badge (a real match OR the no-detect preselect). Drives
+                //! badge visibility and tells the subtitle to yield its right edge to the badge (and elide) only on this row.
+                readonly property bool hasBadge: tierItem.isMatchedTier || tierItem.isDefaultTier
 
-                    width: parent.width
-                    spacing: 8
+                //! The badge caption: the long "Matched to your scan (~N dpi)" on a real detect (N == detectedDpi), the short
+                //! "Matched to your scan" when matched without a dpi, or the neutral "Default" on a no-detect preselect.
+                readonly property string badgeText: tierItem.isMatchedTier
+                    ? (root.detectedDpi > 0
+                        ? qsTrc("reprise", "Matched to your scan (~%1 dpi)").arg(root.detectedDpi)
+                        : qsTrc("reprise", "Matched to your scan"))
+                    : qsTrc("reprise", "Default")
 
-                    RoundedRadioButton {
-                        id: tierRadio
+                RoundedRadioButton {
+                    id: tierRadio
 
-                        anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
 
-                        checked: root.selectedTier === tierItem.modelData.value
-                        text: tierItem.modelData.title
+                    checked: root.selectedTier === tierItem.modelData.value
+                    text: tierItem.modelData.title
 
-                        navigation.panel: navPanel
-                        navigation.order: 2 + tierItem.index
-                        navigation.accessible.name: tierItem.modelData.title + ". " + tierItem.modelData.subtitle
-                            + (tierItem.isMatchedTier ? ". " + (root.detectedDpi > 0
-                                ? qsTrc("reprise", "Matched to your scan (~%1 dpi)").arg(root.detectedDpi)
-                                : qsTrc("reprise", "Matched to your scan")) : "")
-                            + (tierItem.isDefaultTier ? ". " + qsTrc("reprise", "Default") : "")
+                    navigation.panel: navPanel
+                    navigation.order: 2 + tierItem.index
+                    navigation.accessible.name: tierItem.modelData.title + ". " + tierItem.modelData.subtitle
+                        + (tierItem.hasBadge ? ". " + tierItem.badgeText : "")
 
-                        onToggled: root.selectedTier = tierItem.modelData.value
-                    }
+                    onToggled: root.selectedTier = tierItem.modelData.value
+                }
+
+                //! Inline auto-selection badge, pinned to the RIGHT edge of the row so it ALWAYS fits the fixed-width dialog:
+                //! the badge keeps its full implicit width (never clips, never widens the dialog) and the subtitle to its left
+                //! elides into whatever space is left. Accent-filled for a real match; a neutral outlined chip for the
+                //! no-detect "Default" preselect. Hidden on the two non-selected tiers.
+                Rectangle {
+                    id: badgeRect
+
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    visible: tierItem.hasBadge
+                    radius: 3
+                    color: tierItem.isMatchedTier ? ui.theme.accentColor : ui.theme.buttonColor
+                    border.width: tierItem.isMatchedTier ? 0 : 1
+                    border.color: ui.theme.strokeColor
+                    height: badgeLabel.implicitHeight + 4
+                    width: badgeLabel.implicitWidth + 12
 
                     StyledTextLabel {
-                        anchors.verticalCenter: parent.verticalCenter
+                        id: badgeLabel
 
-                        text: tierItem.modelData.subtitle
-                        opacity: 0.6
+                        anchors.centerIn: parent
+
+                        text: tierItem.badgeText
+                        color: tierItem.isMatchedTier ? "#FFFFFF" : ui.theme.fontPrimaryColor
+                        opacity: tierItem.isMatchedTier ? 1.0 : 0.6
                     }
                 }
+
+                //! Tier subtitle, between the radio and the badge. On the badged row its right edge stops at the badge and it
+                //! elides; on the other rows it runs to the dialog edge. This is what keeps the long matched badge from
+                //! widening the dialog -- the subtitle yields space, the badge never does.
+                StyledTextLabel {
+                    id: subtitleLabel
+
+                    anchors.left: tierRadio.right
+                    anchors.leftMargin: 8
+                    anchors.right: tierItem.hasBadge ? badgeRect.left : parent.right
+                    anchors.rightMargin: tierItem.hasBadge ? 8 : 0
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    text: tierItem.modelData.subtitle
+                    opacity: 0.6
+                    elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignLeft
+                }
             }
-        }
-
-        //! "Why" caption for the auto-selected recognition tier (PDF-only): an ACCENT "Matched to your scan (~N dpi)" when
-        //! a real native resolution was detected, or a neutral "Default. Couldn't detect this PDF's scan resolution." when
-        //! it fell back to Standard (a born-digital PDF with no scanned image, or an unreadable file). Full-width so the
-        //! detected-dpi text WRAPS instead of clipping / widening the fixed dialog (an inline per-row badge overflowed).
-        //! The detected dpi is shown ONLY on a real match (on a miss root.detectedDpi is a sentinel, not the preselect).
-        StyledTextLabel {
-            width: parent.width
-
-            visible: !root.isImage
-
-            text: root.matched
-                  ? (root.detectedDpi > 0
-                     ? qsTrc("reprise", "Matched to your scan (~%1 dpi)").arg(root.detectedDpi)
-                     : qsTrc("reprise", "Matched to your scan"))
-                  : qsTrc("reprise", "Default. Couldn't detect this PDF's scan resolution.")
-            color: root.matched ? ui.theme.accentColor : ui.theme.fontPrimaryColor
-            opacity: root.matched ? 1.0 : 0.6
-            horizontalAlignment: Text.AlignLeft
-            wrapMode: Text.WordWrap
         }
 
         //! ===== "Options" disclosure: recognition controls, present in BOTH the single-image and PDF states =====

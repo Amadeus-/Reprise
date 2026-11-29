@@ -8,6 +8,14 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.18.9] — 2026-11-29
+
+### Changed
+- **The Import Scan dialog shows the auto-selected recognition tier as an inline badge again.** The "why this tier"
+  indicator is back on the chosen tier's row — an accent *Matched to your scan (~N dpi)* when Reprise detected the
+  scan resolution, or a neutral *Default* when it couldn't. The badge is right-aligned and the tier's subtitle elides
+  beside it, so the long matched text fits without clipping or widening the dialog.
+
 ## [0.18.8] — 2026-11-29
 
 ### Changed
