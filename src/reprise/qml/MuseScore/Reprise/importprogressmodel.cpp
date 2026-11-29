@@ -675,6 +675,12 @@ void ImportProgressModel::openImported(const QString& outputPath)
     //! MusicXML preference); mirrors consoleapp.cpp's --import useDefaultFont path.
     musicXmlConfiguration()->setNeedUseDefaultFontOverride(true);
 
+    //! Reprise 0.18.5: infer text TYPE from content for this scan import. Audiveris exports tempo words (Moderato, Allegro,
+    //! ...) as generic staff-text <words> directions; MuseScore's text-type inference reclassifies those to proper TempoText
+    //! (bold, system-anchored), infers credits/subtitles, converts metronome fraction glyphs, and drops the "legally
+    //! downloaded" notice. Import-scoped override (does NOT write the user's global MusicXML preference).
+    musicXmlConfiguration()->setInferTextTypeOverride(true);
+
     const QUrl url = QUrl::fromLocalFile(pathToOpen);
     openProjectScenario()->openProject(muse::rcommand::Params{
         { "url", muse::Val(url.toString()) },

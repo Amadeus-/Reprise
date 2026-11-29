@@ -8,6 +8,15 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.18.5] — 2026-11-28
+
+### Changed
+- **Recognized tempo words import as proper tempo marks.** Via MusicXML text-type inference, tempo words on the top
+  staff (*Moderato*, *Allegro*, *Andante*, …) now import as bold, system-anchored **tempo marks** instead of plain
+  staff text; common credits/subtitles are inferred, metronome fraction glyphs are converted, and Audiveris's
+  "This music has been legally downloaded" notice is dropped. (A tempo word the scanner anchors to a lower staff
+  stays staff text — MuseScore only promotes tempo on the top staff.)
+
 ## [0.18.4] — 2026-11-28
 
 ### Changed
