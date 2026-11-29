@@ -854,7 +854,10 @@ static String nextPartOfFormattedString(XmlStreamReader& e, bool isDolet = false
 
     String importedtext;
 
-    if (!fontSize.empty()) {
+    //! Reprise: when applying MuseScore's default typeface (needUseDefaultFont -- set for a scan import), also DROP the
+    //! inline per-element font SIZE so text follows the style size (Audiveris's size is OCR-measured noise, not intent).
+    //! Mirrors the face gate below; bold/italic/underline are left intact.
+    if (!fontSize.empty() && !configuration()->needUseDefaultFont()) {
         bool ok = true;
         float size = fontSize.toFloat(&ok);
         if (ok) {

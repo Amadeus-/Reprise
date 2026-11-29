@@ -8,6 +8,16 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.18.6] — 2026-11-28
+
+### Changed
+- **Tempo words anchored to an inner staff now become proper tempo marks too.** A scanned tempo word (*Moderato*,
+  *Allegro*, …) that the scanner attached to a lower part/staff is re-anchored to the top staff on import, so it
+  promotes to a bold, system-anchored tempo mark — completing the 0.18.5 behavior (which only covered tempo words
+  already on the top staff).
+- **Imported text uses the score's own font sizes.** The scanner's per-element OCR-measured font size is dropped on
+  import, so lyrics, tempo marks and other text follow the clean style sizes (bold/italic styling is preserved).
+
 ## [0.18.5] — 2026-11-28
 
 ### Changed

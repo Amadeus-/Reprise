@@ -421,6 +421,264 @@ static void writeNode(QXmlStreamWriter& w, const XmlNode* n)
 
     return;
 }
+
+//! ==== Reprise 0.18.6: re-anchor tempo-word directions to the top staff ====
+//! Audiveris often attaches a tempo word (e.g. "Moderato") to an inner part/staff. MuseScore's MusicXML text-type
+//! inference only promotes a <words> direction to a TempoText when it sits on the GLOBAL FIRST staff
+//! (isLikelyTempoText's track2staff(track)==0 gate), so an inner-staff tempo word stays plain staff text. This pass
+//! moves each qualifying tempo-word <direction> into the FIRST part's same-numbered measure (dropping its <staff>) so
+//! the inference then promotes it. Scoped to MIRROR isLikelyTempoText: pure <words>-only directions, non-italic, not
+//! placement="below", whose plain text matches the SAME 29-term list -- so technique/expression/dynamics/fingering are
+//! never touched. (A non-italic expression that happens to be in the tempo list, e.g. "dolce", is promoted exactly as
+//! MuseScore's own inference would -- consistent, not a Reprise-specific over-reach.)
+
+static QString attrValue(const XmlNode* n, const QString& name)
+{
+    for (const std::pair<QString, QString>& a : n->attrs)
+    {
+        if (a.first == name)
+        {
+            return a.second;
+        }
+    }
+
+    return QString();
+}
+
+//! True (+ fills outText/outItalic) when `dir` is a PURE words direction: every <direction-type> child is a <words>
+//! and nothing else, so metronome/dynamics/wedge/pedal/rehearsal directions are excluded. outText is the combined words
+//! text; outItalic is set when any <words> carries font-style="italic".
+static bool directionWordsOnly(const XmlNode* dir, QString& outText, bool& outItalic)
+{
+    bool anyWords = false;
+    outText.clear();
+    outItalic = false;
+    for (const std::unique_ptr<XmlNode>& k : dir->kids)
+    {
+        if (k->kind != XmlNode::Element || k->name != "direction-type")
+        {
+            continue;
+        }
+
+        for (const std::unique_ptr<XmlNode>& dt : k->kids)
+        {
+            if (dt->kind != XmlNode::Element)
+            {
+                continue;
+            }
+
+            if (dt->name != "words")
+            {
+                return false;                           // a non-words direction-type -> not a pure tempo-word direction
+            }
+
+            anyWords = true;
+            outText += innerText(dt.get());
+            if (attrValue(dt.get(), "font-style") == "italic")
+            {
+                outItalic = true;
+            }
+        }
+    }
+
+    return anyWords;
+}
+
+//! Mirror MuseScore's isLikelyTempoText term set + guards: a pure, non-italic, not-"below" <words> direction whose
+//! plain text contains one of these 29 substrings (case-insensitive) is a tempo word to re-anchor.
+static bool isTempoWordDirection(const XmlNode* dir)
+{
+    if (dir->kind != XmlNode::Element || dir->name != "direction")
+    {
+        return false;
+    }
+
+    if (attrValue(dir, "placement") == "below")
+    {
+        return false;
+    }
+
+    QString text;
+    bool italic = false;
+    if (!directionWordsOnly(dir, text, italic) || italic)
+    {
+        return false;
+    }
+
+    const QString plain = text.simplified();
+    if (plain.isEmpty() || plain.contains(QChar(0x201C)) || plain.contains(QChar(0x201D)))
+    {
+        return false;                                   // fancy quotes -> MuseScore treats as expression, not tempo
+    }
+
+    static const QString kTempoTerms[] = {
+        QStringLiteral("adag"), QStringLiteral("alleg"), QStringLiteral("andant"), QStringLiteral("a tempo"),
+        QStringLiteral("ballad"), QStringLiteral("brisk"), QStringLiteral("determination"), QStringLiteral("dolce"),
+        QStringLiteral("expressive"), QStringLiteral("fast"), QStringLiteral("free"), QStringLiteral("gently"),
+        QStringLiteral("grave"), QStringLiteral("larg"), QStringLiteral("lento"), QStringLiteral("stesso tempo"),
+        QStringLiteral("lively"), QStringLiteral("maestoso"), QStringLiteral("moderat"), QStringLiteral("mosso"),
+        QStringLiteral("prest"), QStringLiteral("rubato"), QStringLiteral("slow"), QStringLiteral("straight"),
+        QStringLiteral("tango"), QStringLiteral("tempo i"), QStringLiteral("tenderly"), QStringLiteral("triumphant"),
+        QStringLiteral("vivace")
+    };
+
+    for (const QString& term : kTempoTerms)
+    {
+        if (plain.contains(term, Qt::CaseInsensitive))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+//! Remove any <staff> element child (so a moved tempo lands on staff 1 of the single-staff first part).
+static void dropStaffChild(XmlNode* dir)
+{
+    std::vector<std::unique_ptr<XmlNode> > kept;
+    for (std::unique_ptr<XmlNode>& k : dir->kids)
+    {
+        if (k->kind == XmlNode::Element && k->name == "staff")
+        {
+            continue;
+        }
+
+        kept.push_back(std::move(k));
+    }
+    dir->kids = std::move(kept);
+
+    return;
+}
+
+//! Insert `dir` into `measure` just before its first <note> (a direction must precede the note it attaches to); if the
+//! measure has no note, append. A leading indent text node keeps the output pretty.
+static void insertDirectionBeforeFirstNote(XmlNode* measure, std::unique_ptr<XmlNode> dir)
+{
+    std::vector<std::unique_ptr<XmlNode> > rebuilt;
+    bool inserted = false;
+    for (std::unique_ptr<XmlNode>& k : measure->kids)
+    {
+        if (!inserted && k->kind == XmlNode::Element && k->name == "note")
+        {
+            rebuilt.push_back(makeText("\n      "));
+            rebuilt.push_back(std::move(dir));
+            inserted = true;
+        }
+
+        rebuilt.push_back(std::move(k));
+    }
+
+    if (!inserted)
+    {
+        rebuilt.push_back(makeText("\n      "));
+        rebuilt.push_back(std::move(dir));
+    }
+
+    measure->kids = std::move(rebuilt);
+
+    return;
+}
+
+//! Re-anchor pass (see the block comment above). Moves qualifying tempo-word directions from any non-first part into
+//! the first part's same-numbered measure; a first-part tempo on a lower staff just has its <staff> dropped.
+static void reanchorTempoDirections(XmlNode* scoreRoot)
+{
+    XmlNode* firstPart = nullptr;
+    for (const std::unique_ptr<XmlNode>& k : scoreRoot->kids)
+    {
+        if (k->kind == XmlNode::Element && k->name == "part")
+        {
+            firstPart = k.get();
+            break;
+        }
+    }
+
+    if (!firstPart)
+    {
+        return;
+    }
+
+    //! Qualifying tempo directions pulled from non-first parts, each paired with its source measure number.
+    std::vector<std::pair<QString, std::unique_ptr<XmlNode> > > moved;
+
+    for (const std::unique_ptr<XmlNode>& part : scoreRoot->kids)
+    {
+        if (part->kind != XmlNode::Element || part->name != "part")
+        {
+            continue;
+        }
+
+        const bool isFirst = (part.get() == firstPart);
+        for (const std::unique_ptr<XmlNode>& measure : part->kids)
+        {
+            if (measure->kind != XmlNode::Element || measure->name != "measure")
+            {
+                continue;
+            }
+
+            const QString measNum = attrValue(measure.get(), "number");
+            std::vector<std::unique_ptr<XmlNode> > keptKids;
+            for (std::unique_ptr<XmlNode>& child : measure->kids)
+            {
+                if (isTempoWordDirection(child.get()))
+                {
+                    dropStaffChild(child.get());
+                    if (isFirst)
+                    {
+                        keptKids.push_back(std::move(child));       // already on the top part -> staff dropped, leave it
+                    }
+                    else
+                    {
+                        moved.emplace_back(measNum, std::move(child));
+                    }
+
+                    continue;
+                }
+
+                keptKids.push_back(std::move(child));
+            }
+            measure->kids = std::move(keptKids);
+        }
+    }
+
+    //! Insert each moved tempo direction into the first part's same-numbered measure (fallback: its first measure).
+    for (std::pair<QString, std::unique_ptr<XmlNode> >& m : moved)
+    {
+        XmlNode* target = nullptr;
+        XmlNode* firstMeasure = nullptr;
+        for (const std::unique_ptr<XmlNode>& measure : firstPart->kids)
+        {
+            if (measure->kind != XmlNode::Element || measure->name != "measure")
+            {
+                continue;
+            }
+
+            if (!firstMeasure)
+            {
+                firstMeasure = measure.get();
+            }
+
+            if (attrValue(measure.get(), "number") == m.first)
+            {
+                target = measure.get();
+                break;
+            }
+        }
+
+        if (!target)
+        {
+            target = firstMeasure;
+        }
+
+        if (target)
+        {
+            insertDirectionBeforeFirstNote(target, std::move(m.second));
+        }
+    }
+
+    return;
+}
 }
 
 QByteArray ScanGeometryStripper::stripBytes(const QByteArray& xml)
@@ -671,6 +929,10 @@ QByteArray ScanGeometryStripper::stripBytes(const QByteArray& xml)
 
         scoreRoot->kids = std::move(rebuilt);
     }
+
+    //! Reprise 0.18.6: re-anchor inner-staff tempo-word directions (e.g. "Moderato" on the Piano) to the top staff so
+    //! MuseScore's text-type inference promotes them to proper TempoText (see reanchorTempoDirections above).
+    reanchorTempoDirections(scoreRoot);
 
     //! Now strip the scan geometry (position/bezier attrs, measure width, print breaks, layout blocks, empty
     //! print/defaults). Credit subtrees are left untouched -- they were rebuilt above with their position intact.

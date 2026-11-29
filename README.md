@@ -11,7 +11,7 @@ or image of sheet music, runs optical music recognition (OMR) with
 workflow to correct the result and export clean **MusicXML** — or hand the score
 onward to MuseScore to finish.
 
-> **Pre-release (0.18.5) — work in progress.** Reprise is early software under
+> **Pre-release (0.18.6) — work in progress.** Reprise is early software under
 > active development. Expect rough edges and changing behavior.
 
 See [`CHANGELOG.md`](CHANGELOG.md) for the version history.
@@ -45,9 +45,9 @@ compatibility.
   score is **re-engraved with MuseScore's own layout** —
   the scanner's baked-in page geometry is stripped so measures are evenly spaced (not
   stretched to mirror the paper), the title block is clean and un-duplicated, and **lyrics and text use
-  MuseScore's default font (Edwin)** rather than the scanner's, so the whole score reads consistently.
-  Recognized **tempo words** (*Moderato*, *Allegro*, …) on the top staff import as proper **tempo marks**
-  (bold, system-anchored), and common credits/subtitles are recognized too.
+  MuseScore's default font (Edwin)** at the style's own sizes rather than the scanner's, so the whole score reads
+  consistently. Recognized **tempo words** (*Moderato*, *Allegro*, …) import as proper **tempo marks** (bold,
+  system-anchored) even when the scanner attached them to an inner staff, and common credits/subtitles are recognized too.
 - **Unreadable pages don't sink the whole import** — if some pages of a multi-page scan can't be recognized
   (a cover page with no music, or a page whose resolution is too low), Reprise imports the rest of your music and
   shows an **Import finished** summary listing exactly which pages were skipped and why.
