@@ -8,6 +8,12 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.18.7] — 2026-11-29
+
+### Changed
+- **"Tempo Primo" / "Tempo Prima" are now recognized as tempo marks on import.** A spelled-out *Tempo Primo* (or
+  *Tempo Prima*) now imports as a bold, system-anchored tempo mark, like the roman-numeral *Tempo I* already did.
+
 ## [0.18.6] — 2026-11-28
 
 ### Changed

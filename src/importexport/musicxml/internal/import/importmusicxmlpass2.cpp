@@ -4007,11 +4007,14 @@ bool MusicXmlParserDirection::isLikelyTempoText(const track_idx_t track) const
     }
 
     const String plainText = MScoreTextToMusicXml::toPlainText(m_wordsText.simplified());
+    //! Reprise: "tempo primo"/"tempo prima" added so a spelled-out "Tempo Primo" promotes to a tempo mark (the roman
+    //! "tempo i" already matched "Tempo I"). Full phrase only -- NOT bare "primo", which is a 4-hand-piano part label.
     static const std::array<String,
-                            29> tempoStrs
+                            31> tempoStrs
         = { u"adag", u"alleg", u"andant", u"a tempo", u"ballad", u"brisk", u"determination", u"dolce", u"expressive",
             u"fast", u"free", u"gently", u"grave", u"larg", u"lento", u"stesso tempo", u"lively", u"maestoso", u"moderat", u"mosso",
-            u"prest", u"rubato", u"slow", u"straight", u"tango", u"tempo i", u"tenderly", u"triumphant", u"vivace" };
+            u"prest", u"rubato", u"slow", u"straight", u"tango", u"tempo i", u"tempo primo", u"tempo prima", u"tenderly",
+            u"triumphant", u"vivace" };
 
     for (const String& str : tempoStrs) {
         if (plainText.contains(str, CaseSensitivity::CaseInsensitive)) {

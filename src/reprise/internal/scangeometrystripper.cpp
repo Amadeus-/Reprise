@@ -485,7 +485,8 @@ static bool directionWordsOnly(const XmlNode* dir, QString& outText, bool& outIt
 }
 
 //! Mirror MuseScore's isLikelyTempoText term set + guards: a pure, non-italic, not-"below" <words> direction whose
-//! plain text contains one of these 29 substrings (case-insensitive) is a tempo word to re-anchor.
+//! plain text contains one of these 31 substrings (case-insensitive) is a tempo word to re-anchor. The 29 upstream
+//! terms + Reprise's "tempo primo"/"tempo prima" (so a spelled-out "Tempo Primo" promotes like the roman "Tempo I").
 static bool isTempoWordDirection(const XmlNode* dir)
 {
     if (dir->kind != XmlNode::Element || dir->name != "direction")
@@ -518,8 +519,8 @@ static bool isTempoWordDirection(const XmlNode* dir)
         QStringLiteral("grave"), QStringLiteral("larg"), QStringLiteral("lento"), QStringLiteral("stesso tempo"),
         QStringLiteral("lively"), QStringLiteral("maestoso"), QStringLiteral("moderat"), QStringLiteral("mosso"),
         QStringLiteral("prest"), QStringLiteral("rubato"), QStringLiteral("slow"), QStringLiteral("straight"),
-        QStringLiteral("tango"), QStringLiteral("tempo i"), QStringLiteral("tenderly"), QStringLiteral("triumphant"),
-        QStringLiteral("vivace")
+        QStringLiteral("tango"), QStringLiteral("tempo i"), QStringLiteral("tempo primo"), QStringLiteral("tempo prima"),
+        QStringLiteral("tenderly"), QStringLiteral("triumphant"), QStringLiteral("vivace")
     };
 
     for (const QString& term : kTempoTerms)
