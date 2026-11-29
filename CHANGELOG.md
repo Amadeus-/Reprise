@@ -8,6 +8,14 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.18.8] — 2026-11-29
+
+### Changed
+- **OCR'd dynamics now import as proper dynamics instead of lyrics.** The scanner often mis-reads a staff dynamic
+  (*mf*, *pp*, *sfz*, …) as a sung lyric syllable; Reprise now recognizes a dynamic that was mis-filed as a lyric and
+  imports it as a real dynamic on the staff. Single-letter *f* / *p* convert only when they stand alone (so real
+  single-letter lyrics are left untouched); multi-letter dynamics always convert.
+
 ## [0.18.7] — 2026-11-29
 
 ### Changed

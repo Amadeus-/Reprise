@@ -680,6 +680,187 @@ static void reanchorTempoDirections(XmlNode* scoreRoot)
 
     return;
 }
+
+//! ==== Reprise 0.18.8: convert OCR'd dynamic "lyrics" into first-class dynamics ====
+//! Audiveris routinely mis-files a staff dynamic (e.g. "mf" on a cello part) as a sung <lyric>: a <lyric placement="below">
+//! <syllabic>single</syllabic><text>mf</text></lyric> hung on the note. MuseScore then imports it as lyric text, so the
+//! dynamic is lost. This pass rewrites a qualifying dynamic-lyric into a FIRST-CLASS MusicXML dynamic -- <direction
+//! placement="below"><direction-type><dynamics><mf/></dynamics></direction-type></direction> inserted immediately before
+//! the note (keeping its onset), carrying the note's <staff> -- and drops the <lyric>. A first-class <dynamics> imports as
+//! a real Dynamic REGARDLESS of the inferTextType setting (importmusicxmlpass2 dynamics()/parseDynamicsChildren), unlike
+//! the <words>+textToDynamic path.
+//!
+//! GATING (conservative, mirrors TConv::dynamicValid, kept self-contained so the reprise module needs no engraving dep):
+//! the WHOLE trimmed lyric text must be a recognised dynamic token (case-sensitive lowercase). A MULTI-char dynamic
+//! (mf, pp, sfz, fp, ...) is never a real sung syllable, so it converts unconditionally. A SINGLE-char dynamic is only
+//! "f" or "p" (bare "m"/"n"/"r"/"s"/"z" are NOT valid stand-alone dynamics and real lyrics like "a"/"m" must stay lyrics);
+//! a single "f"/"p" converts ONLY when its <syllabic> is "single" (or absent -> single), i.e. a stand-alone one-letter
+//! "word", never the begin/middle/end fragment of a hyphenated word. (Measured on the fixtures: hardtimes' 274 lyrics hold
+//! 8 real bare-"m" and 0 "f"/"p" singles, and 0 real lyric across the fixtures collides with any dynamic token.)
+
+//! The recognised dynamic tokens (the genuine-dynamic subset of the engraving DYNAMIC_TYPES xml strings). Every token is
+//! built only from the characters MuseScore's dynamics importer accepts (f/m/n/p/r/s/z), so each round-trips through
+//! <dynamics> to a real Dynamic. Stand-alone "m"/"n"/"r"/"s"/"z" are deliberately absent (not valid stand-alone dynamics,
+//! and common as real single-letter lyrics).
+static bool isDynamicToken(const QString& t)
+{
+    static const QString kDynamics[] = {
+        QStringLiteral("pppppp"), QStringLiteral("ppppp"), QStringLiteral("pppp"), QStringLiteral("ppp"),
+        QStringLiteral("pp"), QStringLiteral("p"), QStringLiteral("mp"), QStringLiteral("mf"),
+        QStringLiteral("f"), QStringLiteral("ff"), QStringLiteral("fff"), QStringLiteral("ffff"),
+        QStringLiteral("fffff"), QStringLiteral("ffffff"), QStringLiteral("fp"), QStringLiteral("pf"),
+        QStringLiteral("sf"), QStringLiteral("sfz"), QStringLiteral("sff"), QStringLiteral("sffz"),
+        QStringLiteral("sfff"), QStringLiteral("sfffz"), QStringLiteral("sfp"), QStringLiteral("sfpp"),
+        QStringLiteral("rfz"), QStringLiteral("rf"), QStringLiteral("fz")
+    };
+
+    for (const QString& d : kDynamics)
+    {
+        if (t == d)                                     // case-SENSITIVE: a capitalised "F"/"P" stays a lyric
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+//! The lyric's combined visible text (its <text> children concatenated), trimmed.
+static QString lyricText(const XmlNode* lyric)
+{
+    QString out;
+    for (const std::unique_ptr<XmlNode>& k : lyric->kids)
+    {
+        if (k->kind == XmlNode::Element && k->name == "text")
+        {
+            out += innerText(k.get());
+        }
+    }
+
+    return out.trimmed();
+}
+
+//! The <syllabic> value (single/begin/middle/end); empty when absent (MusicXML's default is "single").
+static QString lyricSyllabic(const XmlNode* lyric)
+{
+    for (const std::unique_ptr<XmlNode>& k : lyric->kids)
+    {
+        if (k->kind == XmlNode::Element && k->name == "syllabic")
+        {
+            return innerText(k.get()).trimmed();
+        }
+    }
+
+    return QString();
+}
+
+//! Build <direction placement="below"><direction-type><dynamics><TOKEN/></dynamics></direction-type></direction>,
+//! carrying the source note's <staff> (if any) so a multi-staff part lands the dynamic on the right staff. No geometry is
+//! added (placement only), so the later stripGeometry pass leaves it untouched.
+static std::unique_ptr<XmlNode> makeDynamicsDirection(const QString& token, const QString& staff)
+{
+    std::unique_ptr<XmlNode> direction = makeElement("direction");
+    direction->attrs.emplace_back(QStringLiteral("placement"), QStringLiteral("below"));
+
+    std::unique_ptr<XmlNode> dirType = makeElement("direction-type");
+    std::unique_ptr<XmlNode> dynamics = makeElement("dynamics");
+    dynamics->kids.push_back(makeElement(token));
+
+    dirType->kids.push_back(makeText("\n          "));
+    dirType->kids.push_back(std::move(dynamics));
+    dirType->kids.push_back(makeText("\n        "));
+
+    direction->kids.push_back(makeText("\n        "));
+    direction->kids.push_back(std::move(dirType));
+    direction->kids.push_back(makeText("\n      "));
+
+    if (!staff.isEmpty())
+    {
+        std::unique_ptr<XmlNode> staffNode = makeElement("staff");
+        staffNode->kids.push_back(makeText(staff));
+        direction->kids.push_back(std::move(staffNode));
+        direction->kids.push_back(makeText("\n      "));
+    }
+
+    return direction;
+}
+
+//! Convert pass (see the block comment). Walks every note in every part/measure; a note whose <lyric> is a dynamic token
+//! (with the single-char syllabic guard) has that <lyric> dropped and a dynamics <direction> spliced in just before it.
+static void convertDynamicLyrics(XmlNode* scoreRoot)
+{
+    for (const std::unique_ptr<XmlNode>& part : scoreRoot->kids)
+    {
+        if (part->kind != XmlNode::Element || part->name != "part")
+        {
+            continue;
+        }
+
+        for (const std::unique_ptr<XmlNode>& measure : part->kids)
+        {
+            if (measure->kind != XmlNode::Element || measure->name != "measure")
+            {
+                continue;
+            }
+
+            std::vector<std::unique_ptr<XmlNode> > rebuilt;
+            for (std::unique_ptr<XmlNode>& child : measure->kids)
+            {
+                if (child->kind != XmlNode::Element || child->name != "note")
+                {
+                    rebuilt.push_back(std::move(child));
+                    continue;
+                }
+
+                //! The note's staff (if it declares one), copied onto the new direction.
+                QString staff;
+                for (const std::unique_ptr<XmlNode>& nk : child->kids)
+                {
+                    if (nk->kind == XmlNode::Element && nk->name == "staff")
+                    {
+                        staff = innerText(nk.get()).trimmed();
+                        break;
+                    }
+                }
+
+                //! Drop the FIRST qualifying dynamic <lyric> on this note (any later verse is left untouched).
+                QString token;
+                std::vector<std::unique_ptr<XmlNode> > keptNoteKids;
+                for (std::unique_ptr<XmlNode>& nk : child->kids)
+                {
+                    if (token.isEmpty() && nk->kind == XmlNode::Element && nk->name == "lyric")
+                    {
+                        const QString t = lyricText(nk.get());
+                        if (isDynamicToken(t))
+                        {
+                            const QString syl = lyricSyllabic(nk.get());
+                            const bool singleSyllable = syl.isEmpty() || syl == "single";
+                            if (t.size() >= 2 || singleSyllable)    // multi-char: always; single "f"/"p": only syllabic=single
+                            {
+                                token = t;                          // qualifies -> do NOT keep this lyric
+                                continue;
+                            }
+                        }
+                    }
+
+                    keptNoteKids.push_back(std::move(nk));
+                }
+                child->kids = std::move(keptNoteKids);
+
+                if (!token.isEmpty())
+                {
+                    rebuilt.push_back(makeText("\n      "));
+                    rebuilt.push_back(makeDynamicsDirection(token, staff));
+                }
+
+                rebuilt.push_back(std::move(child));
+            }
+            measure->kids = std::move(rebuilt);
+        }
+    }
+
+    return;
+}
 }
 
 QByteArray ScanGeometryStripper::stripBytes(const QByteArray& xml)
@@ -934,6 +1115,10 @@ QByteArray ScanGeometryStripper::stripBytes(const QByteArray& xml)
     //! Reprise 0.18.6: re-anchor inner-staff tempo-word directions (e.g. "Moderato" on the Piano) to the top staff so
     //! MuseScore's text-type inference promotes them to proper TempoText (see reanchorTempoDirections above).
     reanchorTempoDirections(scoreRoot);
+
+    //! Reprise 0.18.8: convert OCR'd dynamic "lyrics" (e.g. "mf" mis-filed as a sung syllable) into first-class dynamics so
+    //! the dynamic is preserved instead of becoming lyric text (see convertDynamicLyrics above). Runs before stripGeometry.
+    convertDynamicLyrics(scoreRoot);
 
     //! Now strip the scan geometry (position/bezier attrs, measure width, print breaks, layout blocks, empty
     //! print/defaults). Credit subtrees are left untouched -- they were rebuilt above with their position intact.
