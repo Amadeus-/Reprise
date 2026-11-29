@@ -29,6 +29,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QString>
+#include <QRegularExpression>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
 
@@ -484,9 +485,13 @@ static bool directionWordsOnly(const XmlNode* dir, QString& outText, bool& outIt
     return anyWords;
 }
 
-//! Mirror MuseScore's isLikelyTempoText term set + guards: a pure, non-italic, not-"below" <words> direction whose
-//! plain text contains one of these 31 substrings (case-insensitive) is a tempo word to re-anchor. The 29 upstream
-//! terms + Reprise's "tempo primo"/"tempo prima" (so a spelled-out "Tempo Primo" promotes like the roman "Tempo I").
+//! Mirror MuseScore's tempo-text inference so the re-anchor moves EXACTLY what import will then promote:
+//!  - isLikelyTempoText: a pure, NON-italic <words> direction whose plain text contains one of 31 substrings (the 29
+//!    upstream terms + Reprise's "tempo primo"/"tempo prima") -> a TempoText; AND
+//!  - isLikelyTempoLine (gradual tempo): a pure <words> direction (italic ALLOWED -- rit./accel. are often italic)
+//!    whose text WORD-matches accel/faster/mosso/rit/rubato/slower/stretto -> a GradualTempoChange.
+//! Shared guards: not placement="below", no curly quotes, non-empty. (The track2staff==0 gate is satisfied by moving
+//! the direction into the first part.)
 static bool isTempoWordDirection(const XmlNode* dir)
 {
     if (dir->kind != XmlNode::Element || dir->name != "direction")
@@ -501,7 +506,7 @@ static bool isTempoWordDirection(const XmlNode* dir)
 
     QString text;
     bool italic = false;
-    if (!directionWordsOnly(dir, text, italic) || italic)
+    if (!directionWordsOnly(dir, text, italic))
     {
         return false;
     }
@@ -512,23 +517,36 @@ static bool isTempoWordDirection(const XmlNode* dir)
         return false;                                   // fancy quotes -> MuseScore treats as expression, not tempo
     }
 
-    static const QString kTempoTerms[] = {
-        QStringLiteral("adag"), QStringLiteral("alleg"), QStringLiteral("andant"), QStringLiteral("a tempo"),
-        QStringLiteral("ballad"), QStringLiteral("brisk"), QStringLiteral("determination"), QStringLiteral("dolce"),
-        QStringLiteral("expressive"), QStringLiteral("fast"), QStringLiteral("free"), QStringLiteral("gently"),
-        QStringLiteral("grave"), QStringLiteral("larg"), QStringLiteral("lento"), QStringLiteral("stesso tempo"),
-        QStringLiteral("lively"), QStringLiteral("maestoso"), QStringLiteral("moderat"), QStringLiteral("mosso"),
-        QStringLiteral("prest"), QStringLiteral("rubato"), QStringLiteral("slow"), QStringLiteral("straight"),
-        QStringLiteral("tango"), QStringLiteral("tempo i"), QStringLiteral("tempo primo"), QStringLiteral("tempo prima"),
-        QStringLiteral("tenderly"), QStringLiteral("triumphant"), QStringLiteral("vivace")
-    };
-
-    for (const QString& term : kTempoTerms)
+    //! Tempo WORDS (isLikelyTempoText: case-insensitive substring, NON-italic only).
+    if (!italic)
     {
-        if (plain.contains(term, Qt::CaseInsensitive))
+        static const QString kTempoTerms[] = {
+            QStringLiteral("adag"), QStringLiteral("alleg"), QStringLiteral("andant"), QStringLiteral("a tempo"),
+            QStringLiteral("ballad"), QStringLiteral("brisk"), QStringLiteral("determination"), QStringLiteral("dolce"),
+            QStringLiteral("expressive"), QStringLiteral("fast"), QStringLiteral("free"), QStringLiteral("gently"),
+            QStringLiteral("grave"), QStringLiteral("larg"), QStringLiteral("lento"), QStringLiteral("stesso tempo"),
+            QStringLiteral("lively"), QStringLiteral("maestoso"), QStringLiteral("moderat"), QStringLiteral("mosso"),
+            QStringLiteral("prest"), QStringLiteral("rubato"), QStringLiteral("slow"), QStringLiteral("straight"),
+            QStringLiteral("tango"), QStringLiteral("tempo i"), QStringLiteral("tempo primo"), QStringLiteral("tempo prima"),
+            QStringLiteral("tenderly"), QStringLiteral("triumphant"), QStringLiteral("vivace")
+        };
+
+        for (const QString& term : kTempoTerms)
         {
-            return true;
+            if (plain.contains(term, Qt::CaseInsensitive))
+            {
+                return true;
+            }
         }
+    }
+
+    //! Gradual-tempo LINES (isLikelyTempoLine: word-boundary match, italic allowed).
+    static const QRegularExpression kTempoLineRe(
+        QStringLiteral("(^|\\s|\\x{00A0})(accel|faster|mosso|rit|rubato|slower|stretto)"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (kTempoLineRe.match(plain).hasMatch())
+    {
+        return true;
     }
 
     return false;

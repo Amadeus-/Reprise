@@ -8,6 +8,15 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.18.10] — 2026-11-29
+
+### Changed
+- **Gradual tempo changes (*rit.*, *accel.*, …) anchored to an inner staff now become proper gradual tempo lines
+  too.** A scanned gradual-tempo word that the scanner attached to a lower part/staff is re-anchored to the top staff
+  on import, so it promotes to a bold, system-anchored **gradual tempo change** (a *ritardando*/*accelerando* line)
+  instead of plain staff text — the gradual-tempo analog of 0.18.6's tempo-word re-anchor. Italic *rit.*/*accel.* are
+  included; a direction placed below the staff is left as staff text.
+
 ## [0.18.9] — 2026-11-29
 
 ### Changed
