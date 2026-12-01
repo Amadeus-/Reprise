@@ -66,6 +66,7 @@
 #include "engraving/types/constants.h"
 
 #include "reprise/reprisecommands.h"
+#include "project/projectcommands.h"
 
 #include "pdfresolutiondetector.h"
 
@@ -651,6 +652,10 @@ void ImportPdfController::init()
     commandDispatcher()->onRequest<NavigateCommand>(this, std::function<muse::RetVal<NavigateCommand::Output>(const NavigateCommand&)>(
                                                         [this](const NavigateCommand& c) { return navigate(c); }));
 
+    //! Dev read-only diagnostic (0.19.5): report which fork dialogs are open + the top window, so an agent can SEE a modal.
+    commandDispatcher()->onRequest<ListDialogsCommand>(this, std::function<muse::RetVal<ListDialogsCommand::Output>(const ListDialogsCommand&)>(
+                                                           [this](const ListDialogsCommand&) { return listDialogs(); }));
+
     //! Dev tool: drive the Two-Pane Proofing follow band -- select a measure by global index and report its map rect.
     commandDispatcher()->onRequest<ProofingDebugGotoCommand>(this, std::function<muse::RetVal<ProofingDebugGotoCommand::Output>(const ProofingDebugGotoCommand&)>(
                                                                  [this](const ProofingDebugGotoCommand& c) { return proofingDebugGoto(c); }));
@@ -697,6 +702,32 @@ void ImportPdfController::init()
     {
         muse::async::Async::call(this, [this]() { showImportConfirm(); });
     });
+
+    //! FIX 1 (0.19.5 stray-instance guard for project/open): deny a project-open dispatch WHILE the post-import "Confirm the
+    //! basics" modal is up. project/open routes through the SHARED OpenProjectScenario, whose Step 4 spawns a DETACHED new
+    //! window when a project is already open -- and during confirmActive a project IS open (the just-imported score the modal
+    //! owns). An MCP agent that fires project/open here (not realising the modal is up) would otherwise spawn a stray Reprise.
+    //! preDispatch is the reprise-OWN lever that needs no edit to the pristine project module and no circular dependency: it
+    //! vetoes the dispatch (the caller gets Ret::Code::Cancel). Scoped to confirmActive ONLY -- a modal blocks all GUI input,
+    //! so the GUI can never be the caller in this state, so legitimate multi-window File>Open / Scores-page opens are never
+    //! affected. (The import-pdf command has its OWN in-handler guard above, which returns a clearer message, so it is left to
+    //! that path and NOT vetoed here.) The agent sees the live modal via get-import-progress's confirmActive / reprise.list-
+    //! dialogs. NOTE: the pure "another score already open, no modal" MCP project-open case is intentionally NOT vetoed here
+    //! (it is the same shared path the GUI uses for legitimate multi-window opens); an agent avoids it by checking
+    //! project/get-state first, and a full opt-in guard for it is a possible shared-file follow-up.
+    commandDispatcher()->preDispatch().onReceive(this, [this](const muse::rcommand::Command& cmd, bool* allow)
+    {
+        if (!allow)
+        {
+            return;
+        }
+
+        if (cmd == mu::project::PROJECT_OPEN_COMMAND && importProgressTracker()->snapshot().confirmActive)
+        {
+            LOGW() << "Reprise: vetoing project/open while the post-import Confirm modal is up (would spawn a stray window)";
+            *allow = false;
+        }
+    });
 }
 
 muse::Ret ImportPdfController::importPdf(const muse::rcommand::Params& params)
@@ -718,7 +749,9 @@ muse::Ret ImportPdfController::importPdf(const muse::rcommand::Params& params)
     //! action state entirely). snapshot().active is set by launchImport's reportStarted and cleared on finish / error /
     //! cancel, so it is true for exactly the duration of a live run. MCP/headless caller -> a clean busy error;
     //! interactive caller -> a warning, then cancel. Either way NO second popup / Audiveris run is launched.
-    if (importProgressTracker()->snapshot().active)
+    const ImportProgressSnapshot guardSnap = importProgressTracker()->snapshot();
+
+    if (guardSnap.active)
     {
         if (headless)
         {
@@ -730,6 +763,36 @@ muse::Ret ImportPdfController::importPdf(const muse::rcommand::Params& params)
                                { interactive()->buttonData(IInteractive::Button::Ok) });
 
         return make_ret(Ret::Code::Cancel);
+    }
+
+    //! FIX 1 (0.19.5 stray-instance guard): the post-import "Confirm the basics" modal is still up. The previous import is
+    //! NOT truly finished -- its score is open and the modal owns it -- so a second import launched here would run behind the
+    //! modal and, when its result opens, spawn a DETACHED second Reprise window (openprojectscenario Step 4's openNewWindow).
+    //! snapshot().confirmActive stays true for exactly the modal's lifetime. Refuse until it is resolved.
+    if (guardSnap.confirmActive)
+    {
+        if (headless)
+        {
+            return make_ret(Ret::Code::NotSupported,
+                            "The post-import Confirm dialog is still open -- resolve it before importing again");
+        }
+
+        interactive()->warning(muse::trc("reprise", "Finish confirming the last import"),
+                               muse::trc("reprise", "Close the \"Confirm the basics\" dialog before importing another scan."),
+                               { interactive()->buttonData(IInteractive::Button::Ok) });
+
+        return make_ret(Ret::Code::Cancel);
+    }
+
+    //! FIX 1 (0.19.5 stray-instance guard, HEADLESS/MCP only): a score is already open. The headless import opens its result
+    //! as a new project; with one already open, openprojectscenario Step 4 would openNewWindow -> a DETACHED second
+    //! Reprise.exe the agent cannot drive (the exact instance-multiplication bug). Refuse with a clear, actionable error so
+    //! the agent calls project/close first. The INTERACTIVE scan-open paths (File > Open / drag-drop a scan while a score is
+    //! open) are intentionally NOT blocked here -- opening a scan as its own new window is legitimate GUI behaviour.
+    if (headless && projectSession() && projectSession()->project())
+    {
+        return make_ret(Ret::Code::NotSupported,
+                        "A score is already open -- call project/close first, then import");
     }
 
     //! Reprise has exactly one OMR path: local Audiveris. Verify it is present before asking for a file.
@@ -1276,6 +1339,16 @@ muse::RetVal<GetImportProgressCommand::Output> ImportPdfController::getImportPro
     output.totalPages = snap.totalPages;
     output.pdfPath = snap.pdfPath;
 
+    //! 0.19.5: surface the post-import Confirm modal. The run's `active` is already false once recognition finishes, so an
+    //! agent polling only `active`/`status` would read "done" while the Confirm dialog is still up and the import is not truly
+    //! finished -- then a second import-pdf / project-open spawns a detached window. Expose the flag AND override `status` to
+    //! "confirm-pending" so both the structured field and the human status string signal the modal.
+    output.confirmActive = snap.confirmActive;
+    if (snap.confirmActive)
+    {
+        output.status = "confirm-pending";
+    }
+
     return muse::RetVal<GetImportProgressCommand::Output>::make_ok(output);
 }
 
@@ -1615,6 +1688,27 @@ muse::RetVal<CaptureImportDialogCommand::Output> ImportPdfController::captureImp
         return RV::make_ok(out);
     }
 
+    //! FIX 5 (0.19.5): REFUSE if a REAL import dialog is already live, instead of force-closing it. This capture opens its own
+    //! intake dialog and force-closes it afterwards (forceCloseAndSettle below); if a genuine import is already running or the
+    //! real Import-Scan options dialog is up, that force-close would silently discard the user's in-progress state. Detect the
+    //! live run via the snapshot (`active`) and the real options dialog via its URI on the interactive stack, and bail with a
+    //! clear error so a headless agent never clobbers a live import.
+    if (importProgressTracker()->snapshot().active)
+    {
+        out.error = "an import is in progress -- refusing to open a capture dialog that would disturb it";
+        return RV::make_ok(out);
+    }
+    if (importProgressTracker()->snapshot().confirmActive)
+    {
+        out.error = "the post-import Confirm dialog is up -- refusing to layer a capture dialog over it";
+        return RV::make_ok(out);
+    }
+    if (interactive()->isOpened(UriQuery("musescore://reprise/importpdf/options").uri()).val)
+    {
+        out.error = "the Import-Scan options dialog is already open -- refusing to force-close it";
+        return RV::make_ok(out);
+    }
+
     //! Run the SAME dialog-prep the interactive path uses so the rendered dialog is identical to what a user sees.
     const bool isImage = io::suffix(filePath) != "pdf";
     const PdfResolutionResult detected = detectPdfResolution(filePath);
@@ -1843,6 +1937,20 @@ muse::RetVal<CaptureConfirmDialogCommand::Output> ImportPdfController::captureCo
     fileSystem()->makePath(dir);
     const io::path_t absPath = cmd.outPath.empty() ? (dir + "/mcp-confirm-dialog.png") : io::path_t(cmd.outPath);
 
+    //! FIX 5 (0.19.5): REFUSE if the REAL post-import Confirm dialog is already open, instead of force-closing it. This capture
+    //! opens its OWN confirm window and force-closes it afterwards (forceCloseAndSettle below); if the genuine Confirm modal is
+    //! up (the user mid-edit after an import), that bare force-close would silently DISCARD their in-progress edits AND leave
+    //! the snapshot's confirmActive guard stuck true (the window is gone without the model's cancel()/applyAndContinue()
+    //! releasing it). Detect it via the snapshot's confirmActive and the confirm URI on the interactive stack, and bail with a
+    //! clear error. A headless agent verifies the confirm dialog only AFTER an import completes (no live modal), so this never
+    //! blocks legitimate verification.
+    if (importProgressTracker()->snapshot().confirmActive
+        || interactive()->isOpened(UriQuery("musescore://reprise/importpdf/confirm").uri()).val)
+    {
+        out.error = "the Confirm dialog is already open -- refusing to force-close it (would discard your in-progress edits)";
+        return RV::make_ok(out);
+    }
+
     //! Open the Confirm dialog at the requested tab. The dialog's root maps the "initialTab" UriQuery param to its initialTab
     //! property (currentTab seeds from it), so it renders straight on the chosen tab with NO synthetic click. Async open (never
     //! openSync), so this GUI-thread handler is not blocked in the dialog's loop -- same as capturePreferences.
@@ -1964,6 +2072,46 @@ muse::RetVal<NavigateCommand::Output> ImportPdfController::navigate(const Naviga
 
     out.ok = true;
     out.page = uri;
+    return RV::make_ok(out);
+}
+
+muse::RetVal<ListDialogsCommand::Output> ImportPdfController::listDialogs() const
+{
+    using RV = muse::RetVal<ListDialogsCommand::Output>;
+
+    ListDialogsCommand::Output out;
+
+    //! Per-URI open state on the interactive stack (URI-level match, params ignored -- each of these dialog URIs is
+    //! single-instance, the same idiom forceCloseAndSettle uses).
+    out.optionsOpen = interactive()->isOpened(UriQuery("musescore://reprise/importpdf/options").uri()).val;
+    out.progressOpen = interactive()->isOpened(UriQuery("musescore://reprise/importpdf/progress").uri()).val;
+    out.errorOpen = interactive()->isOpened(UriQuery("musescore://reprise/importpdf/error").uri()).val;
+    out.confirmOpen = interactive()->isOpened(UriQuery("musescore://reprise/importpdf/confirm").uri()).val;
+
+    //! Mirror the snapshot's modal guard -- the authoritative "is the Confirm modal up" flag, independent of the window being
+    //! momentarily off-stack during project-open churn (see showImportConfirm's co-visible fix).
+    out.confirmActive = importProgressTracker()->snapshot().confirmActive;
+
+    //! Topmost window: class + title + visibility. A native/non-QQuickWindow dialog (which the QQuickWindow capture path
+    //! cannot grab) is still reported here via its QObject class name, so an agent sees it is present ("dialog present" even
+    //! when capture-screenshot target='dialog' could not grab it).
+    QWindow* tw = interactive() ? interactive()->topWindow() : nullptr;
+    if (tw)
+    {
+        if (const QMetaObject* mo = tw->metaObject())
+        {
+            out.topWindowClass = mo->className();
+        }
+
+        out.topWindowTitle = tw->title().toStdString();
+        out.topWindowVisible = tw->isVisible();
+
+        QWindow* mw = mainWindow() ? mainWindow()->qWindow() : nullptr;
+        out.topIsMainWindow = (tw == mw);
+    }
+
+    out.ok = true;
+
     return RV::make_ok(out);
 }
 

@@ -71,6 +71,8 @@ inline const std::set<std::string>& mcpAllowlistPaths()
         "reprise/capture-confirm-dialog",
         // dev "drive" tool: navigate the app shell to a named screen in-process
         "reprise/navigate",
+        // dev read-only diagnostic: report which fork dialogs are open + the top window (see a modal before a 2nd open)
+        "reprise/list-dialogs",
         // dev "drive" tool: select a measure by global index and report its proofing-map rect (A3 follow band)
         "reprise/proofing-debug-goto",
         // dev "drive" tool: select a note by measure/staff/index and report its head box (B2 magnifier)

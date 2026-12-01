@@ -51,23 +51,31 @@ struct GetImportProgressCommand {
 
     struct Output {
         bool active = false;
-        std::string status;      // "idle" | "running" | "done" | "error"
+        std::string status;      // "idle" | "running" | "done" | "confirm-pending" | "error"
         std::string phase;
         int percent = -1;
         int page = 0;
         int totalPages = 0;
         std::string pdfPath;
+        //! 0.19.5 modal guard: true while the post-import "Confirm the basics" dialog is UP after a successful import. The
+        //! run's `active` flag is already false by then (recognition finished), so a headless agent that polled only `active`
+        //! would wrongly think the import is fully done and proceed -- then a second import-pdf / project-open would spawn a
+        //! detached window. With this exposed (and `status` == "confirm-pending"), an agent knows the modal is still up and
+        //! must resolve it (or wait) before the next open.
+        bool confirmActive = false;
     };
 
     using O = GetImportProgressCommand::Output;
     static const inline auto output = std::tuple {
         muse::rcommand::Field{ "active", &O::active, "Whether an import is currently running" },
-        muse::rcommand::Field{ "status", &O::status, "idle | running | done | error" },
+        muse::rcommand::Field{ "status", &O::status, "idle | running | done | confirm-pending | error" },
         muse::rcommand::Field{ "phase", &O::phase, "Human-readable current recognition stage" },
         muse::rcommand::Field{ "percent", &O::percent, "Progress 0-100, or -1 while indeterminate" },
         muse::rcommand::Field{ "page", &O::page, "Current sheet being recognised (1-based, 0 until known)" },
         muse::rcommand::Field{ "totalPages", &O::totalPages, "Total sheets in the run (0 until known)" },
         muse::rcommand::Field{ "pdfPath", &O::pdfPath, "Source PDF of the current/last run" },
+        muse::rcommand::Field{ "confirmActive", &O::confirmActive,
+                               "Whether the post-import Confirm dialog is still up (import not truly finished; status is 'confirm-pending')" },
     };
 };
 
@@ -695,6 +703,49 @@ struct NavigateCommand {
     static const inline auto output = std::tuple {
         muse::rcommand::Field{ "ok", &O::ok, "Whether navigation succeeded" },
         muse::rcommand::Field{ "page", &O::page, "The resolved target/URI that was opened (empty on failure)" },
+        muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
+    };
+};
+
+//! NOTE Reprise read-only MCP/API diagnostic (0.19.5): report which of Reprise's four fork dialog URIs are currently open
+//! on the interactive stack (options / progress / error / confirm), plus the topmost window's class / title / visibility.
+//! Lets a headless agent SEE a modal (the post-import Confirm especially) BEFORE it blindly fires a second import-pdf /
+//! project-open that would spawn a detached window -- the companion read to get-import-progress's confirmActive. Also
+//! surfaces a native/non-QQuickWindow top window (its class != a QQuickWindow), so a widget dialog the QQuickWindow capture
+//! path cannot grab is still reported as present. Runs synchronously on the Qt GUI thread. Read-only (opens nothing).
+struct ListDialogsCommand {
+    static const inline auto id = muse::rcommand::Command("command://reprise/list-dialogs");
+    static const inline auto title = muse::MnemonicString("reprise", "List dialogs");
+    static const inline auto description = muse::TranslatableString("reprise", "Report which Reprise fork dialogs are open and the top window");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::ReadOnly;
+
+    struct Output {
+        bool ok = false;
+        bool optionsOpen = false;     // musescore://reprise/importpdf/options
+        bool progressOpen = false;    // musescore://reprise/importpdf/progress
+        bool errorOpen = false;       // musescore://reprise/importpdf/error
+        bool confirmOpen = false;     // musescore://reprise/importpdf/confirm
+        bool confirmActive = false;   // the import snapshot's modal guard (mirrors get-import-progress)
+        std::string topWindowClass;   // QObject className of the top window (empty if none)
+        std::string topWindowTitle;   // the top window's title
+        bool topWindowVisible = false;
+        bool topIsMainWindow = false; // true when the top window IS the main application window (no dialog layered above)
+        std::string error;
+    };
+
+    using O = ListDialogsCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether the query succeeded" },
+        muse::rcommand::Field{ "optionsOpen", &O::optionsOpen, "Whether the Import-Scan options dialog is open" },
+        muse::rcommand::Field{ "progressOpen", &O::progressOpen, "Whether the recognition progress popup is open" },
+        muse::rcommand::Field{ "errorOpen", &O::errorOpen, "Whether the Recognition-failed dialog is open" },
+        muse::rcommand::Field{ "confirmOpen", &O::confirmOpen, "Whether the post-import Confirm dialog is open" },
+        muse::rcommand::Field{ "confirmActive", &O::confirmActive, "The import snapshot's Confirm modal guard (mirrors get-import-progress)" },
+        muse::rcommand::Field{ "topWindowClass", &O::topWindowClass, "QObject class name of the topmost window (empty if none)" },
+        muse::rcommand::Field{ "topWindowTitle", &O::topWindowTitle, "Title of the topmost window" },
+        muse::rcommand::Field{ "topWindowVisible", &O::topWindowVisible, "Whether the topmost window is visible" },
+        muse::rcommand::Field{ "topIsMainWindow", &O::topIsMainWindow, "Whether the topmost window is the main application window" },
         muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
     };
 };

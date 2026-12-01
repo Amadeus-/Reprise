@@ -27,6 +27,7 @@
 #include "modularity/ioc.h"
 #include "async/asyncable.h"
 #include "interactive/iinteractive.h"
+#include "ui/imainwindow.h"
 #include "rcommand/icommanddispatcher.h"
 #include "rcommand/commandable.h"
 #include "global/types/ret.h"
@@ -56,6 +57,7 @@ namespace mu::reprise {
 class ImportPdfController : public muse::Contextable, public muse::async::Asyncable, public muse::rcommand::Commandable
 {
     muse::ContextInject<muse::IInteractive> interactive = { this };
+    muse::ContextInject<muse::ui::IMainWindow> mainWindow = { this };
     muse::ContextInject<muse::rcommand::ICommandDispatcher> commandDispatcher = { this };
     muse::GlobalInject<muse::IGlobalConfiguration> globalConfiguration;
     muse::GlobalInject<muse::io::IFileSystem> fileSystem;
@@ -194,6 +196,12 @@ private:
     //! plugins / learn / home) or the notation page URI, then opens it on the Qt GUI thread. ok=false + error on an
     //! unknown target.
     muse::RetVal<NavigateCommand::Output> navigate(const NavigateCommand& cmd);
+
+    //! Dev MCP/API read-only diagnostic (0.19.5): report which of Reprise's four fork dialog URIs (options/progress/error/
+    //! confirm) are open on the interactive stack + the topmost window's class/title/visibility, so a headless agent can SEE
+    //! a modal (the post-import Confirm especially) before firing a second import-pdf / project-open that would spawn a
+    //! detached window. Runs on the Qt GUI thread. Opens nothing.
+    muse::RetVal<ListDialogsCommand::Output> listDialogs() const;
 
     //! Dev MCP/API "drive" tool for the Two-Pane Proofing follow band (Phase A3): select the measure at the given GLOBAL
     //! index (0-based, pickup = 0) in the current score -- which drives the live selectionChanged the band observes -- and
