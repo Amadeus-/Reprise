@@ -8,6 +8,26 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.19.5] — 2026-12-01
+
+### Added
+- **Import notices are back on the Confirm dialog.** Three notices that the old "Import finished" window used to show are now
+  shown at the top of the "Confirm the basics" dialog, each only when it applies: a note when a multi-movement scan could
+  not yet be combined into one score, a note when only the notes could be read (the text and lyrics couldn't), and a nudge
+  to check the instruments in the Layout panel (F7) when they look like a best guess.
+
+### Changed
+- **Title and Composer pre-fill from more places.** When a scan stores the title or composer only in the page's title
+  frame (not the standard metadata), the Confirm dialog now reads it from there instead of showing "unset" — so a title
+  like "O Holy Night" that lives in the frame is pre-filled for you to confirm.
+
+### Fixed
+- **The Title pre-fills correctly when the scanner swaps it with the instrumentation.** Some scans file an instrumentation
+  caption (for example "Voice and Piano") where the real title belongs and put the real title elsewhere, so the Confirm
+  dialog used to pre-fill the Title with "Voice and Piano". Reprise now recognizes an instrumentation caption, moves it to
+  the **Subtitle** (when the Subtitle is empty), and pre-fills the Title with the real title — so a song like "Hard Times
+  Come Again No More" shows its real name. The correction is written to the score when you choose Save and Continue.
+
 ## [0.19.3] — 2026-11-30
 
 ### Added

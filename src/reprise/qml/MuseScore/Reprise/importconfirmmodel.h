@@ -56,6 +56,14 @@ class ImportConfirmModel : public QObject, public muse::Contextable, public muse
     //! report the preceding reportPartialImport recorded. Empty == a clean import (the banner is hidden). Read-only to QML.
     Q_PROPERTY(QString skippedReport MEMBER m_skippedReport NOTIFY loaded)
 
+    //! 0.19.4: the three import edge-case flags, read from the SAME import snapshot as skippedReport (NOT the score). Each
+    //! re-surfaces a notice that the old "Import finished" window used to show before the Confirm dialog replaced it: a
+    //! multi-movement split warning, a "notes only -- couldn't read the text" note, and a generic-instrument best-guess nudge.
+    //! Each drives a conditional banner shown ONLY when set; auto-cleared by the next import's fresh snapshot. Read-only to QML.
+    Q_PROPERTY(bool multiMovement MEMBER m_multiMovement NOTIFY loaded)
+    Q_PROPERTY(bool textDropped MEMBER m_textDropped NOTIFY loaded)
+    Q_PROPERTY(bool genericParts MEMBER m_genericParts NOTIFY loaded)
+
     //! Editable basics -- each MEMBER-backed + two-way: the dialog binds its control's value to the property and writes the
     //! edited value straight back (the model is the single source of truth for what the user confirmed). COMMON tab:
     Q_PROPERTY(QString title MEMBER m_title NOTIFY titleChanged)
@@ -164,6 +172,11 @@ private:
     QString m_translator;
     QString m_copyright;
     QString m_skippedReport;
+
+    //! 0.19.4 import edge-case flags (read from the import snapshot in load(), not the score).
+    bool m_multiMovement = false;
+    bool m_textDropped = false;
+    bool m_genericParts = false;
 
     //! The as-LOADED (detected) values, snapshotted at the end of load(). applyEditsToScore() compares the live property
     //! values against these to apply only the fields the user actually changed.

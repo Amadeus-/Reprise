@@ -25,6 +25,7 @@
 #include <algorithm>
 
 #include <QRegularExpression>
+#include <QSet>
 
 #include "global/translation.h"
 #include "global/types/translatablestring.h"
@@ -66,6 +67,58 @@
 
 using namespace mu::reprise;
 
+//! Forward decl so load() (above the definition) can reach the head-of-score frame-text finder for the 0.19.4 Title/Composer
+//! detection fallbacks (read an alternate frame source when the primary metaTag is empty).
+static mu::engraving::TextBase* findFrameText(mu::engraving::Score* score, mu::engraving::TextStyleType style);
+
+//! 0.19.5 title-rescue helper: does the string look like an INSTRUMENTATION caption (e.g. "Voice and Piano") rather than a real
+//! title? Audiveris sometimes files such a caption into <work-title> and the real title into <movement-title>. Trim; strip a
+//! leading "for " / "arr. for " (case-insensitive); split on , / & / + / the word "and" (case-insensitive); require >= 2 non-empty
+//! tokens; return true ONLY if EVERY token is a known instrument/voice word. ("Voice and Piano" -> {voice, piano} -> true;
+//! "Piano" alone -> < 2 tokens -> false; "Hard Times Come Again No More" -> non-instrument tokens -> false.)
+static bool looksLikeInstrumentation(const QString& s)
+{
+    QString t = s.trimmed();
+    if (t.isEmpty())
+    {
+        return false;
+    }
+
+    static const QRegularExpression leadRe("^\\s*(?:arr\\.\\s*for|for)\\s+", QRegularExpression::CaseInsensitiveOption);
+    t.remove(leadRe);
+
+    static const QRegularExpression splitRe("\\s*(?:,|&|\\+|\\band\\b)\\s*", QRegularExpression::CaseInsensitiveOption);
+    const QStringList tokens = t.split(splitRe, Qt::SkipEmptyParts);
+    if (tokens.size() < 2)
+    {
+        return false;
+    }
+
+    static const QSet<QString> instrumentWords = {
+        "voice", "vocal", "vocals", "piano", "keyboard", "organ", "harpsichord", "guitar", "harp", "flute", "piccolo",
+        "oboe", "clarinet", "bassoon", "recorder", "saxophone", "sax", "trumpet", "cornet", "horn", "trombone", "tuba",
+        "euphonium", "violin", "viola", "cello", "violoncello", "contrabass", "bass", "strings", "percussion", "drums",
+        "timpani", "choir", "chorus", "soprano", "mezzo", "alto", "tenor", "baritone", "satb", "sab", "ssa", "ttbb",
+        "accompaniment", "ensemble", "band", "orchestra", "winds", "brass", "continuo", "descant"
+    };
+
+    for (const QString& tok : tokens)
+    {
+        const QString w = tok.trimmed().toLower();
+        if (w.isEmpty())
+        {
+            continue;
+        }
+
+        if (!instrumentWords.contains(w))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 ImportConfirmModel::ImportConfirmModel(QObject* parent)
     : QObject(parent), muse::Contextable(muse::iocCtxForQmlObject(this))
 {
@@ -106,12 +159,21 @@ void ImportConfirmModel::load()
     m_translator.clear();
     m_copyright.clear();
     m_skippedReport.clear();
+    m_multiMovement = false;
+    m_textDropped = false;
+    m_genericParts = false;
 
     //! Conditional banner: the per-page skipped report recorded by the just-finished import (read from the snapshot, NOT the
-    //! score). Independent of whether a score is open, so it is read before the no-score early-out.
+    //! score). Independent of whether a score is open, so it is read before the no-score early-out. 0.19.4: the three import
+    //! edge-case flags (multi-movement split / notes-only text-dropped / generic-instrument nudge) ride along in the same
+    //! snapshot and each drive a conditional notice banner in the dialog.
     if (importProgressTracker())
     {
-        m_skippedReport = QString::fromStdString(importProgressTracker()->snapshot().partialSkippedReport);
+        const mu::reprise::ImportProgressSnapshot snap = importProgressTracker()->snapshot();
+        m_skippedReport = QString::fromStdString(snap.partialSkippedReport);
+        m_multiMovement = snap.partialMultiMovement;
+        m_textDropped = snap.partialTextDropped;
+        m_genericParts = snap.partialGenericParts;
     }
 
     if (!score)
@@ -123,7 +185,33 @@ void ImportConfirmModel::load()
     //! Title / Composer + the UNCOMMON/RARE text credits: standard MusicXML metaTags the importer fills from the scan's
     //! credit-words (the canonical key set is MasterScore's default metaTags). An absent credit reads empty -> placeholder.
     m_title = score->metaTag(u"workTitle").toQString().trimmed();
+    //! 0.19.4 Title detection widening: if the standard workTitle metaTag is empty (common on OMR scans where Audiveris puts the
+    //! title only into the page's title-frame credit, e.g. OHN's "O Holy Night"), fall back to the TITLE-styled head-of-score
+    //! frame text, then to the movementTitle metaTag -- so the dialog pre-fills a visible title instead of showing "unset".
+    if (m_title.isEmpty())
+    {
+        if (const mu::engraving::TextBase* tb = findFrameText(score, mu::engraving::TextStyleType::TITLE))
+        {
+            m_title = tb->plainText().toQString().trimmed();
+        }
+    }
+    if (m_title.isEmpty())
+    {
+        m_title = score->metaTag(u"movementTitle").toQString().trimmed();
+    }
+
     m_composer = score->metaTag(u"composer").toQString().trimmed();
+    //! 0.19.4 Composer detection widening: if the composer metaTag is empty, fall back to the COMPOSER-styled head-of-score frame
+    //! text (the scan's composer credit, which Audiveris may place in the frame without writing the metaTag) -- so the dialog
+    //! pre-fills the visible composer instead of "unset".
+    if (m_composer.isEmpty())
+    {
+        if (const mu::engraving::TextBase* tb = findFrameText(score, mu::engraving::TextStyleType::COMPOSER))
+        {
+            m_composer = tb->plainText().toQString().trimmed();
+        }
+    }
+
     m_arranger = score->metaTag(u"arranger").toQString().trimmed();
     m_lyricist = score->metaTag(u"lyricist").toQString().trimmed();
     m_translator = score->metaTag(u"translator").toQString().trimmed();
@@ -146,6 +234,25 @@ void ImportConfirmModel::load()
         {
             break;
         }
+    }
+
+    //! 0.19.5 TITLE RESCUE: Audiveris sometimes files an instrumentation caption (e.g. "Voice and Piano") into <work-title> and
+    //! the REAL title into <movement-title>. The detection above reads workTitle first, so the dialog would pre-fill Title with
+    //! the caption and the existing workTitle-empty fallback never fires. If the detected title LOOKS like instrumentation AND a
+    //! real (non-instrumentation) movementTitle exists, demote the caption to the Subtitle (only when the subtitle is empty) and
+    //! promote the movementTitle to the Title. The ORIG snapshot below is taken from the RAW detected values (captured here) so
+    //! titleCh/subtitleCh fire and applyEditsToScore() WRITES the correction on Save, with provenance kept as detected-vs-confirmed.
+    const QString rawDetectedTitle = m_title;
+    const QString rawDetectedSubtitle = m_subtitle;
+    const QString movTitle = score->metaTag(u"movementTitle").toQString().trimmed();
+    if (looksLikeInstrumentation(m_title) && !movTitle.isEmpty() && !looksLikeInstrumentation(movTitle) && movTitle != m_title)
+    {
+        if (m_subtitle.isEmpty())
+        {
+            m_subtitle = m_title;   //! demote the instrumentation caption -> Subtitle
+        }
+
+        m_title = movTitle;         //! promote the real title
     }
 
     //! Time signature: the nominal of the first real measure, rendered "N/D". On a fresh OMR scan this may itself be Audiveris's
@@ -231,7 +338,9 @@ void ImportConfirmModel::load()
            << "' copyright='" << m_copyright << "' skipped=" << (m_skippedReport.isEmpty() ? "none" : "yes");
 
     //! Snapshot the detected values so applyEditsToScore() can apply ONLY the fields the user actually changes.
-    m_origTitle = m_title;
+    //! 0.19.5: Title/Subtitle use the RAW detected values (pre-rescue) so a title-rescue correction counts as a CHANGE and is
+    //! written to the score on Save, and the detected-vs-confirmed provenance stays honest.
+    m_origTitle = rawDetectedTitle;
     m_origComposer = m_composer;
     m_origTimeSignature = m_timeSignature;
     m_origKeyAccidentals = m_keyAccidentals;
@@ -240,7 +349,7 @@ void ImportConfirmModel::load()
     m_origTempoNoteIndex = m_tempoNoteIndex;
     m_origPickup = m_pickup;
     m_origPickupBeats = m_pickupBeats;
-    m_origSubtitle = m_subtitle;
+    m_origSubtitle = rawDetectedSubtitle;
     m_origArranger = m_arranger;
     m_origLyricist = m_lyricist;
     m_origTranslator = m_translator;

@@ -399,6 +399,47 @@ StyledDialogView {
                     }
                 }
 
+                //! 0.19.4 import edge-case notices: the three notices the old "Import finished" window used to show, re-surfaced
+                //! here so they are not lost now the Confirm dialog replaces it. Each appears ONLY when its snapshot flag is set
+                //! and reuses the skipped-pages banner's tint/stroke, stacking directly under it. A small model keeps their order:
+                //! (1) multi-movement split warning, (2) notes-only "couldn't read the text", (3) generic-instrument best-guess nudge.
+                //! Driven by the read-only multiMovement / textDropped / genericParts model flags (read from the import snapshot).
+                Repeater {
+                    model: [
+                        { show: confirmModel.multiMovement, text: qsTrc("reprise", "Some pages in the middle could not be combined into one score yet, so only part of the music was imported. Importing each section separately is coming in a later version.") },
+                        { show: confirmModel.textDropped, text: qsTrc("reprise", "The text and lyrics couldn't be read on this scan, so only the notes were imported.") },
+                        { show: confirmModel.genericParts, text: qsTrc("reprise", "The instruments are a best guess - open the Layout panel (press F7) to correct any that look wrong.") }
+                    ]
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: noticeLabel.implicitHeight + 20
+
+                        visible: modelData.show
+
+                        radius: 4
+                        color: root.bannerBg
+                        border.width: 1
+                        border.color: root.bannerStroke
+
+                        StyledTextLabel {
+                            id: noticeLabel
+
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+
+                            text: modelData.text
+                            color: root.inkStep
+                            font: ui.theme.bodyFont
+                            horizontalAlignment: Text.AlignLeft
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                }
+
                 //! Tab strip: BASIC SETTINGS / UNCOMMON SETTINGS / INSTRUMENT NAMES pills. The active pill is navy-filled; the others are a muted cream chip.
                 Row {
                     Layout.fillWidth: true
