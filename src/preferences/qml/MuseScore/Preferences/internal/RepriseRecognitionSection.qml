@@ -36,13 +36,11 @@ BaseSection {
     property string audiverisStatus: ""
 
     property int scanResolution: 300
-    property bool closePopupOnComplete: false
 
     readonly property var executableFilter: [qsTrc("preferences", "Executable files") + " (*.exe)"]
 
     signal audiverisPathChangeRequested(string path)
     signal scanResolutionChangeRequested(int dpi)
-    signal closePopupOnCompleteChangeRequested(bool value)
     signal detectAudiverisRequested()
 
     //! Show a transient recognition status. A success ("Found: ...") message fades out after 2s; a
@@ -163,21 +161,6 @@ BaseSection {
 
         onValueEdited: function(newValue) {
             root.scanResolutionChangeRequested(newValue)
-        }
-    }
-
-    CheckBox {
-        width: parent.width
-
-        text: qsTrc("preferences", "Close the progress window automatically after a successful import")
-        checked: root.closePopupOnComplete
-
-        navigation.name: "ClosePopupOnCompleteBox"
-        navigation.panel: root.navigation
-        navigation.row: 3
-
-        onClicked: {
-            root.closePopupOnCompleteChangeRequested(!checked)
         }
     }
 }

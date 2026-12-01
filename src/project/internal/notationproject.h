@@ -48,6 +48,7 @@
 #include "reprise/internal/iproofingmapservice.h"
 #include "reprise/internal/inavigatorstateservice.h"
 #include "reprise/internal/iproofingviewstateservice.h"
+#include "reprise/internal/importconfirmstate.h"
 
 namespace mu::engraving {
 class MscReader;
@@ -147,6 +148,8 @@ public:
                            const std::string& proofingScanSuffix = {},
                            const std::vector<double>& skewAnglesDeg = {}) override;
 
+    void setImportConfirmState(const reprise::ImportConfirmState& state) override;
+
 private:
     void setupProject();
 
@@ -203,6 +206,10 @@ private:
     muse::io::path_t m_reprProofingScanPath; // on-disk path to read the deskewed render bytes from when saving the bundle
     std::string m_reprProofingScanSuffix;    // e.g. "pdf"
     std::vector<double> m_reprSkewAnglesDeg; // optional per-page deskew angles (provenance only)
+    // Reprise .repr (0.19.0+): the "Confirm the basics" record, set on Save and Continue (setImportConfirmState). Written to
+    // importconfirm.json only when m_hasImportConfirm; carried verbatim across later saves; parsed back on open.
+    bool m_hasImportConfirm = false;
+    reprise::ImportConfirmState m_importConfirmState;
     // Reprise .repr (0.16.15+): when a deskewed .repr is opened, the verbatim original is NOT extracted to temp (the band +
     // magnifier render the deskewed proofing-scan, not the original). This holds the source bundle path so doSaveRepr can
     // extract-on-demand the original straight from it; empty unless the deferred-original path was taken.

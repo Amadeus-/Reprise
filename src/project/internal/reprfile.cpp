@@ -296,13 +296,93 @@ bool parseViewState(const ByteArray& bytes, reprise::ProofingViewState& out)
     return true;
 }
 
+//! One ImportConfirmFields -> a flat JsonObject (shared by the confirmed-block + the detected-block).
+static JsonObject importConfirmFieldsToJson(const reprise::ImportConfirmFields& f)
+{
+    JsonObject o;
+    o.set("title", f.title);
+    o.set("subtitle", f.subtitle);
+    o.set("composer", f.composer);
+    o.set("arranger", f.arranger);
+    o.set("lyricist", f.lyricist);
+    o.set("translator", f.translator);
+    o.set("copyright", f.copyright);
+    o.set("timeSig", f.timeSig);
+    o.set("keyFifths", f.keyFifths);
+    o.set("tempoWord", f.tempoWord);
+    o.set("tempoBpm", f.tempoBpm);
+    o.set("tempoNoteIndex", f.tempoNoteIndex);
+    o.set("pickup", f.pickup);
+    o.set("pickupBeats", f.pickupBeats);
+
+    return o;
+}
+
+//! Fill an ImportConfirmFields from a JsonObject; each key is guarded so a missing/partial object keeps the field default.
+static void importConfirmFieldsFromJson(const JsonObject& o, reprise::ImportConfirmFields& f)
+{
+    if (o.value("title").isString())        { f.title = o.value("title").toStdString(); }
+    if (o.value("subtitle").isString())     { f.subtitle = o.value("subtitle").toStdString(); }
+    if (o.value("composer").isString())     { f.composer = o.value("composer").toStdString(); }
+    if (o.value("arranger").isString())     { f.arranger = o.value("arranger").toStdString(); }
+    if (o.value("lyricist").isString())     { f.lyricist = o.value("lyricist").toStdString(); }
+    if (o.value("translator").isString())   { f.translator = o.value("translator").toStdString(); }
+    if (o.value("copyright").isString())    { f.copyright = o.value("copyright").toStdString(); }
+    if (o.value("timeSig").isString())      { f.timeSig = o.value("timeSig").toStdString(); }
+    if (o.value("keyFifths").isNumber())    { f.keyFifths = o.value("keyFifths").toInt(); }
+    if (o.value("tempoWord").isString())    { f.tempoWord = o.value("tempoWord").toStdString(); }
+    if (o.value("tempoBpm").isNumber())     { f.tempoBpm = o.value("tempoBpm").toInt(); }
+    if (o.value("tempoNoteIndex").isNumber()) { f.tempoNoteIndex = o.value("tempoNoteIndex").toInt(); }
+    if (o.contains("pickup"))               { f.pickup = o.value("pickup").toBool(); }
+    if (o.value("pickupBeats").isString())  { f.pickupBeats = o.value("pickupBeats").toStdString(); }
+}
+
+ByteArray serializeImportConfirm(const reprise::ImportConfirmState& state)
+{
+    //! Confirmed fields are flat at the root; the detected baseline is nested under "detected".
+    JsonObject root = importConfirmFieldsToJson(state.confirmed);
+    root.set("version", state.version);
+    root.set("detected", importConfirmFieldsToJson(state.detected));
+
+    return JsonDocument(root).toJson(JsonDocument::Format::Indented);
+}
+
+bool parseImportConfirm(const ByteArray& bytes, reprise::ImportConfirmState& out)
+{
+    std::string err;
+    JsonDocument doc = JsonDocument::fromJson(bytes, &err);
+    if (!doc.isObject())
+    {
+        return false;
+    }
+
+    const JsonObject root = doc.rootObject();
+
+    const JsonValue verVal = root.value("version");
+    if (verVal.isNumber())
+    {
+        out.version = verVal.toInt();
+    }
+
+    importConfirmFieldsFromJson(root, out.confirmed);
+
+    const JsonValue detVal = root.value("detected");
+    if (detVal.isObject())
+    {
+        importConfirmFieldsFromJson(detVal.toObject(), out.detected);
+    }
+
+    return true;
+}
+
 ByteArray assembleRepr(const ByteArray& scoreMscz, const ByteArray& original,
                        const std::string& originalFileName, const std::string& originalSuffix,
                        const std::string& importJson, const ProofingMap& map,
                        const ByteArray& proofingScan, const std::string& proofingScanSuffix,
                        const std::vector<double>& skewAnglesDeg,
                        const NavigatorStateMap& navigatorState,
-                       const reprise::ProofingViewState& viewState)
+                       const reprise::ProofingViewState& viewState,
+                       bool hasImportConfirm, const reprise::ImportConfirmState& importConfirm)
 {
     ByteArray out;
     Buffer buf(&out);
@@ -384,6 +464,14 @@ ByteArray assembleRepr(const ByteArray& scoreMscz, const ByteArray& original,
     //! viewstate.json (0.18.2+) -- the followed measure + band + magnifier per-document zoom. Written always so the view state
     //! round-trips; old builds ignore this unknown entry. A bundle never navigated/zoomed simply carries the defaults.
     zw.addFile(REPR_ENTRY_VIEWSTATE, serializeViewState(viewState));
+
+    //! importconfirm.json (0.19.0+) -- the "Confirm the basics" record. Written ONLY when the user resolved the dialog via Save
+    //! and Continue (hasImportConfirm); Cancel / a plain import never carries it, so the bundle stays byte-identical otherwise.
+    //! Old builds ignore this unknown entry.
+    if (hasImportConfirm)
+    {
+        zw.addFile(REPR_ENTRY_IMPORTCONFIRM, serializeImportConfirm(importConfirm));
+    }
 
     zw.close();
     buf.close();
@@ -529,6 +617,14 @@ Ret readRepr(const path_t& path, ReprBundle& out)
     if (!viewBytes.empty() && parseViewState(viewBytes, out.viewState))
     {
         out.hasViewState = true;
+    }
+
+    //! Optional (0.19.0+) importconfirm.json -- the "Confirm the basics" record. Absence tolerated (Cancel, plain import, or a
+    //! pre-0.19 bundle) -> out.importConfirm stays empty + hasImportConfirm false.
+    const ByteArray confirmBytes = zip.fileData(REPR_ENTRY_IMPORTCONFIRM);
+    if (!confirmBytes.empty() && parseImportConfirm(confirmBytes, out.importConfirm))
+    {
+        out.hasImportConfirm = true;
     }
 
     return muse::make_ok();

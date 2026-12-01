@@ -143,11 +143,13 @@ private:
     //! error message + details -- so the progress popup never doubles as the error view.
     void showRecognitionError();
 
-    //! "Import finished" partial-import notice. Driven by the tracker's noticeWindowRequested notification (observed in
-    //! init(), on a fresh event-loop turn). Opens the dedicated "musescore://reprise/importpdf/notice" window, populated from
-    //! the snapshot's partialSkippedReport + partialMultiMovement -- shown AFTER the valid pages imported, so the user learns
-    //! which pages were skipped while the rest of their music opened. Standalone (the progress popup is already closed).
-    void showImportNotice();
+    //! 0.19.0 "Confirm the basics" dialog. Driven by the tracker's confirmWindowRequested notification (observed in init(),
+    //! on a fresh event-loop turn). Close-then-open discipline: DISMISS the progress popup
+    //! (settled) first, then open the dedicated "musescore://reprise/importpdf/confirm" window. Shown AFTER the import opens +
+    //! auto-saves, on EVERY successful import -- it replaces the clean-import auto-close and the old "Import finished" notice. The
+    //! dialog's view-model reads the detected Title/Composer/time/key/tempo from the now-current score itself (no UriQuery
+    //! payload needed here); the recorded partial facts live in the snapshot for the dialog's later tabs.
+    void showImportConfirm();
 
     //! Read-only MCP/API queries backed by the shared progress tracker.
     muse::RetVal<GetImportProgressCommand::Output> getImportProgress() const;
@@ -179,6 +181,13 @@ private:
     //! GUI event loop until the dialog is exposed, grabWindow()s it, then force-closes + settles it (same pattern as
     //! captureImportDialog). ok=false + error on failure.
     muse::RetVal<CapturePreferencesCommand::Output> capturePreferences(const CapturePreferencesCommand& cmd);
+
+    //! Dev MCP/API tool (0.19.0): open the "Confirm the basics" post-import dialog at a chosen tab (initialTab UriQuery param)
+    //! and grab it to a PNG, so each tab can be verified headlessly without a synthetic click on its tab strip. The dialog's
+    //! view-model reads the CURRENT score + the import snapshot, so a score must be open (open the imported .repr first). Opens
+    //! the confirm URI ASYNC, spins the GUI event loop until the window is exposed, grabWindow()s it, then force-closes +
+    //! settles it -- the same pattern as capturePreferences. ok=false + error on failure.
+    muse::RetVal<CaptureConfirmDialogCommand::Output> captureConfirmDialog(const CaptureConfirmDialogCommand& cmd);
 
     //! Dev MCP/API "drive" tool: navigate the app shell to a named screen in-process via interactive()->open(UriQuery),
     //! with no foreground activation and no synthetic input. Maps the "target" arg to a Home-page section URI (scans /

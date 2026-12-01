@@ -8,6 +8,29 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.19.3] — 2026-11-30
+
+### Added
+- **"Confirm the basics" dialog after every scan import.** When a scan finishes importing, Reprise now opens a short
+  dialog so you can confirm or correct what the scanner detected before you start proofing. It replaces both the old
+  "Import finished" notice and the silent auto-close of the progress popup, and it is modal — the import isn't treated
+  as finished until you resolve it. The fields are grouped into three tabs:
+  - **Common:** Title, Composer, the initial **time signature**, the **key signature** (a sharps/flats slider), the
+    **initial tempo** (a tempo word plus a note-value + BPM metronome), and a **pickup (anacrusis)** toggle with its
+    beat length.
+  - **Uncommon:** Subtitle, Arranger, Lyricist.
+  - **Rare:** Translator, Copyright.
+  When pages were skipped during recognition, a **skipped-pages banner** (with a Copy button) appears at the top of the
+  dialog.
+- **Save and Continue applies your confirmations to the score.** Only the fields you actually changed are written, as a
+  single undo step: the text credits (to the score's metadata and, where they have a title-frame style, the title
+  frame); a real **re-bar** for a changed initial time signature (scoped to before the next time signature, so later
+  meter changes are preserved); the key signature on every staff; the tempo mark (its metronome drives real playback);
+  and the pickup measure. A blank field is written as blank — Reprise never injects placeholder or default text.
+- **Your confirmations are remembered.** What you confirmed, and what the scanner originally detected, is saved inside
+  the Reprise project (`.repr`), and the Scans-list card updates to reflect the Title/Composer you confirmed.
+  Cancelling writes nothing.
+
 ## [0.18.10] — 2026-11-29
 
 ### Changed

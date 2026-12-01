@@ -643,6 +643,10 @@ void ImportPdfController::init()
     commandDispatcher()->onRequest<CapturePreferencesCommand>(this, std::function<muse::RetVal<CapturePreferencesCommand::Output>(const CapturePreferencesCommand&)>(
                                                                   [this](const CapturePreferencesCommand& c) { return capturePreferences(c); }));
 
+    //! Dev tool (0.19.0): open + capture the post-import Confirm dialog at a chosen tab to a PNG (click-free tab verification).
+    commandDispatcher()->onRequest<CaptureConfirmDialogCommand>(this, std::function<muse::RetVal<CaptureConfirmDialogCommand::Output>(const CaptureConfirmDialogCommand&)>(
+                                                                   [this](const CaptureConfirmDialogCommand& c) { return captureConfirmDialog(c); }));
+
     //! Dev "drive" tool: navigate the app shell to a named screen in-process (no foreground, no synthetic input).
     commandDispatcher()->onRequest<NavigateCommand>(this, std::function<muse::RetVal<NavigateCommand::Output>(const NavigateCommand&)>(
                                                         [this](const NavigateCommand& c) { return navigate(c); }));
@@ -686,12 +690,12 @@ void ImportPdfController::init()
         muse::async::Async::call(this, [this]() { showRecognitionError(); });
     });
 
-    //! "Import finished" partial-import notice: some pages were skipped on an otherwise-successful import. Open the dedicated
-    //! notice window (the progress popup is already closed by its own success auto-close by now). Deferred to a fresh
-    //! event-loop turn (Async::call) for the same stack-unwind discipline as the error/success paths above.
-    importProgressTracker()->noticeWindowRequested().onNotify(this, [this]()
+    //! 0.19.0 "Confirm the basics" dialog: fired on EVERY successful import (the progress model records the partial facts in
+    //! the snapshot, then asks for this window instead of the clean-import auto-close / the "Import finished" notice). Open
+    //! the dedicated confirm window; deferred to a fresh event-loop turn (Async::call) for the same stack-unwind discipline.
+    importProgressTracker()->confirmWindowRequested().onNotify(this, [this]()
     {
-        muse::async::Async::call(this, [this]() { showImportNotice(); });
+        muse::async::Async::call(this, [this]() { showImportConfirm(); });
     });
 }
 
@@ -1532,27 +1536,46 @@ void ImportPdfController::showRecognitionError()
     interactive()->open(query);
 }
 
-void ImportPdfController::showImportNotice()
+void ImportPdfController::showImportConfirm()
 {
-    //! Some pages were skipped (or the survivors were split) on an otherwise-successful import. DISMISS the progress popup
-    //! first (settled), regardless of the close-after-import checkbox, THEN open the standalone "Import finished" notice --
-    //! so the notice is the SINGLE window: never stacked on top of a still-open progress popup (the unticked-checkbox
-    //! stacking bug), and never racing a separate checkbox-governed auto-close of this same popup (the ticked-checkbox
-    //! suppression bug, which tore the notice down). This is the exact ordered close-then-open showRecognitionError uses.
-    //! closeProgressPopup is a no-op if the popup is already gone. The notice is populated from the app-lifetime snapshot
-    //! the model filled via reportPartialImport (the per-page report + multi-movement flag), which survives the popup
-    //! view-model's teardown -- so the snapshot is captured by value BEFORE the close pumps the popup to destruction.
-    const ImportProgressSnapshot snap = importProgressTracker()->snapshot();
+    //! 0.19.0 "Confirm the basics": shown after EVERY successful import. DISMISS the progress popup first (settled), THEN open
+    //! the standalone confirm window -- an ordered close-then-open (same discipline as showRecognitionError), so the confirm
+    //! dialog is the SINGLE window (never stacked on a still-open popup, never racing a separate auto-close that would tear it down).
+    //! closeProgressPopup is a no-op if the popup is already gone. The dialog's view-model reads the detected
+    //! Title/Composer/time/key/tempo from the now-current, just-opened score itself, so no snapshot payload is passed here; the
+    //! recorded partial facts (skipped pages / multi-movement / text dropped / generic parts) wait in the snapshot for the
+    //! dialog's later tabs.
+    //!
+    //! CO-VISIBLE FIX (0.19.0): after a successful import the project-open + dock-rebuild churn can momentarily pop the progress
+    //! popup OFF the interactive stack (isOpened(progress)=false) while its window is still VISIBLE. closeProgressPopup ->
+    //! forceCloseAndSettle only closes a dialog WHILE it is on the stack (the SIGSEGV-safe path), so an immediate close during
+    //! that racy window is SKIPPED and the popup lingers beside the Confirm dialog (the user-reported bug). The old clean-import
+    //! auto-close never hit this because it ran on a settle delay. So: pump the GUI event loop briefly until the churn settles
+    //! and the popup is back on-stack (or already gone), bounded, THEN close it. In the common case (already on-stack, e.g. the
+    //! headless MCP import) the loop body never runs -> no delay. The popup window handle is held by the tracker as a QPointer,
+    //! so progressWindow() going null is the "already gone" signal.
+    {
+        const UriQuery progressQuery("musescore://reprise/importpdf/progress");
+        QElapsedTimer settle;
+        settle.start();
+        while (settle.elapsed() < 1800
+               && importProgressTracker()->progressWindow()
+               && !interactive()->isOpened(progressQuery.uri()).val)
+        {
+            QEventLoop loop;
+            QTimer t;
+            t.setSingleShot(true);
+            QObject::connect(&t, &QTimer::timeout, &loop, &QEventLoop::quit);
+            t.start(40);
+            loop.exec();
+        }
+    }
 
     closeProgressPopup();
 
-    UriQuery query("musescore://reprise/importpdf/notice");
-    query.addParam("skippedReport", Val(snap.partialSkippedReport));
-    query.addParam("multiMovement", Val(snap.partialMultiMovement));
-    query.addParam("textDropped", Val(snap.partialTextDropped));
-    query.addParam("genericParts", Val(snap.partialGenericParts));
+    UriQuery query("musescore://reprise/importpdf/confirm");
 
-    //! Harden against an edge re-entry: force any prior notice window of this URI closed + settled before opening again.
+    //! Harden against an edge re-entry: force any prior confirm window of this URI closed + settled before opening again.
     forceCloseAndSettle(query, nullptr);
 
     interactive()->open(query);
@@ -1794,6 +1817,97 @@ muse::RetVal<CapturePreferencesCommand::Output> ImportPdfController::capturePref
     if (img.isNull())
     {
         out.error = "grab failed (preferences window not renderable?)";
+        return RV::make_ok(out);
+    }
+
+    if (!img.save(absPath.toQString(), "PNG"))
+    {
+        out.error = "failed to save PNG to " + absPath.toStdString();
+        return RV::make_ok(out);
+    }
+
+    out.ok = true;
+    out.path = absPath.toStdString();
+    return RV::make_ok(out);
+}
+
+muse::RetVal<CaptureConfirmDialogCommand::Output> ImportPdfController::captureConfirmDialog(const CaptureConfirmDialogCommand& cmd)
+{
+    using RV = muse::RetVal<CaptureConfirmDialogCommand::Output>;
+
+    CaptureConfirmDialogCommand::Output out;
+
+    //! Writable Reprise screenshots dir (same convention + fixed overwrite file as the other capture tools), with an optional
+    //! per-call override.
+    const io::path_t dir = globalConfiguration()->userAppDataPath() + "/screenshots";
+    fileSystem()->makePath(dir);
+    const io::path_t absPath = cmd.outPath.empty() ? (dir + "/mcp-confirm-dialog.png") : io::path_t(cmd.outPath);
+
+    //! Open the Confirm dialog at the requested tab. The dialog's root maps the "initialTab" UriQuery param to its initialTab
+    //! property (currentTab seeds from it), so it renders straight on the chosen tab with NO synthetic click. Async open (never
+    //! openSync), so this GUI-thread handler is not blocked in the dialog's loop -- same as capturePreferences.
+    UriQuery query("musescore://reprise/importpdf/confirm");
+    query.addParam("initialTab", Val(cmd.tab));
+
+    forceCloseAndSettle(query, nullptr);
+
+    interactive()->open(query);
+
+    auto spin = [](int ms)
+    {
+        QEventLoop loop;
+        QTimer timer;
+        timer.setSingleShot(true);
+        QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
+        timer.start(ms);
+        loop.exec();
+    };
+
+    //! Wait (bounded) for the Confirm dialog window to exist, be top, and be exposed before grabbing.
+    QQuickWindow* dlg = nullptr;
+    QElapsedTimer timer;
+    timer.start();
+    const int timeoutMs = 8000;
+    while (timer.elapsed() < timeoutMs)
+    {
+        spin(80);
+
+        if (!interactive()->isOpened(query).val)
+        {
+            continue;
+        }
+
+        QWindow* tw = interactive()->topWindow();
+        QQuickWindow* qw = qobject_cast<QQuickWindow*>(tw);
+        if (qw && qw->isVisible())
+        {
+            qw->raise();
+            qw->requestActivate();
+            if (qw->isExposed())
+            {
+                dlg = qw;
+                break;
+            }
+        }
+    }
+
+    if (!dlg)
+    {
+        forceCloseAndSettle(query, nullptr);
+        out.error = "confirm dialog did not become visible in time";
+        return RV::make_ok(out);
+    }
+
+    //! A few more pumps so the tab content is fully laid out before the grab.
+    spin(200);
+
+    QImage img = dlg->grabWindow();
+
+    forceCloseAndSettle(query, dlg);
+
+    if (img.isNull())
+    {
+        out.error = "grab failed (confirm window not renderable?)";
         return RV::make_ok(out);
     }
 

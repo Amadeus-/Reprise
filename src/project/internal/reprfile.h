@@ -32,6 +32,7 @@
 #include "reprise/internal/iproofingmapservice.h"
 #include "reprise/internal/inavigatorstateservice.h"
 #include "reprise/internal/iproofingviewstateservice.h"
+#include "reprise/internal/importconfirmstate.h"
 
 namespace mu::project {
 //! Reprise .repr custom project container (Phase C persistence). A .repr is a flat ZIP bundling four fixed entries:
@@ -61,6 +62,9 @@ inline const std::string REPR_ENTRY_NAVIGATORSTATE = "navigatorstate.json";
 //! reprise::ProofingViewState. Absence tolerated (an older bundle, or one never navigated/zoomed) -> the models use their
 //! defaults (followedMeasure -1 == first-note-on-open, band 0.5, magnifier 1.0).
 inline const std::string REPR_ENTRY_VIEWSTATE = "viewstate.json";
+//! Optional (0.19.0+): the "Confirm the basics" record (what the user confirmed + what Audiveris detected), a 1:1 serialization
+//! of reprise::ImportConfirmState. Written ONLY on Save and Continue; absence tolerated (Cancel, or a pre-0.19 bundle).
+inline const std::string REPR_ENTRY_IMPORTCONFIRM = "importconfirm.json";
 
 //! Everything read back out of a .repr bundle. The score + original bytes are raw (the caller writes score.mscz to a
 //! memory buffer for MscReader and extracts the original to a real temp path); map.sourcePath is left empty here and the
@@ -83,6 +87,8 @@ struct ReprBundle
     reprise::NavigatorStateMap navigatorState; //! bad-timing navigator per-record collapse/ignore state (empty when absent)
     bool hasViewState = false;        //! true when a viewstate.json entry was present (0.18.2+ bundles)
     reprise::ProofingViewState viewState; //! followed measure + band/magnifier zoom (left at defaults when absent)
+    bool hasImportConfirm = false;    //! true when an importconfirm.json entry was present (0.19.0+ bundles)
+    reprise::ImportConfirmState importConfirm; //! the "Confirm the basics" record (confirmed + detected); empty when absent
 };
 
 //! Serialize a ProofingMap to the proofingmap.json byte form. sourcePath is intentionally OMITTED (it is machine-local
@@ -108,6 +114,13 @@ muse::ByteArray serializeViewState(const reprise::ProofingViewState& state);
 //! its default (followedMeasure -1 / bandZoom 0.5 / magnifierZoom 1.0) -- guarded so a release build never derefs a missing key.
 bool parseViewState(const muse::ByteArray& bytes, reprise::ProofingViewState& out);
 
+//! Serialize the "Confirm the basics" record to the importconfirm.json byte form ({version, <confirmed fields flat>,
+//! detected:{<same fields>}}).
+muse::ByteArray serializeImportConfirm(const reprise::ImportConfirmState& state);
+
+//! Parse importconfirm.json bytes into `out`. Returns false on malformed / non-object input; missing keys keep defaults.
+bool parseImportConfirm(const muse::ByteArray& bytes, reprise::ImportConfirmState& out);
+
 //! Assemble a complete .repr ZIP into a byte array, ready to write to disk atomically. `importJson`, when non-empty,
 //! must be a JSON object; it is embedded verbatim as manifest.import.
 muse::ByteArray assembleRepr(const muse::ByteArray& scoreMscz, const muse::ByteArray& original,
@@ -116,7 +129,8 @@ muse::ByteArray assembleRepr(const muse::ByteArray& scoreMscz, const muse::ByteA
                              const muse::ByteArray& proofingScan, const std::string& proofingScanSuffix,
                              const std::vector<double>& skewAnglesDeg,
                              const reprise::NavigatorStateMap& navigatorState,
-                             const reprise::ProofingViewState& viewState);
+                             const reprise::ProofingViewState& viewState,
+                             bool hasImportConfirm, const reprise::ImportConfirmState& importConfirm);
 
 //! Read + parse a .repr bundle from disk into `out`. The embedded original is NOT extracted to disk here. Returns a
 //! non-ok Ret (with a user-facing message) when the file cannot be opened, is missing a required entry, or its manifest

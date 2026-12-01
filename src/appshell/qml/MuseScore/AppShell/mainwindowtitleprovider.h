@@ -27,6 +27,7 @@
 #include "async/asyncable.h"
 #include "project/iprojectsession.h"
 #include "modularity/ioc.h"
+#include "global/iapplication.h"
 #include "interactive/iinteractive.h"
 
 #include "internal/iappshellcommandscontroller.h"
@@ -50,6 +51,7 @@ class MainWindowTitleProvider : public QObject, public muse::Contextable, public
     muse::ContextInject<project::IProjectSession> context = { this };
     muse::ContextInject<IAppshellCommandsController> commandsController = { this };
     muse::ContextInject<muse::IInteractive> interactive = { this };
+    muse::GlobalInject<muse::IApplication> application;
 
 public:
     explicit MainWindowTitleProvider(QObject* parent = nullptr);

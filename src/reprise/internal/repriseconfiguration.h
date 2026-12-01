@@ -46,9 +46,6 @@ public:
     std::string ocrLanguage() const override;
     void setOcrLanguage(const std::string& code) override;
 
-    bool closePopupOnComplete() const override;
-    void setClosePopupOnComplete(bool close) override;
-
     muse::io::path_t lastImportPdfDir() const override;
     void setLastImportPdfDir(const muse::io::path_t& dir) override;
 

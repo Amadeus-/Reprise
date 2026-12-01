@@ -133,14 +133,27 @@ public:
         m_snapshot.partialGenericParts = genericParts;
     }
 
-    void requestNoticeWindow() override
+    void setConfirmActive(bool active) override
     {
-        m_noticeWindowRequested.notify();
+        //! Keep the single-import guard engaged while the Confirm dialog is up (the import is not finished until it is
+        //! dismissed). activeChanged drives RepriseCommandsState, whose busy test is (active || confirmActive).
+        if (m_snapshot.confirmActive == active)
+        {
+            return;
+        }
+
+        m_snapshot.confirmActive = active;
+        m_activeChanged.notify();
     }
 
-    muse::async::Notification noticeWindowRequested() const override
+    void requestConfirmWindow() override
     {
-        return m_noticeWindowRequested;
+        m_confirmWindowRequested.notify();
+    }
+
+    muse::async::Notification confirmWindowRequested() const override
+    {
+        return m_confirmWindowRequested;
     }
 
 private:
@@ -153,6 +166,6 @@ private:
     muse::async::Notification m_popupCloseRequested;
     muse::async::Notification m_activeChanged;
     muse::async::Notification m_errorWindowRequested;
-    muse::async::Notification m_noticeWindowRequested;
+    muse::async::Notification m_confirmWindowRequested;
 };
 }

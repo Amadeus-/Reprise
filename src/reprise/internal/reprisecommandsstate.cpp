@@ -70,8 +70,11 @@ CommandState RepriseCommandsState::commandState(const Command& command) const
     //! (equivalent to the project module's PCondition::Any).
     if (command == REPRISE_IMPORT_PDF_COMMAND)
     {
-        const bool active = importProgressTracker()->snapshot().active;
-        return CommandState(!active, false);
+        //! 0.19.0: also disabled while the post-import "Confirm the basics" dialog is up (confirmActive) -- the import is not
+        //! finished until the user dismisses it, so a second import must not start underneath it. activeChanged re-sends this.
+        const ImportProgressSnapshot snap = importProgressTracker()->snapshot();
+        const bool busy = snap.active || snap.confirmActive;
+        return CommandState(!busy, false);
     }
 
     return CommandState(true, false);

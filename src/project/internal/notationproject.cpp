@@ -517,6 +517,11 @@ Ret NotationProject::doLoadRepr(const muse::io::path_t& path, const OpenParams& 
         vsvc->setViewState(bundle.viewState);
     }
 
+    // Reprise 0.19.0: carry the "Confirm the basics" record forward so a later save preserves importconfirm.json (it is pure
+    // provenance -- the confirmed values are already baked into the embedded score, so nothing is re-applied here).
+    m_hasImportConfirm = bundle.hasImportConfirm;
+    m_importConfirmState = bundle.importConfirm;
+
     return make_ret(Ret::Code::Ok);
 }
 
@@ -634,7 +639,7 @@ Ret NotationProject::doSaveRepr(const muse::io::path_t& path, bool isAutosave)
     const ByteArray bundle = assembleRepr(scoreBytes, originalBytes, originalName, savedOriginalSuffix,
                                           m_reprManifestImport, map,
                                           proofingScanBytes, m_reprProofingScanSuffix, m_reprSkewAnglesDeg,
-                                          navState, viewState);
+                                          navState, viewState, m_hasImportConfirm, m_importConfirmState);
 
     // Atomic-ish write: write a "_saving" sibling, copy over the target, remove the temp (mirrors doSave's dance).
     const muse::io::path_t normalizedPath = muse::io::Dir::fromNativeSeparators(path);
@@ -711,7 +716,8 @@ void NotationProject::flushReprViewStateOnClose()
     // Re-assemble with the two entries replaced; every other entry carried verbatim from the on-disk bundle.
     const ByteArray out = assembleRepr(bundle.scoreMscz, bundle.original, bundle.originalFileName, bundle.originalSuffix,
                                        bundle.importJson, bundle.map, bundle.proofingScan, bundle.proofingScanSuffix,
-                                       bundle.skewAnglesDeg, navState, viewState);
+                                       bundle.skewAnglesDeg, navState, viewState,
+                                       bundle.hasImportConfirm, bundle.importConfirm);
 
     // Atomic write (same temp + replace dance as doSaveRepr). No markAsUnsaved / no prompt -- a silent view-state flush.
     const muse::io::path_t normalizedPath = muse::io::Dir::fromNativeSeparators(reprPath);
@@ -756,6 +762,14 @@ void NotationProject::setReprBundleInfo(const muse::io::path_t& originalScanPath
     // m_reprSkewAnglesDeg on open; this closes the WRITE side so a FRESH import's angles are persisted by doSaveRepr.
     // Empty when the source was not deskewed -> the optional skewAnglesDeg key is omitted and the bundle stays identical.
     m_reprSkewAnglesDeg = skewAnglesDeg;
+}
+
+void NotationProject::setImportConfirmState(const reprise::ImportConfirmState& state)
+{
+    // Reprise 0.19.0: called by the confirm dialog's apply (Save and Continue) BEFORE save(); the next doSaveRepr embeds
+    // importconfirm.json. Never called on Cancel, so a cancelled import never carries the entry.
+    m_importConfirmState = state;
+    m_hasImportConfirm = true;
 }
 
 Ret NotationProject::doImport(const muse::io::path_t& path, const OpenParams& openParams)

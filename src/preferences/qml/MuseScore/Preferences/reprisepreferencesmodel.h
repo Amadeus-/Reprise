@@ -33,7 +33,7 @@
 
 namespace mu::preferences {
 //! View-model behind the Reprise Preferences page. Reads/writes the single Reprise configuration (the Audiveris
-//! executable path, the scan resolution, the "close popup after import" toggle, and the default OCR language) and
+//! executable path, the scan resolution, and the default OCR language) and
 //! drives the OCR language-pack manager through the shared ILanguagePackService (install / update / remove packs,
 //! list installed + available). The Audiveris Detect button calls the ported detection and returns the found path.
 class ReprisePreferencesModel : public QObject, public muse::Contextable, public muse::async::Asyncable
@@ -43,7 +43,6 @@ class ReprisePreferencesModel : public QObject, public muse::Contextable, public
 
     Q_PROPERTY(QString audiverisPath READ audiverisPath WRITE setAudiverisPath NOTIFY audiverisPathChanged)
     Q_PROPERTY(int scanResolution READ scanResolution WRITE setScanResolution NOTIFY scanResolutionChanged)
-    Q_PROPERTY(bool closePopupOnComplete READ closePopupOnComplete WRITE setClosePopupOnComplete NOTIFY closePopupOnCompleteChanged)
     Q_PROPERTY(QString ocrLanguage READ ocrLanguage WRITE setOcrLanguage NOTIFY ocrLanguageChanged)
 
     muse::GlobalInject<mu::reprise::IRepriseConfiguration> repriseConfiguration;
@@ -76,19 +75,16 @@ public:
 
     QString audiverisPath() const;
     int scanResolution() const;
-    bool closePopupOnComplete() const;
     QString ocrLanguage() const;
 
 public slots:
     void setAudiverisPath(QString path);
     void setScanResolution(int dpi);
-    void setClosePopupOnComplete(bool close);
     void setOcrLanguage(QString code);
 
 signals:
     void audiverisPathChanged(QString audiverisPath);
     void scanResolutionChanged(int scanResolution);
-    void closePopupOnCompleteChanged(bool closePopupOnComplete);
     void ocrLanguageChanged(QString ocrLanguage);
 };
 }

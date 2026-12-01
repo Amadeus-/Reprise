@@ -628,53 +628,11 @@ StyledDialogView {
                     anchors.bottomMargin: 14
                     spacing: 12
 
-                    //! Custom (fixed-light) checkbox so the box + label read correctly on the cream footer
-                    //! regardless of the app theme. Default UNCHECKED.
+                    //! 0.19.0: the old "Close this window after importing" checkbox was removed -- the Confirm-the-basics dialog
+                    //! now always takes over on a successful import and dismisses this popup itself, so the toggle was moot. This
+                    //! flexible spacer keeps the Cancel/Close buttons right-aligned in the footer.
                     Item {
-                        id: closeCheck
-
                         Layout.fillWidth: true
-                        implicitHeight: 20
-
-                        Row {
-                            anchors.left: parent.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 8
-
-                            Rectangle {
-                                id: cbox
-
-                                width: 18
-                                height: 18
-                                anchors.verticalCenter: parent.verticalCenter
-
-                                radius: 3
-                                color: progressModel.closePopupOnComplete ? root.brandGold : "#FFFFFF"
-                                border.width: 1
-                                border.color: progressModel.closePopupOnComplete ? root.brandGold : "#B9B09A"
-
-                                StyledIconLabel {
-                                    anchors.centerIn: parent
-                                    iconCode: IconCode.TICK_RIGHT_ANGLE
-                                    color: "#FFFFFF"
-                                    font.pixelSize: 12
-                                    visible: progressModel.closePopupOnComplete
-                                }
-                            }
-
-                            StyledTextLabel {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: qsTrc("reprise", "Close this window after importing")
-                                color: root.inkCheck
-                                horizontalAlignment: Text.AlignLeft
-                            }
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: progressModel.closePopupOnComplete = !progressModel.closePopupOnComplete
-                        }
                     }
 
                     //! Cancel = GOLD (while running).

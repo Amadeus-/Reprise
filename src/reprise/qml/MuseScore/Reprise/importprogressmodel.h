@@ -72,7 +72,6 @@ class ImportProgressModel : public QObject, public muse::Contextable, public mus
     //! edge-probe crash and re-runs on a white-margin-padded copy (a full SECOND pass), so the popup can explain WHY
     //! the progress bar restarts instead of it reading as a silent duplicate run.
     Q_PROPERTY(QString retryNotice READ retryNotice NOTIFY retryNoticeChanged)
-    Q_PROPERTY(bool closePopupOnComplete READ closePopupOnComplete WRITE setClosePopupOnComplete NOTIFY closePopupOnCompleteChanged)
 
     QML_ELEMENT
 
@@ -100,9 +99,6 @@ public:
     QString logText() const { return m_logText; }
     QString retryNotice() const { return m_retryNotice; }
 
-    bool closePopupOnComplete() const;
-    void setClosePopupOnComplete(bool close);
-
     //! Called from the popup's Component.onCompleted with the params handed in by the controller. The recognition
     //! options (text/lyric OCR master, language code, chord symbols, lyrics-above-staff) are forwarded verbatim to
     //! AudiverisRunner::start(), which turns them into the per-run '-constant' switches.
@@ -125,9 +121,8 @@ signals:
     void statusChanged();
     void logTextChanged();
     void retryNoticeChanged();
-    void closePopupOnCompleteChanged();
 
-    //! Ask the popup QML to hide() itself (auto-close on success when the checkbox is set).
+    //! Ask the popup QML to hide() itself -- emitted from cancel() after the import is aborted.
     void closeRequested();
 
 private:
@@ -197,12 +192,13 @@ private:
     //! cannot be read/parsed -- in which case the caller must NOT refuse (fail open: proceed with the normal open).
     int recognizedPartCount(const QString& outputPath) const;
 
-    //! "Import finished" partial-import notice: if this import skipped any pages (m_skippedPages non-empty) or split the
-    //! survivors into movements (m_multiMovement), build the blessed newline-joined per-page report (the interior "some pages
-    //! in the middle..." line prepended when multi-movement), record it into the tracker via reportPartialImport, and ask the
-    //! controller to open the notice window (requestNoticeWindow). No-op when nothing was skipped. Called at each Done site,
-    //! right before the popup auto-close is scheduled, so the notice opens only after the score is confirmed open.
-    void surfacePartialImportNoticeIfAny();
+    //! 0.19.0 "Confirm the basics": on EVERY successful import, build the blessed newline-joined per-page skipped report (empty
+    //! when nothing was skipped; the interior "some pages in the middle..." line is NOT prepended -- it renders as its own gated
+    //! paragraph in the dialog), UNCONDITIONALLY record it plus the multi-movement / text-dropped / generic-parts facts into the
+    //! tracker via reportPartialImport (so the dialog's later tabs can surface them), then ask the controller to open the confirm
+    //! window (requestConfirmWindow). Called at each Done site INSTEAD of the former notice + clean-import auto-close -- the
+    //! confirm dialog now replaces both, so this always fires once the score is confirmed open + auto-saved.
+    void surfaceImportConfirm();
 
     //! 0.17.2 generic-parts nudge: inspect the just-opened score's parts and return true when they look like Audiveris
     //! placeholders rather than recognised instruments -- (1) ANY part whose instrument musicXmlId is a placeholder
@@ -210,6 +206,10 @@ private:
     //! musicXmlId (Audiveris fell back to a single generic instrument for every part). Read-only and O(parts). Computed at the
     //! in-window Done site (the current master is the imported score there); a single part is never flagged by rule 2.
     bool detectGenericParts() const;
+
+    //! B3 (0.19.0): collapse the title-frame gap at the Done site -- re-enable autosize on the head title VBox and reset the
+    //! importer's padded stored height to the style default, so the frame is tight (upstream importer untouched).
+    void tightenTitleFrame();
 
     std::shared_ptr<AudiverisRunner> m_runner;
 
@@ -253,7 +253,7 @@ private:
 
     //! Captured from the runner on the success path (onRunnerFinished) BEFORE the score opens: the pages Audiveris skipped
     //! (1-based sheet -> reason code), and whether the survivors were split into multiple movements. Consumed by
-    //! surfacePartialImportNoticeIfAny() at the Done site to build + surface the "Import finished" notice. Reset per import in load().
+    //! surfaceImportConfirm() at the Done site to record the partial facts into the snapshot. Reset per import in load().
     QList<QPair<int, QString> > m_skippedPages;
     bool m_multiMovement = false;
 

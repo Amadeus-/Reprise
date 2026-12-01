@@ -30,7 +30,7 @@
 namespace mu::reprise {
 //! NOTE: Single Reprise-private configuration surface, exported globally so the Preferences page view-model, the
 //! Import-PDF controller, the async runner, and the progress popup all read/write the SAME settings. Consolidates
-//! the scattered reprise/* keys (lastImportPdfDir, scanResolution, closePopupOnComplete) plus the Audiveris program
+//! the scattered reprise/* keys (lastImportPdfDir, scanResolution) plus the Audiveris program
 //! path and the default OCR language. Also owns the Audiveris detection search-order (ported faithfully from the C#
 //! Reprise Recognizer). The Tesseract OCR engine ships bundled inside Audiveris and Reprise ships + manages its
 //! training data (see ILanguagePackService), so there is no standalone Tesseract path to configure any more.
@@ -53,10 +53,6 @@ public:
     //! Only a currently-installed language pack should be stored here. Default "eng" (the bundled baseline pack).
     virtual std::string ocrLanguage() const = 0;
     virtual void setOcrLanguage(const std::string& code) = 0;
-
-    //! When set, the recognition progress popup auto-closes once the import succeeds. Default false.
-    virtual bool closePopupOnComplete() const = 0;
-    virtual void setClosePopupOnComplete(bool close) = 0;
 
     //! Last folder a PDF was imported from (Reprise-private, independent of File > Open). Default empty.
     virtual muse::io::path_t lastImportPdfDir() const = 0;

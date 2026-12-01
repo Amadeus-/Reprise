@@ -346,6 +346,46 @@ struct CapturePreferencesCommand {
     };
 };
 
+//! NOTE Reprise dev MCP/API tool (0.19.0): open the "Confirm the basics" post-import dialog at a chosen tab and capture it to
+//! a PNG, so each tab (Common/Uncommon/Rare) can be verified headlessly WITHOUT a synthetic click on its tab strip. The dialog
+//! self-reads the CURRENT score for its read-outs and the import snapshot for its skipped-pages banner, so open the imported
+//! score (or a seeded .repr) first. "tab" is 0=Common, 1=Uncommon, 2=Rare (passed as the dialog's initialTab UriQuery param).
+//! Opens the confirm URI ASYNC, spins the GUI event loop until the dialog window is exposed, grabWindow()s it, then closes +
+//! settles it -- the exact pattern capture-preferences uses. "outPath" optionally overrides the default fixed overwrite file.
+struct CaptureConfirmDialogCommand {
+    static const inline auto id = muse::rcommand::Command("command://reprise/capture-confirm-dialog");
+    static const inline auto title = muse::MnemonicString("reprise", "Capture confirm dialog");
+    static const inline auto description
+        = muse::TranslatableString("reprise", "Open the post-import Confirm dialog at a chosen tab and capture it to a PNG");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::ReadOnly;
+
+    int tab = 0;           // optional: 0=Common (default), 1=Uncommon, 2=Rare
+    std::string outPath;   // optional absolute output PNG path override
+
+    static const inline auto input = std::tuple {
+        muse::rcommand::Field{ "tab", &CaptureConfirmDialogCommand::tab,
+                               "Which tab to show: 0=Common (default), 1=Uncommon, 2=Rare",
+                               muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "outPath", &CaptureConfirmDialogCommand::outPath,
+                               "Absolute output PNG path (optional; default is a fixed overwrite file)",
+                               muse::rcommand::Presence::Optional },
+    };
+
+    struct Output {
+        bool ok = false;
+        std::string path;
+        std::string error;
+    };
+
+    using O = CaptureConfirmDialogCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether the dialog capture succeeded" },
+        muse::rcommand::Field{ "path", &O::path, "Absolute path of the written PNG (empty on failure)" },
+        muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
+    };
+};
+
 //! NOTE Reprise dev MCP/API "drive" tool for the Two-Pane Proofing follow band (Phase A3): select a measure by its
 //! GLOBAL measure index (0-based, pickup = 0) in the current score and report the proofing-map rect that index resolves
 //! to. Selecting the measure drives the live selectionChanged the follow band observes, so a headless agent can verify

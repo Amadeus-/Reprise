@@ -31,6 +31,8 @@
 
 #include "notation/inotation_fwd.h"
 
+#include "reprise/internal/importconfirmstate.h"
+
 #include "inotationproject_fwd.h"
 #include "types/projecttypes.h"
 
@@ -94,6 +96,10 @@ public:
                                    const muse::io::path_t& proofingScanPath = {},
                                    const std::string& proofingScanSuffix = {},
                                    const std::vector<double>& skewAnglesDeg = {}) = 0;
+
+    // Reprise 0.19.0: record the "Confirm the basics" result so the NEXT save embeds importconfirm.json. Called by the confirm
+    // dialog's apply (Save and Continue) BEFORE save(); never on Cancel. Idempotent; carried verbatim across later saves.
+    virtual void setImportConfirmState(const reprise::ImportConfirmState& state) = 0;
 };
 
 using INotationProjectPtr = std::shared_ptr<INotationProject>;

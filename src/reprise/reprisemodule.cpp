@@ -125,9 +125,9 @@ void RepriseModule::resolveImports()
         //! after the progress popup is closed -- so the progress popup never doubles as the error view.
         ir->registerQmlUri(Uri("musescore://reprise/importpdf/error"), "MuseScore.Reprise", "ImportErrorDialog");
 
-        //! NOTE: Register the "Import finished" partial-import notice window (0.16.3), opened by the controller after the
-        //! valid pages import when some pages were skipped -- a gold INFO window separate from the red error dialog.
-        ir->registerQmlUri(Uri("musescore://reprise/importpdf/notice"), "MuseScore.Reprise", "ImportNoticeDialog");
+        //! NOTE: Register the 0.19.0 "Confirm the basics" dialog, opened by the controller after EVERY successful import
+        //! -- it replaces the clean-import auto-close and the old "Import finished" notice.
+        ir->registerQmlUri(Uri("musescore://reprise/importpdf/confirm"), "MuseScore.Reprise", "ImportConfirmDialog");
     }
 }
 

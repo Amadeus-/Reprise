@@ -140,11 +140,13 @@ void MainWindowTitleProvider::update()
                 ? "" : project->path().toQString());
     setFileModified(project && project->isNeedSave());
 
-    //! Reprise: the window title reads "Reprise" on Home / with no score, and "<clean name> - Reprise"
+    //! Reprise: the window title reads "Reprise <version>" on Home / with no score, and "<clean name> - Reprise <version>"
     //! (em dash) only while a score is actually being edited on the notation page. This keys off the
     //! current MAIN page, not merely whether a project exists, which stops the old MuseScore behavior of
     //! leaking the current score's filename into the title while the Home/Scans page is showing.
-    static const QString appName = muse::qtrc("appshell", "Reprise");
+    //! The version (from version.cmake via IApplication) is appended so the user can confirm, at a glance in the
+    //! title bar, exactly which build they are running BEFORE a feel-test -- ruling out stale-binary confusion.
+    static const QString appName = muse::qtrc("appshell", "Reprise") + " " + application()->version().toString();
 
     if (!project || !isEditingNotation())
     {

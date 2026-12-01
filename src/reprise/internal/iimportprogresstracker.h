@@ -49,21 +49,28 @@ struct ImportProgressSnapshot {
 
     //! "Import finished" partial-import notice (set AFTER a successful reportFinished(true,...) when some pages were skipped):
     //! the pre-built, newline-joined per-page report ("Page N: ... -- skipped" lines, interior line prepended when split), and
-    //! whether survivors were non-contiguous (multi-movement). Read back by ImportPdfController::showImportNotice to populate
-    //! the notice window. Auto-cleared by reportStarted()'s fresh snapshot; NOT cleared by reportFinished (set after it).
+    //! whether survivors were non-contiguous (multi-movement). Read back for the Confirm-the-basics dialog's skipped-pages
+    //! banner. Auto-cleared by reportStarted()'s fresh snapshot; NOT cleared by reportFinished (set after it).
     std::string partialSkippedReport;
     bool partialMultiMovement = false;
 
     //! PART 2 smart-deskew ladder: true when the import succeeded only after the notes-only retry dropped OCR (the text-role
-    //! NPE recovery). Read back by ImportPdfController::showImportNotice so the "Import finished" notice shows the "couldn't
-    //! read the text/lyrics -- imported the notes only" line. Set alongside the partial fields; auto-cleared by reportStarted().
+    //! NPE recovery). Retained in the snapshot for the Confirm-the-basics dialog's later tabs (the "couldn't read the
+    //! text/lyrics -- imported the notes only" signal). Set alongside the partial fields; auto-cleared by reportStarted().
     bool partialTextDropped = false;
 
     //! 0.17.2 generic-parts nudge: true when the imported score's instruments look like Audiveris placeholders rather than
     //! recognised instruments (a voice.oohs/voice.aahs placeholder id, or 2+ parts all sharing one identical musicXmlId).
-    //! Read back by ImportPdfController::showImportNotice so the "Import finished" notice shows the "instruments are a best
-    //! guess -- open the Layout panel" nudge. Set alongside the partial fields; auto-cleared by reportStarted().
+    //! Retained in the snapshot for the Confirm-the-basics dialog's later tabs (the "instruments are a best guess -- open the
+    //! Layout panel" nudge). Set alongside the partial fields; auto-cleared by reportStarted().
     bool partialGenericParts = false;
+
+    //! 0.19.0 modal guard: true while the "Confirm the basics" dialog is UP after a successful import. The import is not
+    //! truly "finished" until the user dismisses the dialog, so this keeps the single-import guard engaged through it:
+    //! RepriseCommandsState greys the New-Scan / Import command while (active || confirmActive). Set true by the model's
+    //! surfaceImportConfirm() right after reportFinished(true,...) (so there is no enabled gap), cleared when the dialog
+    //! resolves (Save / Cancel / X / Escape, via ImportConfirmModel). Auto-cleared by reportStarted()'s fresh snapshot.
+    bool confirmActive = false;
 };
 
 class IImportProgressTracker : MODULE_GLOBAL_INTERFACE
@@ -120,14 +127,20 @@ public:
     //! Record the partial-import result into the snapshot (skippedReport = the newline-joined per-page list already built by
     //! ImportProgressModel; multiMovement = survivors were non-contiguous; genericParts = the instruments look like Audiveris
     //! placeholders). Called AFTER the success reportFinished(true,...), so it does NOT touch active/status -- it only fills the
-    //! partial fields the notice window reads back.
+    //! partial fields the Confirm-the-basics dialog reads back.
     virtual void reportPartialImport(const std::string& skippedReport, bool multiMovement, bool textDropped = false,
                                      bool genericParts = false) = 0;
 
-    //! Some pages were skipped on an otherwise-successful import: ask the app-lifetime ImportPdfController to open the
-    //! dedicated "Import finished" notice window. Fired by ImportProgressModel once the imported score is confirmed open,
-    //! after reportPartialImport recorded the report; the controller reads the snapshot back to populate the notice.
-    virtual void requestNoticeWindow() = 0;
-    virtual muse::async::Notification noticeWindowRequested() const = 0;
+    //! 0.19.0 modal guard: set the confirm-dialog-open flag and fire activeChanged so RepriseCommandsState re-evaluates the
+    //! New-Scan / Import command's enablement (disabled while active || confirmActive). True on confirm-open, false on dismiss.
+    virtual void setConfirmActive(bool active) = 0;
+
+    //! 0.19.0 "Confirm the basics" dialog: ask the app-lifetime ImportPdfController to open the post-import confirm window.
+    //! Fired by ImportProgressModel on EVERY successful import (clean or not), once the imported score is confirmed open and
+    //! auto-saved -- it REPLACES both the clean-import auto-close and the "Import finished" notice. The skipped-pages /
+    //! multi-movement / text-dropped / generic-parts facts recorded by the preceding reportPartialImport ride along in the
+    //! snapshot for the dialog's later tabs; the error branch (requestErrorWindow) is unaffected and still owns failures.
+    virtual void requestConfirmWindow() = 0;
+    virtual muse::async::Notification confirmWindowRequested() const = 0;
 };
 }

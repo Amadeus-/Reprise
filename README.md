@@ -11,7 +11,7 @@ or image of sheet music, runs optical music recognition (OMR) with
 workflow to correct the result and export clean **MusicXML** — or hand the score
 onward to MuseScore to finish.
 
-> **Pre-release (0.18.10) — work in progress.** Reprise is early software under
+> **Pre-release (0.19.3) — work in progress.** Reprise is early software under
 > active development. Expect rough edges and changing behavior.
 
 See [`CHANGELOG.md`](CHANGELOG.md) for the version history.
@@ -51,7 +51,14 @@ compatibility.
   **Scanned dynamics** (*mf*, *pp*, *sfz*, …) that the scanner mistook for lyrics import as proper **dynamics** on the staff.
 - **Unreadable pages don't sink the whole import** — if some pages of a multi-page scan can't be recognized
   (a cover page with no music, or a page whose resolution is too low), Reprise imports the rest of your music and
-  shows an **Import finished** summary listing exactly which pages were skipped and why.
+  lists exactly which pages were skipped and why, in a banner on the **Confirm the basics** dialog (below).
+- **Confirm the basics after import** — once a scan finishes, Reprise opens a short **Confirm the basics** dialog so
+  you can check or correct what the scanner detected before you start proofing: **Title** and **Composer**, the initial
+  **time signature**, the **key signature** (a sharps/flats slider), the **initial tempo** (a tempo word plus a
+  note-value + BPM metronome), a **pickup** toggle, and — on its Uncommon/Rare tabs — Subtitle, Arranger, Lyricist,
+  Translator and Copyright. **Save and Continue** writes just the fields you changed to the score in a single undo step
+  (a changed time signature re-bars the opening; the tempo's metronome drives playback) and remembers what you
+  confirmed inside the project; a blank field stays blank. It replaces the old import-finished notice.
 - **Tilted scans are straightened automatically** — Reprise measures each page's rotation and straightens a skewed
   page before recognition, which sharply improves results on crooked scans; already-straight pages are left
   untouched. Your original scan is preserved alongside the straightened one inside your Reprise project (`.repr`),
@@ -97,7 +104,6 @@ compatibility.
   local file (no cloud/computer save-location chooser).
 - **Recognized instruments are kept** — the instruments Audiveris identifies during recognition, and their
   transposition, are preserved rather than forced to piano, and you can reassign any part in the **Layout** panel.
-  If the recognition looks like a guess, the import summary points you to the Layout panel to set them.
 - **Built on MuseScore's editor** — full score editing, **MusicXML / MIDI import and
   export**, and **playback**.
 

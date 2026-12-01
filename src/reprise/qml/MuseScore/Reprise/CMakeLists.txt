@@ -28,6 +28,8 @@ qt_add_qml_module(reprise_qml
         importprogressmodel.h
         importerrormodel.cpp
         importerrormodel.h
+        importconfirmmodel.cpp
+        importconfirmmodel.h
         proofingstripmodel.cpp
         proofingstripmodel.h
         proofingmagnifiermodel.cpp
@@ -42,7 +44,9 @@ qt_add_qml_module(reprise_qml
         ImportPdfOptionsDialog.qml
         ImportProgressDialog.qml
         ImportErrorDialog.qml
-        ImportNoticeDialog.qml
+        ImportConfirmDialog.qml
+        ConfirmField.qml
+        MultiLineConfirmField.qml
         ProofingStrip.qml
         ProofingMagnifier.qml
         ProofingZoomReadout.qml

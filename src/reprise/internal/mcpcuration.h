@@ -67,6 +67,8 @@ inline const std::set<std::string>& mcpAllowlistPaths()
         "reprise/capture-import-dialog",
         // dev tool: open the Preferences dialog at the Reprise page and capture it to a PNG
         "reprise/capture-preferences",
+        // dev tool (0.19.0): open the post-import Confirm dialog at a chosen tab and capture it to a PNG
+        "reprise/capture-confirm-dialog",
         // dev "drive" tool: navigate the app shell to a named screen in-process
         "reprise/navigate",
         // dev "drive" tool: select a measure by global index and report its proofing-map rect (A3 follow band)

@@ -1,0 +1,718 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * MuseScore-Studio-CLA-applies
+ *
+ * MuseScore Studio
+ * Music Composition & Notation
+ *
+ * Copyright (C) 2026 MuseScore Limited and others
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#include "importconfirmmodel.h"
+
+#include <algorithm>
+
+#include <QRegularExpression>
+
+#include "global/translation.h"
+#include "global/types/translatablestring.h"
+
+#include "notation/inotation.h"
+#include "notation/inotationelements.h"
+#include "notation/inotationundostack.h"
+
+#include "project/iprojectsession.h"
+#include "project/inotationproject.h"
+#include "project/irecentfilescontroller.h"
+#include "project/types/projecttypes.h"
+#include "project/types/recentfile.h"
+
+#include "internal/importconfirmstate.h"
+
+#include "engraving/types/fraction.h"
+#include "engraving/types/types.h"
+
+#include "engraving/dom/score.h"
+#include "engraving/dom/measure.h"
+#include "engraving/dom/measurebase.h"
+#include "engraving/dom/segment.h"
+#include "engraving/dom/tempotext.h"
+#include "engraving/dom/textbase.h"
+#include "engraving/dom/text.h"
+#include "engraving/dom/box.h"
+#include "engraving/dom/timesig.h"
+#include "engraving/dom/key.h"
+#include "engraving/dom/staff.h"
+#include "engraving/dom/factory.h"
+#include "engraving/dom/property.h"
+
+#include "engraving/editing/editkeysig.h"
+#include "engraving/editing/edittimesig.h"
+#include "engraving/editing/editscoreproperties.h"
+
+#include "log.h"
+
+using namespace mu::reprise;
+
+ImportConfirmModel::ImportConfirmModel(QObject* parent)
+    : QObject(parent), muse::Contextable(muse::iocCtxForQmlObject(this))
+{
+    //! NOTE: nothing that resolves the IoC context may run here. iocCtxForQmlObject(this) is lazy (it reads qmlContext(this),
+    //! attached only AFTER this ctor returns); touching projectSession() now trips the "QQmlContext is not set" assert and
+    //! crashes on first use. All context-dependent setup is deferred to load(). Mirrors BadTimingNavigatorModel's ctor.
+}
+
+ImportConfirmModel::~ImportConfirmModel()
+{
+    //! 0.19.0 modal guard catch-all: release the single-import guard whenever the dialog is destroyed -- covers EVERY dismiss
+    //! path (Save and Continue, Cancel, the header X, Escape), not just the two explicit buttons. Idempotent (no-op if already
+    //! cleared by applyAndContinue()/cancel()). The import is "finished" once this dialog is gone, so New-Scan re-enables.
+    if (importProgressTracker())
+    {
+        importProgressTracker()->setConfirmActive(false);
+    }
+}
+
+void ImportConfirmModel::load()
+{
+    //! Resolve the context lazily, here (safe -- the QQmlContext is attached by the time Component.onCompleted fires), and walk
+    //! the now-current, just-opened score for the detected basics. Any missing link leaves hasScore false + every field empty.
+    const mu::notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
+    mu::engraving::Score* score = (notation && notation->elements()) ? notation->elements()->msScore() : nullptr;
+
+    m_hasScore = (score != nullptr);
+    m_title.clear();
+    m_composer.clear();
+    m_timeSignature.clear();
+    m_keyAccidentals = 0;
+    m_tempo.clear();
+    m_pickup = false;
+    m_pickupBeats = "1/4";
+    m_subtitle.clear();
+    m_arranger.clear();
+    m_lyricist.clear();
+    m_translator.clear();
+    m_copyright.clear();
+    m_skippedReport.clear();
+
+    //! Conditional banner: the per-page skipped report recorded by the just-finished import (read from the snapshot, NOT the
+    //! score). Independent of whether a score is open, so it is read before the no-score early-out.
+    if (importProgressTracker())
+    {
+        m_skippedReport = QString::fromStdString(importProgressTracker()->snapshot().partialSkippedReport);
+    }
+
+    if (!score)
+    {
+        emit loaded();
+        return;
+    }
+
+    //! Title / Composer + the UNCOMMON/RARE text credits: standard MusicXML metaTags the importer fills from the scan's
+    //! credit-words (the canonical key set is MasterScore's default metaTags). An absent credit reads empty -> placeholder.
+    m_title = score->metaTag(u"workTitle").toQString().trimmed();
+    m_composer = score->metaTag(u"composer").toQString().trimmed();
+    m_arranger = score->metaTag(u"arranger").toQString().trimmed();
+    m_lyricist = score->metaTag(u"lyricist").toQString().trimmed();
+    m_translator = score->metaTag(u"translator").toQString().trimmed();
+    m_copyright = score->metaTag(u"copyright").toQString().trimmed();
+
+    //! Subtitle: Fork A keeps the subtitle FRAME-ONLY (no metaTag), so it is read from the title VBox -- the first SUBTITLE-styled
+    //! text element in any frame at the head of the score. Absent -> empty -> placeholder.
+    for (const mu::engraving::MeasureBase* mb = score->first(); mb && !mb->isMeasure(); mb = mb->next())
+    {
+        for (const mu::engraving::EngravingItem* e : mb->el())
+        {
+            if (e && e->isTextBase() && mu::engraving::toTextBase(e)->textStyleType() == mu::engraving::TextStyleType::SUBTITLE)
+            {
+                m_subtitle = mu::engraving::toTextBase(e)->plainText().toQString().trimmed();
+                break;
+            }
+        }
+
+        if (!m_subtitle.isEmpty())
+        {
+            break;
+        }
+    }
+
+    //! Time signature: the nominal of the first real measure, rendered "N/D". On a fresh OMR scan this may itself be Audiveris's
+    //! (possibly wrong) read -- which is exactly why the user is being asked to confirm it.
+    const mu::engraving::Measure* first = score->firstMeasure();
+    if (first)
+    {
+        const mu::engraving::Fraction ts = first->timesig();
+        if (ts.isValid() && ts.numerator() > 0 && ts.denominator() > 0)
+        {
+            m_timeSignature = QString("%1/%2").arg(ts.numerator()).arg(ts.denominator());
+        }
+
+        //! Pickup: the OMR flagged the first bar as an anacrusis (its actual length < the nominal time signature). Seed the
+        //! beats field from the anacrusis's actual length (Measure::ticks()); leave the "1/4" default otherwise.
+        m_pickup = first->isAnacrusis();
+        if (m_pickup)
+        {
+            const mu::engraving::Fraction len = first->ticks();
+            if (len.isValid() && len.numerator() > 0 && len.denominator() > 0)
+            {
+                m_pickupBeats = QString("%1/%2").arg(len.numerator()).arg(len.denominator());
+            }
+        }
+    }
+
+    //! Key signature: score->keysig() is the SIGNED accidental count at the start (-7..+7), which is exactly what the slider
+    //! takes. Clamp defensively; the human label is derived from this value in the QML.
+    m_keyAccidentals = std::clamp(score->keysig(), -7, 7);
+
+    //! Tempo: the first TempoText anywhere in the first measure. Split the detected text into a WORD (text field) and a METRONOME
+    //! (note-value + BPM). OMR often garbles the metronome -- e.g. "Andante cantabile (J = as)" where "J = as" is a mangled
+    //! quarter = 63. Best-effort: pull a trailing "= <number>" as the BPM (note-value defaults to quarter, since the OMR glyph is
+    //! unreliable); strip a trailing "(...)" (or the "X = N" tail) from the word. Unparseable metronome -> BPM 0 (blank), the
+    //! recovered word stays in the text field for the user to fix.
+    QString rawTempo;
+    if (first)
+    {
+        for (const mu::engraving::Segment* seg = first->first(); seg && rawTempo.isEmpty(); seg = seg->next())
+        {
+            for (const mu::engraving::EngravingItem* e : seg->annotations())
+            {
+                if (e && e->isTempoText())
+                {
+                    rawTempo = mu::engraving::toTempoText(e)->plainText().toQString().trimmed();
+                    break;
+                }
+            }
+        }
+    }
+
+    if (!rawTempo.isEmpty())
+    {
+        const QRegularExpressionMatch bpmM = QRegularExpression("=\\s*(\\d+)").match(rawTempo);
+        if (bpmM.hasMatch())
+        {
+            m_tempoBpm = bpmM.captured(1).toInt();
+            m_tempoNoteIndex = 0;   //! default quarter -- the detected note glyph is too unreliable to trust
+        }
+
+        QString word = rawTempo;
+        const int paren = word.indexOf('(');
+        if (paren >= 0)
+        {
+            word = word.left(paren);   //! strip a trailing "(... = N)" metronome parenthetical
+        }
+        else
+        {
+            const int eq = word.indexOf('=');
+            if (eq >= 0)
+            {
+                word = word.left(eq);   //! strip a bare "note = N" tail
+            }
+        }
+        m_tempo = word.trimmed();
+    }
+
+    LOGI() << "Reprise confirm dialog: title='" << m_title << "' composer='" << m_composer
+           << "' time=" << m_timeSignature << " keyAccidentals=" << m_keyAccidentals << " tempo='" << m_tempo
+           << "' tempoBpm=" << m_tempoBpm << " tempoNoteIndex=" << m_tempoNoteIndex
+           << " pickup=" << m_pickup << " pickupBeats=" << m_pickupBeats << " subtitle='" << m_subtitle
+           << "' arranger='" << m_arranger << "' lyricist='" << m_lyricist << "' translator='" << m_translator
+           << "' copyright='" << m_copyright << "' skipped=" << (m_skippedReport.isEmpty() ? "none" : "yes");
+
+    //! Snapshot the detected values so applyEditsToScore() can apply ONLY the fields the user actually changes.
+    m_origTitle = m_title;
+    m_origComposer = m_composer;
+    m_origTimeSignature = m_timeSignature;
+    m_origKeyAccidentals = m_keyAccidentals;
+    m_origTempo = m_tempo;
+    m_origTempoBpm = m_tempoBpm;
+    m_origTempoNoteIndex = m_tempoNoteIndex;
+    m_origPickup = m_pickup;
+    m_origPickupBeats = m_pickupBeats;
+    m_origSubtitle = m_subtitle;
+    m_origArranger = m_arranger;
+    m_origLyricist = m_lyricist;
+    m_origTranslator = m_translator;
+    m_origCopyright = m_copyright;
+
+    //! Emit every field's NOTIFY so the two-way bindings pick up the freshly-read values, plus loaded() for the read-only
+    //! (hasScore / skippedReport / banner) bindings.
+    emit titleChanged();
+    emit composerChanged();
+    emit timeSignatureChanged();
+    emit keyAccidentalsChanged();
+    emit tempoChanged();
+    emit tempoBpmChanged();
+    emit tempoNoteIndexChanged();
+    emit pickupChanged();
+    emit pickupBeatsChanged();
+    emit subtitleChanged();
+    emit arrangerChanged();
+    emit lyricistChanged();
+    emit translatorChanged();
+    emit copyrightChanged();
+    emit loaded();
+
+    return;
+}
+
+//! Parse a "N/D" time-signature / pickup-length string into a Fraction. Returns an invalid Fraction (denominator 0) on any
+//! malformed / non-positive input, so callers can skip applying garbage.
+static mu::engraving::Fraction parseTimeSigStr(const QString& s)
+{
+    const QStringList parts = s.split('/');
+    if (parts.size() != 2)
+    {
+        return mu::engraving::Fraction();
+    }
+
+    bool okN = false;
+    bool okD = false;
+    const int n = parts.at(0).trimmed().toInt(&okN);
+    const int d = parts.at(1).trimmed().toInt(&okD);
+    if (!okN || !okD || n <= 0 || d <= 0)
+    {
+        return mu::engraving::Fraction();
+    }
+
+    return mu::engraving::Fraction(n, d);
+}
+
+//! The first head-of-score frame Text element of the given style (TITLE/SUBTITLE/COMPOSER/...), or nullptr. Walks the frames
+//! before the first real measure, mirroring load()'s subtitle read.
+static mu::engraving::TextBase* findFrameText(mu::engraving::Score* score, mu::engraving::TextStyleType style)
+{
+    for (mu::engraving::MeasureBase* mb = score->first(); mb && !mb->isMeasure(); mb = mb->next())
+    {
+        for (mu::engraving::EngravingItem* e : mb->el())
+        {
+            if (e && e->isTextBase() && mu::engraving::toTextBase(e)->textStyleType() == style)
+            {
+                return mu::engraving::toTextBase(e);
+            }
+        }
+    }
+
+    return nullptr;
+}
+
+//! The first head-of-score VBox (title frame), or nullptr.
+static mu::engraving::VBox* firstHeadVBox(mu::engraving::Score* score)
+{
+    for (mu::engraving::MeasureBase* mb = score->first(); mb && !mb->isMeasure(); mb = mb->next())
+    {
+        if (mb->isVBox())
+        {
+            return mu::engraving::toVBox(mb);
+        }
+    }
+
+    return nullptr;
+}
+
+//! Apply a frame-text edit (Fork A, the VBox half): update the existing styled Text if present, else create it in the title
+//! frame (if one exists). An empty value with no existing element is a no-op (nothing to create/clear). Undo-safe.
+static void applyFrameText(mu::engraving::Score* score, mu::engraving::TextStyleType style, const QString& text)
+{
+    mu::engraving::TextBase* tb = findFrameText(score, style);
+    if (tb)
+    {
+        tb->undoChangeProperty(mu::engraving::Pid::TEXT, mu::engraving::String(text));
+        return;
+    }
+
+    if (text.isEmpty())
+    {
+        return;
+    }
+
+    mu::engraving::VBox* vbox = firstHeadVBox(score);
+    if (!vbox)
+    {
+        return;
+    }
+
+    mu::engraving::Text* t = mu::engraving::Factory::createText(vbox, style);
+    t->setXmlText(mu::engraving::String(text));
+    score->undoAddElement(t);
+}
+
+//! The SMuFL metronome-note sym for a note-value index (0=quarter,1=dotted quarter,2=eighth,3=dotted eighth,4=half,5=dotted
+//! half). MUST stay in sync with the QML noteOptions list + the model's tempoNoteIndex doc.
+static QString metNoteSymForIndex(int idx)
+{
+    switch (idx)
+    {
+    case 2: case 3: return "metNote8thUp";
+    case 4: case 5: return "metNoteHalfUp";
+    default:        return "metNoteQuarterUp";
+    }
+}
+
+static bool noteIndexIsDotted(int idx)
+{
+    return idx == 1 || idx == 3 || idx == 5;
+}
+
+//! Build the TempoText xmlText for a word + metronome. Empty when BOTH are empty (-> clears the tempo). The metronome uses the
+//! SMuFL pattern TempoText::updateTempo parses (<sym>metNoteXUp</sym>[<sym>space</sym><sym>metAugmentationDot</sym>] = BPM), so
+//! followText + updateTempo set the real playback tempo, not just the display.
+static QString buildTempoXml(const QString& word, int noteIdx, int bpm)
+{
+    QString xml = word.trimmed().toHtmlEscaped();
+    if (bpm > 0)
+    {
+        QString met = "<sym>" + metNoteSymForIndex(noteIdx) + "</sym>";
+        if (noteIndexIsDotted(noteIdx))
+        {
+            met += "<sym>space</sym><sym>metAugmentationDot</sym>";
+        }
+        met += " = " + QString::number(bpm);
+        if (!xml.isEmpty())
+        {
+            xml += " ";
+        }
+        xml += met;
+    }
+
+    return xml;
+}
+
+//! Apply the tempo edit (Fork C): edit the existing TempoText anywhere in m.1 if present, else add one on m.1's first
+//! chord/rest. Undo-safe. An empty value with no existing TempoText is a no-op; emptying an existing one clears it. followText +
+//! updateTempo make the metronome BPM drive PLAYBACK, not just the display text.
+static void applyTempo(mu::engraving::Score* score, mu::engraving::Measure* fm, const QString& text)
+{
+    for (mu::engraving::Segment* seg = fm->first(); seg; seg = seg->next())
+    {
+        for (mu::engraving::EngravingItem* e : seg->annotations())
+        {
+            if (e && e->isTempoText())
+            {
+                e->undoChangeProperty(mu::engraving::Pid::TEXT, mu::engraving::String(text));
+                e->undoChangeProperty(mu::engraving::Pid::TEMPO_FOLLOW_TEXT, true);
+                mu::engraving::toTempoText(e)->updateTempo();
+                return;
+            }
+        }
+    }
+
+    if (text.isEmpty())
+    {
+        return;
+    }
+
+    mu::engraving::Segment* cr = fm->first(mu::engraving::SegmentType::ChordRest);
+    if (!cr)
+    {
+        return;
+    }
+
+    mu::engraving::TempoText* tt = mu::engraving::Factory::createTempoText(cr);
+    tt->setTrack(0);
+    tt->setXmlText(mu::engraving::String(text));
+    tt->setFollowText(true);
+    tt->updateTempo();
+    score->undoAddElement(tt);
+}
+
+bool ImportConfirmModel::applyEditsToScore()
+{
+    const mu::notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
+    mu::engraving::Score* score = (notation && notation->elements()) ? notation->elements()->msScore() : nullptr;
+    if (!score || !notation->undoStack())
+    {
+        return false;
+    }
+
+    //! Only the fields the user actually CHANGED are applied -- no spurious undo entries for untouched fields.
+    const bool titleCh = m_title != m_origTitle;
+    const bool composerCh = m_composer != m_origComposer;
+    const bool arrangerCh = m_arranger != m_origArranger;
+    const bool lyricistCh = m_lyricist != m_origLyricist;
+    const bool translatorCh = m_translator != m_origTranslator;
+    const bool copyrightCh = m_copyright != m_origCopyright;
+    const bool subtitleCh = m_subtitle != m_origSubtitle;
+    const bool timeCh = m_timeSignature != m_origTimeSignature;
+    const bool keyCh = m_keyAccidentals != m_origKeyAccidentals;
+    const bool tempoCh = (m_tempo != m_origTempo) || (m_tempoBpm != m_origTempoBpm) || (m_tempoNoteIndex != m_origTempoNoteIndex);
+    const bool pickupCh = (m_pickup != m_origPickup) || (m_pickup && m_pickupBeats != m_origPickupBeats);
+
+    if (!(titleCh || composerCh || arrangerCh || lyricistCh || translatorCh || copyrightCh || subtitleCh
+          || timeCh || keyCh || tempoCh || pickupCh))
+    {
+        return false;
+    }
+
+    notation->undoStack()->transaction(muse::TranslatableString("reprise", "Confirm the basics"),
+                                       [&](mu::engraving::Transaction& tx)
+    {
+        //! Metadata metaTags (Fork A, the metaTag half; changed only). Subtitle is frame-only (no metaTag); copyright renders
+        //! via the footer style from its metaTag. Arranger's frame half shares the COMPOSER frame text (see the A2/A3 block below).
+        if (titleCh)
+        {
+            score->undo(new mu::engraving::ChangeMetaText(score, u"workTitle", mu::engraving::String(m_title)));
+        }
+        if (composerCh)
+        {
+            score->undo(new mu::engraving::ChangeMetaText(score, u"composer", mu::engraving::String(m_composer)));
+        }
+        if (arrangerCh)
+        {
+            score->undo(new mu::engraving::ChangeMetaText(score, u"arranger", mu::engraving::String(m_arranger)));
+        }
+        if (lyricistCh)
+        {
+            score->undo(new mu::engraving::ChangeMetaText(score, u"lyricist", mu::engraving::String(m_lyricist)));
+        }
+        if (translatorCh)
+        {
+            score->undo(new mu::engraving::ChangeMetaText(score, u"translator", mu::engraving::String(m_translator)));
+        }
+        if (copyrightCh)
+        {
+            score->undo(new mu::engraving::ChangeMetaText(score, u"copyright", mu::engraving::String(m_copyright)));
+        }
+
+        //! VBox title-frame Text (Fork A, the frame half; the Scans-home card reads this). Title/Subtitle/Composer+Arranger/
+        //! Lyricist/Translator have frame text; copyright is metaTag-only (footer style).
+        if (titleCh)
+        {
+            applyFrameText(score, mu::engraving::TextStyleType::TITLE, m_title);
+        }
+        if (subtitleCh)
+        {
+            //! B1 (R1 fix): the subtitle may be MULTI-LINE. Apply it WITH its literal "\n" line breaks -- a "\n" RENDERS as a
+            //! line break in a VBox title-frame Text, whereas a literal "<br/>" does NOT render (that was the one-line bug). This
+            //! matches the native importer exactly (inferFromTitle: subtitleLines.join(u"\n") -> setXmlText). m_subtitle already
+            //! carries "\n" from the multi-line field, so it is passed through unchanged.
+            applyFrameText(score, mu::engraving::TextStyleType::SUBTITLE, m_subtitle);
+        }
+        //! A2 + A3 FIX: Composer + Arranger share the single COMPOSER-styled frame text. MuseScore has NO arranger title-frame
+        //! style, and the scan itself stores composer+arranger in one COMPOSER text block, so (per Fork A -> both metaTag AND
+        //! frame) the arranger is written into the SAME frame text as the composer: composer on line 1, "arr. <arranger>" on
+        //! line 2 when an arranger is present. Rebuilt whenever EITHER changed, so the visible title block matches the confirmed
+        //! Composer/Arranger (fixes the metaTag-vs-garbled-frame mismatch when the user edits either).
+        //! R1 fix: the two lines are joined with a literal "\n" (NOT "<br/>") -- "\n" RENDERS as a line break in a VBox
+        //! title-frame Text, matching the native importer (join(u"\n") + setXmlText); a literal "<br/>" does NOT render.
+        if (composerCh || arrangerCh)
+        {
+            QString block = m_composer;
+            if (!m_arranger.isEmpty())
+            {
+                const QString arr = QString("arr. %1").arg(m_arranger);
+                block = block.isEmpty() ? arr : (block + "\n" + arr);
+            }
+            applyFrameText(score, mu::engraving::TextStyleType::COMPOSER, block);
+        }
+        if (lyricistCh)
+        {
+            applyFrameText(score, mu::engraving::TextStyleType::LYRICIST, m_lyricist);
+        }
+        if (translatorCh)
+        {
+            applyFrameText(score, mu::engraving::TextStyleType::TRANSLATOR, m_translator);
+        }
+
+        //! Time signature (Fork B): a REAL re-bar. EditTimeSig::addTimeSig -> rewriteMeasures is natively scoped to "rewrite up
+        //! to the next time signature", so changing the initial meter re-bars only m.1..(before the next existing time sig) and
+        //! every downstream time-sig change + its barring is preserved -- no explicit scoping needed. Structural, so done first.
+        if (timeCh)
+        {
+            const mu::engraving::Fraction ns = parseTimeSigStr(m_timeSignature);
+            mu::engraving::Measure* fm0 = score->firstMeasure();
+            if (ns.isValid() && fm0)
+            {
+                mu::engraving::TimeSig* ts = mu::engraving::Factory::createTimeSig(score->dummy());
+                ts->setSig(ns);
+                mu::engraving::EditTimeSig::addTimeSig(tx, score, fm0, 0, ts, false);
+            }
+        }
+
+        //! Re-fetch the first measure: the time-sig re-bar may have recreated it.
+        mu::engraving::Measure* fm = score->firstMeasure();
+
+        //! Key signature: per staff at tick 0. The Key enum value IS the signed accidental count.
+        //! A1 FIX: the Fork B time-sig re-bar (addTimeSig -> rewriteMeasures) DROPS the header key signature (traced:
+        //! score->keysig() -2 -> 0 after a time-sig change). So the key must be re-applied after ANY re-bar, not only when
+        //! the user moved the key slider -- otherwise an unchanged key is silently stripped. Re-applying m_keyAccidentals
+        //! (which equals the detected key when the slider wasn't moved) restores it; when the slider WAS moved it applies the
+        //! new value. No re-bar + unchanged key -> nothing to do.
+        if ((keyCh || timeCh) && fm)
+        {
+            mu::engraving::KeySigEvent ke;
+            ke.setConcertKey(mu::engraving::Key(m_keyAccidentals));
+            ke.setKey(mu::engraving::Key(m_keyAccidentals));
+            for (mu::engraving::Staff* st : score->staves())
+            {
+                mu::engraving::EditKeySig::undoChangeKeySig(tx, score, st, fm->tick(), ke);
+            }
+        }
+
+        //! Tempo (Fork C): word + metronome (note-value + BPM) as one TempoText; followText drives real playback tempo.
+        //! A1-SIBLING FIX (0.19.0): the Fork B re-bar also drops a TempoText that sat in the re-barred opening, exactly like the
+        //! key sig -- so re-apply the tempo after any re-bar too ((tempoCh || timeCh)), symmetric to the key. GUARD: on a
+        //! time-only change apply ONLY when there is a real tempo value (a non-empty built xml), so a re-bar + an empty re-apply
+        //! can never CLEAR a surviving TempoText. The explicit-edit path (tempoCh) still applies exactly as entered -- including
+        //! an empty value, which is the user intentionally CLEARING the tempo.
+        if ((tempoCh || timeCh) && fm)
+        {
+            const QString tempoXml = buildTempoXml(m_tempo, m_tempoNoteIndex, m_tempoBpm);
+            if (tempoCh || !tempoXml.isEmpty())
+            {
+                applyTempo(score, fm, tempoXml);
+            }
+        }
+
+        //! Pickup: make/clear the anacrusis by setting the first measure's ACTUAL length (nominal stays), plus exclude-from-
+        //! numbering. Unchecking restores the actual length to the nominal time signature.
+        if (pickupCh && fm)
+        {
+            if (m_pickup)
+            {
+                const mu::engraving::Fraction len = parseTimeSigStr(m_pickupBeats);
+                if (len.isValid())
+                {
+                    fm->adjustToLen(len);
+                    fm->undoChangeProperty(mu::engraving::Pid::EXCLUDE_FROM_NUMBERING, true);
+                }
+            }
+            else
+            {
+                fm->adjustToLen(fm->timesig());
+                fm->undoChangeProperty(mu::engraving::Pid::EXCLUDE_FROM_NUMBERING, false);
+            }
+        }
+    });
+
+    //! #6 fix (0.19.2): after the text edits are applied + laid out, shrink the title VBox to fit its (now final, clean) content.
+    //! The MusicXML importer pads the title frame -- resizeTitleBox sums each text bbox + ONE spatium, and pass2 ("add some
+    //! height") piles MORE on top -- and in the GUI render MuseScore's VBox autosize does NOT override an explicit stored
+    //! boxHeight (contentRect ~= boxHeight; the text-sum recompute is noImages-only). So the frame stayed bloated (a big gap,
+    //! composer pushed to the bottom). We recompute the COMPACT height (resizeTitleBox's base: sum of the laid-out text bboxes +
+    //! one spatium pad each, WITHOUT pass2's extra) and set it, autosize off, in a follow-up transaction (so it reads the
+    //! post-edit bboxes and relayouts). Result matches the scan's compact proportions: composer right under the subtitle.
+    if (mu::engraving::VBox* vbox = firstHeadVBox(score))
+    {
+        const double padding = vbox->style().spatium();
+        double total = 0.0;
+        for (const mu::engraving::EngravingItem* e : vbox->el())
+        {
+            if (e && e->isText())
+            {
+                total += e->height() + padding;
+            }
+        }
+
+        if (total > 0.0)
+        {
+            const mu::engraving::Spatium def = vbox->propertyDefault(mu::engraving::Pid::BOX_HEIGHT).value<mu::engraving::Spatium>();
+            const mu::engraving::Spatium fit = mu::engraving::Spatium::fromAbsolute(total, vbox->spatium());
+            const mu::engraving::Spatium h = (fit > def) ? fit : def;
+            notation->undoStack()->transaction(muse::TranslatableString("reprise", "Fit title frame"),
+                                               [&](mu::engraving::Transaction&)
+            {
+                vbox->setAutoSizeEnabled(false);
+                vbox->undoChangeProperty(mu::engraving::Pid::BOX_HEIGHT, h);
+            });
+        }
+    }
+
+    return true;
+}
+
+//! Fill an ImportConfirmFields block from the given field values (QString -> std::string).
+static mu::reprise::ImportConfirmFields makeConfirmFields(const QString& title, const QString& subtitle, const QString& composer,
+                                                         const QString& arranger, const QString& lyricist,
+                                                         const QString& translator, const QString& copyright,
+                                                         const QString& timeSig, int keyFifths, const QString& tempoWord,
+                                                         int tempoBpm, int tempoNoteIndex, bool pickup, const QString& pickupBeats)
+{
+    mu::reprise::ImportConfirmFields f;
+    f.title = title.toStdString();
+    f.subtitle = subtitle.toStdString();
+    f.composer = composer.toStdString();
+    f.arranger = arranger.toStdString();
+    f.lyricist = lyricist.toStdString();
+    f.translator = translator.toStdString();
+    f.copyright = copyright.toStdString();
+    f.timeSig = timeSig.toStdString();
+    f.keyFifths = keyFifths;
+    f.tempoWord = tempoWord.toStdString();
+    f.tempoBpm = tempoBpm;
+    f.tempoNoteIndex = tempoNoteIndex;
+    f.pickup = pickup;
+    f.pickupBeats = pickupBeats.toStdString();
+
+    return f;
+}
+
+void ImportConfirmModel::applyAndContinue()
+{
+    //! INCREMENT 4: apply the user's confirmed edits to the already-open score (undo-wrapped).
+    const bool applied = applyEditsToScore();
+
+    //! INCREMENT 5: record the "Confirm the basics" provenance (what the user confirmed + what Audiveris detected) on the
+    //! project, then re-save the .repr so importconfirm.json is embedded (written only on Save and Continue, never on Cancel),
+    //! and re-prepend the .repr so the Scans-home recent card re-reads the edited Title/Composer.
+    const mu::project::INotationProjectPtr project = projectSession() ? projectSession()->project() : nullptr;
+    if (project)
+    {
+        mu::reprise::ImportConfirmState state;
+        state.version = 1;
+        state.confirmed = makeConfirmFields(m_title, m_subtitle, m_composer, m_arranger, m_lyricist, m_translator, m_copyright,
+                                            m_timeSignature, m_keyAccidentals, m_tempo, m_tempoBpm, m_tempoNoteIndex,
+                                            m_pickup, m_pickupBeats);
+        state.detected = makeConfirmFields(m_origTitle, m_origSubtitle, m_origComposer, m_origArranger, m_origLyricist,
+                                           m_origTranslator, m_origCopyright, m_origTimeSignature, m_origKeyAccidentals,
+                                           m_origTempo, m_origTempoBpm, m_origTempoNoteIndex, m_origPickup, m_origPickupBeats);
+        project->setImportConfirmState(state);
+
+        const muse::Ret ret = project->save();
+        if (!ret)
+        {
+            LOGW() << "Reprise confirm: re-save of the .repr failed: " << ret.toString();
+        }
+
+        //! Refresh the Scans-home recent card so it re-reads the just-saved score.mscz metadata (the EDITED Title/Composer),
+        //! not the pre-edit values cached when the import auto-save first prepended the entry.
+        if (recentFilesController())
+        {
+            recentFilesController()->prependRecentFile(mu::project::RecentFile(project->path()));
+        }
+    }
+
+    //! Release the modal single-import guard (the dtor also does, as a catch-all); the QML then closes the dialog.
+    if (importProgressTracker())
+    {
+        importProgressTracker()->setConfirmActive(false);
+    }
+
+    LOGI() << "Reprise confirm dialog: applyAndContinue (applied=" << applied << ")";
+
+    return;
+}
+
+void ImportConfirmModel::cancel()
+{
+    //! INCREMENT 1 STUB: dismiss without applying. The QML closes the dialog. Release the single-import guard promptly.
+    if (importProgressTracker())
+    {
+        importProgressTracker()->setConfirmActive(false);
+    }
+
+    LOGI() << "Reprise confirm dialog: cancel (increment 1 stub)";
+
+    return;
+}

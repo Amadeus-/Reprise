@@ -39,7 +39,6 @@ static const std::string module_name("reprise");
 //! Migrated from the earlier ImportPdfController/ImportProgressModel literals (same key strings -> values carry over).
 static const Settings::Key LAST_IMPORT_PDF_DIR(module_name, "application/paths/lastImportPdfDir");
 static const Settings::Key SCAN_RESOLUTION(module_name, "import/scanResolution");
-static const Settings::Key CLOSE_POPUP_ON_COMPLETE(module_name, "import/closePopupOnComplete");
 
 //! Audiveris program path (C# parity: points at the program's .exe; empty = auto-detect).
 static const Settings::Key AUDIVERIS_PATH(module_name, "omr/audiverisPath");
@@ -56,7 +55,6 @@ static const std::string DEFAULT_OCR_LANGUAGE("eng");
 void RepriseConfiguration::init()
 {
     settings()->setDefaultValue(SCAN_RESOLUTION, Val(DEFAULT_SCAN_RESOLUTION));
-    settings()->setDefaultValue(CLOSE_POPUP_ON_COMPLETE, Val(false));
     settings()->setDefaultValue(AUDIVERIS_PATH, Val(std::string()));
     settings()->setDefaultValue(OCR_LANGUAGE, Val(DEFAULT_OCR_LANGUAGE));
     settings()->setDefaultValue(LAST_IMPORT_PDF_DIR, Val(std::string()));
@@ -91,16 +89,6 @@ std::string RepriseConfiguration::ocrLanguage() const
 void RepriseConfiguration::setOcrLanguage(const std::string& code)
 {
     settings()->setSharedValue(OCR_LANGUAGE, Val(code.empty() ? DEFAULT_OCR_LANGUAGE : code));
-}
-
-bool RepriseConfiguration::closePopupOnComplete() const
-{
-    return settings()->value(CLOSE_POPUP_ON_COMPLETE).toBool();
-}
-
-void RepriseConfiguration::setClosePopupOnComplete(bool close)
-{
-    settings()->setSharedValue(CLOSE_POPUP_ON_COMPLETE, Val(close));
 }
 
 muse::io::path_t RepriseConfiguration::lastImportPdfDir() const

@@ -105,11 +105,6 @@ int ReprisePreferencesModel::scanResolution() const
     return repriseConfiguration()->scanResolution();
 }
 
-bool ReprisePreferencesModel::closePopupOnComplete() const
-{
-    return repriseConfiguration()->closePopupOnComplete();
-}
-
 QString ReprisePreferencesModel::ocrLanguage() const
 {
     return QString::fromStdString(repriseConfiguration()->ocrLanguage());
@@ -135,17 +130,6 @@ void ReprisePreferencesModel::setScanResolution(int dpi)
 
     repriseConfiguration()->setScanResolution(dpi);
     emit scanResolutionChanged(dpi);
-}
-
-void ReprisePreferencesModel::setClosePopupOnComplete(bool close)
-{
-    if (close == closePopupOnComplete())
-    {
-        return;
-    }
-
-    repriseConfiguration()->setClosePopupOnComplete(close);
-    emit closePopupOnCompleteChanged(close);
 }
 
 void ReprisePreferencesModel::setOcrLanguage(QString code)

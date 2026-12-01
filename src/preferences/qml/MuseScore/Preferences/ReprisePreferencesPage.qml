@@ -62,7 +62,6 @@ PreferencesPage {
             audiverisDir: reprisePreferencesModel.fileDirectory(reprisePreferencesModel.audiverisPath)
 
             scanResolution: reprisePreferencesModel.scanResolution
-            closePopupOnComplete: reprisePreferencesModel.closePopupOnComplete
 
             navigation.section: root.navigationSection
             navigation.order: root.navigationOrderStart + 1
@@ -74,10 +73,6 @@ PreferencesPage {
 
             onScanResolutionChangeRequested: function(dpi) {
                 reprisePreferencesModel.scanResolution = dpi
-            }
-
-            onClosePopupOnCompleteChangeRequested: function(value) {
-                reprisePreferencesModel.closePopupOnComplete = value
             }
 
             onDetectAudiverisRequested: {

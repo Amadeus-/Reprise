@@ -44,10 +44,15 @@
 #include "notation/imasternotation.h"
 #include "notation/inotation.h"
 #include "notation/inotationparts.h"
+#include "notation/inotationelements.h"
 
 #include "engraving/dom/masterscore.h"
 #include "engraving/dom/part.h"
 #include "engraving/dom/instrument.h"
+#include "engraving/dom/score.h"
+#include "engraving/dom/measurebase.h"
+#include "engraving/dom/box.h"
+#include "engraving/dom/property.h"
 
 #include "reprise/reprisecommands.h"
 #include "project/iopenprojectscenario.h"
@@ -62,10 +67,6 @@
 using namespace mu;
 using namespace mu::reprise;
 using namespace muse;
-
-//! How long the Done state lingers before an auto-close (ms) -- enough to show the gold check, and to let the
-//! just-opened score's master-notation change fire (Done counts + .repr auto-save) before the model is gone.
-static constexpr int AUTO_CLOSE_DELAY_MS = 1400;
 
 //! Minimum time (ms) the deskew "Straightening..." banner must stay up so it is perceptible. On a single-page scan the
 //! straighten is a few ms, so without this floor the banner flashes sub-perceptibly and the user never sees it. When the
@@ -130,6 +131,12 @@ void ImportProgressModel::initContext()
         {
             m_awaitingOpen = false;
 
+            //! B3 (0.19.0, Reprise-local): collapse the title-frame gap. The MusicXML importer pads the title VBox height
+            //! (resizeTitleBox + pass2 "add some height"), which can leave the frame taller than the scan's title area. Ensure
+            //! the frame autosizes to its content and reset the padded stored height to the style default -- done BEFORE the
+            //! auto-save so the .repr persists the tight frame. (Upstream importer untouched; this is a post-import fix-up.)
+            tightenTitleFrame();
+
             //! Reprise Phase C: the imported score is now open + current in THIS window -- persist the whole session
             //! as a .repr bundle before flipping to Done.
             autoSaveImportedAsRepr();
@@ -138,52 +145,19 @@ void ImportProgressModel::initContext()
             importProgressTracker()->reportFinished(true, std::string(), std::string());
 
             //! 0.17.2 generic-parts nudge: the imported score is now the current master in THIS window, so inspect its parts
-            //! for Audiveris placeholders (read-only, O(parts)). Must run BEFORE surfacePartialImportNoticeIfAny() and the
-            //! noticeWorthy test below, since a generic-parts result makes an otherwise-clean import notice-worthy on its own.
+            //! for Audiveris placeholders (read-only, O(parts)). Must run BEFORE surfaceImportConfirm() below, since the
+            //! result is recorded into the snapshot (partialGenericParts) for the Confirm-the-basics dialog.
             m_genericParts = detectGenericParts();
 
-            //! "Import finished" notice (set AFTER the success reportFinished(true,...)): if any pages were skipped, the
-            //! survivors were split, OCR was dropped, or the parts look generic, open the separate gold notice window now that
-            //! the score is confirmed open. No-op otherwise.
-            surfacePartialImportNoticeIfAny();
-
-            //! Only a CLEAN import (nothing skipped / not split) uses the checkbox-governed auto-close. When the import is
-            //! notice-worthy, the controller's showImportNotice() DISMISSES this popup (settled) as part of showing the
-            //! notice; a second auto-close scheduled here would be a RACING teardown of this same popup -- that race is
-            //! exactly the ticked-checkbox bug where the notice and the auto-close tore each other down and the notice
-            //! vanished. So skip the auto-close whenever the notice will take over closing this popup.
-            const bool noticeWorthy = !m_skippedPages.isEmpty() || m_multiMovement || m_textDropped || m_genericParts;
-            if (!noticeWorthy && closePopupOnComplete())
-            {
-                //! Auto-close the popup after the Done dwell. CRITICAL: do NOT emit closeRequested() -> root.hide() here.
-                //! root.hide() closes this fire-and-forget async-opened dialog from INSIDE itself, which races the
-                //! project-open's interactive-stack / dock-rebuild churn still in flight at this moment -- two close
-                //! deliveries then reach muse's Interactive::onClose for one objectId and the second trips its
-                //! obj.objectId.isValid() assert (interactive.cpp:1326) -> SIGSEGV (reproduced on 0.12.6). Instead ask
-                //! the app-lifetime ImportPdfController (which OUTLIVES this popup) to run forceCloseAndSettle on this
-                //! window: it closes the window only while the dialog is still on the stack (so onClose always finds a
-                //! valid objectId -- never a double-delivery), then pumps until the window is destroyed, draining any
-                //! racing teardown. Same close-settle idiom as the 0.9.9 capture-import-dialog fix.
-                QTimer::singleShot(AUTO_CLOSE_DELAY_MS, this, [this]() { importProgressTracker()->requestPopupClose(); });
-            }
+            //! 0.19.0 "Confirm the basics": on EVERY successful import, record the partial facts (skipped pages / split /
+            //! OCR dropped / generic parts) into the snapshot for the dialog's later tabs and open the confirm window now
+            //! that the score is confirmed open + auto-saved. This REPLACES both the old "Import finished" notice and the
+            //! clean-import auto-close below: the controller's showImportConfirm() DISMISSES this popup (settled) as part of
+            //! opening the confirm dialog, so there is no separate auto-close here to race that teardown (the ticked-checkbox
+            //! suppression bug). m_genericParts was just computed above; the other facts were captured at onRunnerFinished.
+            surfaceImportConfirm();
         }
     });
-}
-
-bool ImportProgressModel::closePopupOnComplete() const
-{
-    return repriseConfiguration()->closePopupOnComplete();
-}
-
-void ImportProgressModel::setClosePopupOnComplete(bool close)
-{
-    if (close == closePopupOnComplete())
-    {
-        return;
-    }
-
-    repriseConfiguration()->setClosePopupOnComplete(close);
-    emit closePopupOnCompleteChanged();
 }
 
 void ImportProgressModel::load(const QString& pdfPath, const QString& pages, int dpi,
@@ -548,8 +522,8 @@ void ImportProgressModel::onRunnerFinished(bool ok, const QString& outputPath, c
     }
 
     //! Capture the skip-invalid result from the runner NOW (before the score opens): the pages Audiveris could not read (and
-    //! why), and whether the survivors were split into movements. Surfaced later by surfacePartialImportNoticeIfAny() at the
-    //! Done site, so the "Import finished" notice opens only after the score is confirmed open.
+    //! why), and whether the survivors were split into movements. Recorded into the snapshot later by surfaceImportConfirm()
+    //! at the Done site, after the score is confirmed open, for the Confirm-the-basics dialog.
     if (m_runner)
     {
         m_skippedPages = m_runner->skippedPages();
@@ -832,21 +806,11 @@ void ImportProgressModel::finalizeOpenedInNewWindow()
     setStatus("done");
     importProgressTracker()->reportFinished(true, std::string(), std::string());
 
-    //! "Import finished" notice (new-window open path): same as the in-window Done site -- surface skipped pages now that the
-    //! import's open has resolved successfully. No-op when nothing was skipped.
-    surfacePartialImportNoticeIfAny();
-
-    //! Only a CLEAN import uses the checkbox-governed auto-close; a notice-worthy import is closed by the controller as
-    //! part of showing the notice, so a second auto-close here would race that teardown (the ticked-path suppression bug).
-    //! m_genericParts is always false on this new-window path (the imported score is not the current master here, so it is
-    //! never inspected) -- included only to keep the two Done sites' noticeWorthy test identical.
-    const bool noticeWorthy = !m_skippedPages.isEmpty() || m_multiMovement || m_textDropped || m_genericParts;
-    if (!noticeWorthy && closePopupOnComplete())
-    {
-        //! Same settled auto-close as the in-window path: ask the app-lifetime controller to close + settle this popup's
-        //! own window after the Done dwell (never a self-close, which races teardown and double-delivers onClose -> SIGSEGV).
-        QTimer::singleShot(AUTO_CLOSE_DELAY_MS, this, [this]() { importProgressTracker()->requestPopupClose(); });
-    }
+    //! 0.19.0 "Confirm the basics" (new-window open path): same as the in-window Done site -- record the partial facts and open
+    //! the confirm window now that the import's open has resolved. The controller's showImportConfirm() dismisses this popup as
+    //! part of opening the dialog, so (like the in-window site) there is no separate auto-close here. m_genericParts stays false
+    //! on this path (the imported score is not the current master in THIS instance, so it is never inspected).
+    surfaceImportConfirm();
 
     return;
 }
@@ -935,14 +899,10 @@ void ImportProgressModel::setStatus(const QString& status)
     emit statusChanged();
 }
 
-void ImportProgressModel::surfacePartialImportNoticeIfAny()
+void ImportProgressModel::surfaceImportConfirm()
 {
-    //! Nothing skipped, survivors not split, OCR not dropped, and the parts do not look generic -> no notice (the ordinary
-    //! silent success).
-    if (m_skippedPages.isEmpty() && !m_multiMovement && !m_textDropped && !m_genericParts)
-    {
-        return;
-    }
+    //! 0.19.0: the confirm dialog opens on EVERY successful import, so (unlike the former notice) there is NO early-return
+    //! guard -- a perfectly clean import still records an empty report and opens the dialog below.
 
     //! Build the blessed per-page report, one "Page N: <reason> -- skipped" line per skipped page. The em-dash is injected as
     //! %2 (QChar(0x2014)) to keep this source ASCII, matching the existing QChar(0x2014) idiom in this file. The interior
@@ -975,7 +935,61 @@ void ImportProgressModel::surfacePartialImportNoticeIfAny()
     //! 0.17.2: m_genericParts carries the "instruments look like placeholders" state, so the notice can show the "best guess --
     //! open the Layout panel" nudge (with or without any skipped pages).
     importProgressTracker()->reportPartialImport(report.toStdString(), m_multiMovement, m_textDropped, m_genericParts);
-    importProgressTracker()->requestNoticeWindow();
+
+    //! 0.19.0 modal guard: engage the single-import guard for the Confirm dialog NOW -- right after the success
+    //! reportFinished(true,...) cleared active, so there is no event-loop turn in between and the New-Scan command never
+    //! flickers enabled. It is released when the dialog is dismissed (ImportConfirmModel). Then open the dialog.
+    importProgressTracker()->setConfirmActive(true);
+    importProgressTracker()->requestConfirmWindow();
+
+    return;
+}
+
+void ImportProgressModel::tightenTitleFrame()
+{
+    //! B3 (0.19.2 fix): shrink the head title VBox to FIT its contents. The MusicXML importer pads the title frame
+    //! (resizeTitleBox sums each text bbox + one spatium, then pass2 "add some height" piles more on), and in the GUI render
+    //! MuseScore's VBox autosize does NOT override an explicit stored boxHeight -- so autosize-on alone left it bloated (a big
+    //! gap, composer pushed to the bottom). So we RECOMPUTE the compact height (resizeTitleBox's base: sum of the laid-out text
+    //! bboxes + one spatium pad each, WITHOUT pass2's extra) and set it explicitly (autosize off). This is the import/Cancel
+    //! path; the Confirm dialog's Save re-fits again from the cleaned credits. Direct setters (import setup, before the
+    //! auto-save). Any missing link / un-laid-out text (total 0) -> leave the importer's height (fail safe).
+    const notation::IMasterNotationPtr master = projectSession() ? projectSession()->masterNotation() : nullptr;
+    mu::engraving::Score* score = (master && master->notation() && master->notation()->elements())
+                                  ? master->notation()->elements()->msScore() : nullptr;
+    if (!score)
+    {
+        return;
+    }
+
+    for (mu::engraving::MeasureBase* mb = score->first(); mb && !mb->isMeasure(); mb = mb->next())
+    {
+        if (!mb->isVBox())
+        {
+            continue;
+        }
+
+        mu::engraving::VBox* vbox = mu::engraving::toVBox(mb);
+        const double padding = vbox->style().spatium();
+        double total = 0.0;
+        for (const mu::engraving::EngravingItem* e : vbox->el())
+        {
+            if (e && e->isText())
+            {
+                total += e->height() + padding;
+            }
+        }
+
+        if (total > 0.0)
+        {
+            const mu::engraving::Spatium def = vbox->propertyDefault(mu::engraving::Pid::BOX_HEIGHT).value<mu::engraving::Spatium>();
+            const mu::engraving::Spatium fit = mu::engraving::Spatium::fromAbsolute(total, vbox->spatium());
+            vbox->setAutoSizeEnabled(false);
+            vbox->setBoxHeight(fit > def ? fit : def);
+        }
+
+        break;   //! only the head title frame
+    }
 
     return;
 }

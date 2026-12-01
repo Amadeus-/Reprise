@@ -1,0 +1,185 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * MuseScore-Studio-CLA-applies
+ *
+ * MuseScore Studio
+ * Music Composition & Notation
+ *
+ * Copyright (C) 2026 MuseScore Limited and others
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <qqmlintegration.h>
+
+#include "modularity/ioc.h"
+#include "async/asyncable.h"
+
+#include "project/iprojectsession.h"
+#include "project/irecentfilescontroller.h"
+
+#include "internal/iimportprogresstracker.h"
+
+namespace mu::reprise {
+//! View-model behind the Reprise 0.19.0 "Confirm the basics" post-import dialog (ImportConfirmDialog.qml) -- shown after
+//! EVERY successful OMR import, replacing the old clean-import auto-close and the "Import finished" notice. load() reads the
+//! detected score basics straight off the just-opened, now-current score; the user then confirms or CORRECTS them in the dialog.
+//!
+//! INCREMENT 3 SCOPE: the metadata/time/key/tempo/pickup properties are now fully TWO-WAY (MEMBER-backed, so a QML edit writes
+//! straight back into the model and emits the NOTIFY) -- the model holds the user's EDITED values. There is still NO score-apply:
+//! applyAndContinue()/cancel() only release the modal guard + close. Writing the edited values back to the score (metaTags + the
+//! VBox frame + a time-sig re-bar + the key/tempo/pickup) lands in increment 4. Lazy-IoC idiom per BadTimingNavigatorModel:
+//! iocCtxForQmlObject is lazy (reads qmlContext(this), attached only AFTER the ctor), so nothing context-dependent runs in the
+//! ctor -- it is all deferred to load(), called from Component.onCompleted.
+class ImportConfirmModel : public QObject, public muse::Contextable, public muse::async::Asyncable
+{
+    Q_OBJECT
+
+    //! true once a score is open to read from (distinguishes "nothing loaded" from a loaded-but-blank field). Read-only to QML.
+    Q_PROPERTY(bool hasScore MEMBER m_hasScore NOTIFY loaded)
+
+    //! Conditional top-banner data, read from the import snapshot (NOT the score): the newline-joined per-page "Page N: <reason>"
+    //! report the preceding reportPartialImport recorded. Empty == a clean import (the banner is hidden). Read-only to QML.
+    Q_PROPERTY(QString skippedReport MEMBER m_skippedReport NOTIFY loaded)
+
+    //! Editable basics -- each MEMBER-backed + two-way: the dialog binds its control's value to the property and writes the
+    //! edited value straight back (the model is the single source of truth for what the user confirmed). COMMON tab:
+    Q_PROPERTY(QString title MEMBER m_title NOTIFY titleChanged)
+    Q_PROPERTY(QString composer MEMBER m_composer NOTIFY composerChanged)
+    //! Initial time signature as "N/D" (the detected meter, pre-set in the picker; the user may pick a different one).
+    Q_PROPERTY(QString timeSignature MEMBER m_timeSignature NOTIFY timeSignatureChanged)
+    //! Initial key signature as the SIGNED accidental count (-7..+7); 0 = C major / A minor. The Key enum value IS this count,
+    //! so the slider maps 1:1. The human label ("3 flats (E-flat major)") is derived in the QML from this value.
+    Q_PROPERTY(int keyAccidentals MEMBER m_keyAccidentals NOTIFY keyAccidentalsChanged)
+    //! Initial tempo WORD ("Allegro", "Moderato", ...) -- just the word now; the metronome is separate (tempoBpm/tempoNoteIndex).
+    //! Empty when none.
+    Q_PROPERTY(QString tempo MEMBER m_tempo NOTIFY tempoChanged)
+    //! Metronome: beats-per-minute (0 == no metronome) and the note-value index (0=quarter,1=dotted quarter,2=eighth,
+    //! 3=dotted eighth,4=half,5=dotted half; MUST stay in sync with the QML noteOptions list + the C++ metSym/dotted maps in
+    //! importconfirmmodel.cpp). A metronome is applied only when tempoBpm > 0.
+    Q_PROPERTY(int tempoBpm MEMBER m_tempoBpm NOTIFY tempoBpmChanged)
+    Q_PROPERTY(int tempoNoteIndex MEMBER m_tempoNoteIndex NOTIFY tempoNoteIndexChanged)
+    //! true when the first measure is a pickup/anacrusis. The dialog's checkbox reveals the beats field below when checked.
+    Q_PROPERTY(bool pickup MEMBER m_pickup NOTIFY pickupChanged)
+    //! The pickup length as a "N/D" Fraction string (defaulted from the detected anacrusis length, else "1/4"). Only meaningful
+    //! when pickup is true.
+    Q_PROPERTY(QString pickupBeats MEMBER m_pickupBeats NOTIFY pickupBeatsChanged)
+
+    //! UNCOMMON tab. subtitle is read from the title VBox frame (Fork A: subtitle is frame-only, never a metaTag); the rest are
+    //! standard metaTags the MusicXML importer fills from the scan's credits.
+    Q_PROPERTY(QString subtitle MEMBER m_subtitle NOTIFY subtitleChanged)
+    Q_PROPERTY(QString arranger MEMBER m_arranger NOTIFY arrangerChanged)
+    Q_PROPERTY(QString lyricist MEMBER m_lyricist NOTIFY lyricistChanged)
+
+    //! RARE tab.
+    Q_PROPERTY(QString translator MEMBER m_translator NOTIFY translatorChanged)
+    Q_PROPERTY(QString copyright MEMBER m_copyright NOTIFY copyrightChanged)
+
+    QML_ELEMENT
+
+    //! Context-scoped (per-project) handle to the current notation, resolved lazily (see the class note). Same inject the
+    //! navigator model uses to reach the live score.
+    muse::ContextInject<mu::project::IProjectSession> projectSession = { this };
+
+    //! 0.19.0: after Save and Continue re-saves the .repr with the edited metadata, re-prepend it so the Scans-home recent card
+    //! re-reads the embedded score.mscz and shows the EDITED Title/Composer (not Audiveris's originals). Context-scoped like the
+    //! import model's inject.
+    muse::ContextInject<mu::project::IRecentFilesController> recentFilesController = { this };
+
+    //! App-lifetime import snapshot (the skipped-pages report + provenance flags recorded on the just-finished import). Read in
+    //! load() for the conditional banner; also carries the 0.19.0 modal guard (setConfirmActive), released here on dismiss.
+    muse::GlobalInject<mu::reprise::IImportProgressTracker> importProgressTracker;
+
+public:
+    explicit ImportConfirmModel(QObject* parent = nullptr);
+    ~ImportConfirmModel() override;
+
+    //! Called from the dialog's Component.onCompleted: resolve the IoC context (safe here, not in the ctor), read the current
+    //! score's detected basics into the properties, and emit the per-field NOTIFYs + loaded(). Safe with no score (leaves fields
+    //! at their defaults).
+    Q_INVOKABLE void load();
+
+    //! INCREMENT 3: still a stub for the SCORE side -- it does NOT yet write the edited values back to the score / re-save (that
+    //! is increment 4). It only releases the modal single-import guard; the QML then closes the dialog. The edited values remain
+    //! in the model's properties for increment 4 to apply.
+    Q_INVOKABLE void applyAndContinue();
+
+    //! Dismiss without applying. Releases the modal guard; the QML closes the window.
+    Q_INVOKABLE void cancel();
+
+signals:
+    //! Fired once load() has filled every field, so the read-only (hasScore/skippedReport) bindings refresh together.
+    void loaded();
+
+    //! Per-field change notifications (also fired by load()); drive the two-way bindings.
+    void titleChanged();
+    void composerChanged();
+    void timeSignatureChanged();
+    void keyAccidentalsChanged();
+    void tempoChanged();
+    void tempoBpmChanged();
+    void tempoNoteIndexChanged();
+    void pickupChanged();
+    void pickupBeatsChanged();
+    void subtitleChanged();
+    void arrangerChanged();
+    void lyricistChanged();
+    void translatorChanged();
+    void copyrightChanged();
+
+private:
+    //! Apply the user-confirmed edits to the already-open score via the undo stack (increment 4). Called by applyAndContinue()
+    //! when at least one field changed from its as-loaded value. Applies ONLY changed fields (no spurious undo for untouched
+    //! ones): metaTags + the title-frame Text (Fork A), tempo (Fork C), key sig, pickup, and a native-scoped time-sig re-bar
+    //! (Fork B). Returns true if anything was applied (so the caller re-saves the .repr).
+    bool applyEditsToScore();
+
+    bool m_hasScore = false;
+    QString m_title;
+    QString m_composer;
+    QString m_timeSignature;
+    int m_keyAccidentals = 0;
+    QString m_tempo;
+    int m_tempoBpm = 0;
+    int m_tempoNoteIndex = 0;
+    bool m_pickup = false;
+    QString m_pickupBeats = "1/4";
+    QString m_subtitle;
+    QString m_arranger;
+    QString m_lyricist;
+    QString m_translator;
+    QString m_copyright;
+    QString m_skippedReport;
+
+    //! The as-LOADED (detected) values, snapshotted at the end of load(). applyEditsToScore() compares the live property
+    //! values against these to apply only the fields the user actually changed.
+    QString m_origTitle;
+    QString m_origComposer;
+    QString m_origTimeSignature;
+    int m_origKeyAccidentals = 0;
+    QString m_origTempo;
+    int m_origTempoBpm = 0;
+    int m_origTempoNoteIndex = 0;
+    bool m_origPickup = false;
+    QString m_origPickupBeats = "1/4";
+    QString m_origSubtitle;
+    QString m_origArranger;
+    QString m_origLyricist;
+    QString m_origTranslator;
+    QString m_origCopyright;
+};
+}
