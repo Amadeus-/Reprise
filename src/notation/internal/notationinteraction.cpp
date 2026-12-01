@@ -28,12 +28,7 @@
 #include <limits>
 
 #include <QApplication> // for QApplication::cursorFlashTime()
-#include <QClipboard>
-#include <QDrag>
-#include <QGuiApplication>
-#include <QKeyEvent>
 #include <QKeySequence>
-#include <QMimeData>
 #include <QPainter>
 #include <QRectF>
 #include <QRegularExpression>
@@ -47,9 +42,6 @@
 #include "draw/types/pen.h"
 
 #include "engraving/iengravingconfiguration.h" // IWYU pragma: keep
-
-// TODO: Don't include from engraving/internal
-#include "engraving/internal/qmimedataadapter.h"
 
 #include "engraving/dom/accidental.h"
 #include "engraving/dom/actionicon.h"
@@ -157,11 +149,6 @@ using namespace mu::engraving;
 using namespace muse;
 using namespace muse::draw;
 using namespace muse::io;
-
-static mu::engraving::KeyboardModifier keyboardModifier(Qt::KeyboardModifiers km)
-{
-    return mu::engraving::KeyboardModifier(int(km));
-}
 
 static double nudgeDistance(const EngravingItem* item, bool quickly, double raster)
 {
@@ -988,7 +975,8 @@ void NotationInteraction::findAndSelectChordRest(const Fraction& tick)
     select(itemsToSelect, SelectType::REPLACE);
 }
 
-muse::Ret NotationInteraction::select(const std::vector<EngravingItem*>& elements, SelectType type, staff_idx_t staffIndex)
+muse::Ret NotationInteraction::select(const std::vector<EngravingItem*>& elements, SelectType type, staff_idx_t staffIndex,
+                                      engraving::KeyboardModifiers modifiers)
 {
     if (needEndTextEditing(elements)) {
         endEditText();
@@ -996,7 +984,7 @@ muse::Ret NotationInteraction::select(const std::vector<EngravingItem*>& element
         endEditElement();
     }
 
-    return m_selection->select(elements, type, staffIndex);
+    return m_selection->select(elements, type, staffIndex, modifiers);
 }
 
 muse::Ret NotationInteraction::select(SelectionTarget target)
@@ -1088,12 +1076,13 @@ void NotationInteraction::DragData::reset()
 
 void NotationInteraction::startDrag(const std::vector<EngravingItem*>& elems,
                                     const PointF& eoffset,
-                                    const IsDraggable& isDraggable)
+                                    const IsDraggable& isDraggable,
+                                    engraving::KeyboardModifiers modifiers)
 {
     m_dragData.reset();
     m_dragData.elements = elems;
     m_dragData.elementOffset = eoffset;
-    m_editData.modifiers = keyboardModifier(QGuiApplication::keyboardModifiers());
+    m_editData.modifiers = modifiers;
 
     for (EngravingItem* e : m_dragData.elements) {
         bool draggable = isDraggable(e);
@@ -1124,7 +1113,7 @@ void NotationInteraction::startDrag(const std::vector<EngravingItem*>& elems,
         return;
     }
 
-    m_dragData.ed.modifiers = keyboardModifier(QGuiApplication::keyboardModifiers());
+    m_dragData.ed.modifiers = modifiers;
     for (auto& group : m_dragData.dragGroups) {
         group->startDrag(m_dragData.ed);
     }
@@ -1157,7 +1146,7 @@ void NotationInteraction::endLasso()
     score()->update();
 }
 
-void NotationInteraction::drag(const PointF& fromPos, const PointF& toPos, DragMode mode)
+void NotationInteraction::drag(const PointF& fromPos, const PointF& toPos, DragMode mode, engraving::KeyboardModifiers modifiers)
 {
     if (m_dragData.beginMove.isNull()) {
         m_dragData.beginMove = fromPos;
@@ -1195,7 +1184,7 @@ void NotationInteraction::drag(const PointF& fromPos, const PointF& toPos, DragM
     m_dragData.ed.moveDelta = moveDelta;
     m_dragData.ed.evtDelta = evtDelta;
     m_dragData.ed.pos = toPos;
-    m_dragData.ed.modifiers = keyboardModifier(QGuiApplication::keyboardModifiers());
+    m_dragData.ed.modifiers = modifiers;
 
     m_dragData.ed.isEditMode = isEditingElement();
 
@@ -1319,102 +1308,46 @@ bool NotationInteraction::isOutgoingDragElementAllowed(const EngravingItem* elem
 }
 
 //! NOTE: Copied from ScoreView::cloneElement
-void NotationInteraction::startOutgoingDragElement(const EngravingItem* element, QObject* dragSource, const PointF& hotSpot)
+std::optional<OutgoingDrag> NotationInteraction::outgoingDragElement(const EngravingItem* element) const
 {
-    if (isDragStarted()) {
-        endOutgoingDrag();
-    }
+    OutgoingDrag drag;
+    const ByteArray data = element->isSpannerSegment() ? toSpannerSegment(element)->spanner()->mimeData() : element->mimeData();
+    auto mimeData = std::make_shared<MimeData>();
+    mimeData->setData(mu::engraving::mimeSymbolFormat, data);
+    drag.mimeData = mimeData;
 
-    QMimeData* mimeData = new QMimeData();
-    if (element->isSpannerSegment()) {
-        Spanner* s = toSpannerSegment(element)->spanner();
-        mimeData->setData(mu::engraving::mimeSymbolFormat, s->mimeData().toQByteArray());
-    } else {
-        mimeData->setData(mu::engraving::mimeSymbolFormat, element->mimeData().toQByteArray());
-    }
+    drag.previewRect = element->ldata()->bbox().adjusted(-4.0, -4.0, 4.0, 4.0);
+    drag.paintPreview = [this, element](Painter* painter) {
+        mu::engraving::rendering::PaintOptions opt;
+        opt.invertColors = configuration()->shouldInvertScore();
+        engravingRenderer()->drawItem(element, painter, opt);
+    };
 
-    m_outgoingDrag = new QDrag(dragSource);
-    m_outgoingDrag->setMimeData(mimeData);
-
-    QObject::connect(m_outgoingDrag, &QDrag::destroyed, [this]() {
-        m_outgoingDrag = nullptr;
-    });
-
-    const QScreen* screen = QGuiApplication::primaryScreen();
-    const qreal physDpiRatio = screen->physicalDotsPerInch() / mu::engraving::DPI;
-    const qreal devicePixelRatio = screen->devicePixelRatio();
-
-    const RectF bbox = element->ldata()->bbox().adjusted(-4.0, -4.0, 4.0, 4.0);
-    const double scaledWidth = bbox.width() * physDpiRatio;
-    const double scaledHeight = bbox.height() * physDpiRatio;
-
-    QPixmap pixmap(qCeil(scaledWidth * devicePixelRatio),
-                   qCeil(scaledHeight * devicePixelRatio));
-    pixmap.setDevicePixelRatio(devicePixelRatio);
-    pixmap.fill(Qt::transparent);
-
-    QPainter qp(&pixmap);
-
-    Painter p(&qp, "startOutgoingDragElement");
-    p.setAntialiasing(true);
-
-    p.scale(physDpiRatio, physDpiRatio);
-    p.translate(qAbs(bbox.x()), qAbs(bbox.y()));
-
-    mu::engraving::rendering::PaintOptions opt;
-    opt.invertColors = configuration()->shouldInvertScore();
-    engravingRenderer()->drawItem(element, &p, opt);
-
-    m_outgoingDrag->setPixmap(pixmap);
-    m_outgoingDrag->setHotSpot((hotSpot * physDpiRatio).toQPoint());
-
-    m_outgoingDrag->exec(Qt::CopyAction);
+    return drag;
 }
 
-void NotationInteraction::startOutgoingDragRange(QObject* dragSource)
+std::optional<OutgoingDrag> NotationInteraction::outgoingDragRange() const
 {
-    if (isDragStarted()) {
-        endOutgoingDrag();
-    }
-
     if (!selection()->isRange() || !selection()->canCopy()) {
-        return;
+        return std::nullopt;
     }
 
-    QMimeData* mimeData = selection()->qMimeData();
-    if (!mimeData) {
-        return;
+    const String mimeType = score()->selection().mimeType();
+    if (mimeType.isEmpty()) {
+        return std::nullopt;
     }
 
-    m_outgoingDrag = new QDrag(dragSource);
-    m_outgoingDrag->setMimeData(mimeData);
+    OutgoingDrag drag;
+    auto mimeData = std::make_shared<MimeData>();
+    mimeData->setData(mimeType.toStdString(), selection()->mimeData());
+    drag.mimeData = mimeData;
+    drag.isMoveAllowed = true;
 
-    QObject::connect(m_outgoingDrag, &QDrag::destroyed, [this]() {
-        m_outgoingDrag = nullptr;
-    });
-
-    QPixmap pixmap(1, 1);
-    pixmap.fill(Qt::transparent);
-    m_outgoingDrag->setPixmap(pixmap);
-
-    m_outgoingDrag->exec(Qt::MoveAction | Qt::CopyAction);
-}
-
-bool NotationInteraction::isOutgoingDragStarted() const
-{
-    return m_outgoingDrag != nullptr;
-}
-
-void NotationInteraction::endOutgoingDrag()
-{
-    if (m_outgoingDrag) {
-        delete m_outgoingDrag;
-        m_outgoingDrag = nullptr;
-    }
+    return drag;
 }
 
 //! NOTE Copied from ScoreView::dragEnterEvent
-bool NotationInteraction::startDropSingle(const QByteArray& edata)
+bool NotationInteraction::startDropSingle(const ByteArray& edata)
 {
     resetDropData();
 
@@ -1445,7 +1378,7 @@ bool NotationInteraction::startDropSingle(const QByteArray& edata)
     return false;
 }
 
-bool NotationInteraction::startDropRange(const QByteArray& data)
+bool NotationInteraction::startDropRange(const ByteArray& data)
 {
     resetDropData();
 
@@ -1494,14 +1427,10 @@ bool NotationInteraction::startDropRange(const Fraction& sourceTick, const Fract
     return true;
 }
 
-bool NotationInteraction::startDropImage(const QUrl& url)
+bool NotationInteraction::startDropImage(const muse::io::path_t& path)
 {
-    if (url.scheme() != "file") {
-        return false;
-    }
-
     auto image = toImage(Factory::createItem(mu::engraving::ElementType::IMAGE, score()->dummy()));
-    if (!image->loadFromFile(url.toLocalFile())) {
+    if (!image->loadFromFile(path)) {
         return false;
     }
 
@@ -1521,7 +1450,7 @@ bool NotationInteraction::startDropImage(const QUrl& url)
 }
 
 //! NOTE Copied from ScoreView::dragMoveEvent
-bool NotationInteraction::updateDropSingle(const PointF& pos, Qt::KeyboardModifiers modifiers)
+bool NotationInteraction::updateDropSingle(const PointF& pos, engraving::KeyboardModifiers modifiers)
 {
     if (!m_dropData.elementDropData.has_value()) {
         return false;
@@ -1548,7 +1477,7 @@ bool NotationInteraction::updateDropSingle(const PointF& pos, Qt::KeyboardModifi
     case ElementType::STAFFTYPE_CHANGE:
     case ElementType::STRING_TUNINGS:
     case ElementType::VOLTA: {
-        edd.ed.modifiers = keyboardModifier(modifiers);
+        edd.ed.modifiers = modifiers;
         return prepareDropMeasureBaseAnchorElement(pos);
     }
     case ElementType::PEDAL:
@@ -1560,7 +1489,7 @@ bool NotationInteraction::updateDropSingle(const PointF& pos, Qt::KeyboardModifi
     case ElementType::HAIRPIN:
     case ElementType::TEXTLINE:
     case ElementType::WHAMMY_BAR: {
-        edd.ed.modifiers = keyboardModifier(modifiers);
+        edd.ed.modifiers = modifiers;
         return prepareDropTimeAnchorElement(pos);
     }
     case ElementType::IMAGE:
@@ -1620,7 +1549,7 @@ bool NotationInteraction::updateDropSingle(const PointF& pos, Qt::KeyboardModifi
         case ActionIconType::SYSTEM_LOCK:
         case ActionIconType::PAGE_LOCK:
         case ActionIconType::STAFF_TYPE_CHANGE: {
-            edd.ed.modifiers = keyboardModifier(modifiers);
+            edd.ed.modifiers = modifiers;
             return prepareDropMeasureBaseAnchorElement(pos);
         }
         // Other action icons (e.g parenthesis) can be dragged normally
@@ -1875,7 +1804,7 @@ Ret NotationInteraction::canDropSingle(const PointF& pos)
     return make_ok();
 }
 
-bool NotationInteraction::doDropSingle(const PointF& pos, Qt::KeyboardModifiers modifiers)
+bool NotationInteraction::doDropSingle(const PointF& pos, engraving::KeyboardModifiers modifiers)
 {
     if (!m_dropData.elementDropData.has_value()) {
         return false;
@@ -1898,7 +1827,7 @@ bool NotationInteraction::doDropSingle(const PointF& pos, Qt::KeyboardModifiers 
         edd.ed.pos = pos;
     }
 
-    edd.ed.modifiers = keyboardModifier(modifiers);
+    edd.ed.modifiers = modifiers;
     edd.ed.dropElement->styleChanged();
 
     bool systemStavesOnly = false;
@@ -1912,7 +1841,7 @@ bool NotationInteraction::doDropSingle(const PointF& pos, Qt::KeyboardModifiers 
     case ElementType::VOLTA:
     case ElementType::GRADUAL_TEMPO_CHANGE:
         // voltas drop to system staves by default, or closest staff if Control is held
-        systemStavesOnly = !(edd.ed.modifiers & Qt::ControlModifier);
+        systemStavesOnly = !(edd.ed.modifiers & ControlModifier);
         [[fallthrough]];
     case ElementType::TEXTLINE:
     case ElementType::OTTAVA:
@@ -2041,7 +1970,7 @@ bool NotationInteraction::isDroppingInstrumentChange() const
     return dropElement && dropElement->isInstrumentChange();
 }
 
-bool NotationInteraction::dropSingle(const PointF& pos, Qt::KeyboardModifiers modifiers,
+bool NotationInteraction::dropSingle(const PointF& pos, engraving::KeyboardModifiers modifiers,
                                      const std::optional<InstrumentTemplate>& instrument)
 {
     m_chosenInstrument = instrument;
@@ -2140,7 +2069,7 @@ bool NotationInteraction::doDropTextBaseAndSymbols(engraving::Transaction& tx, c
     return true;
 }
 
-bool NotationInteraction::dropRange(const QByteArray& data, const PointF& pos, bool deleteSourceMaterial)
+bool NotationInteraction::dropRange(const ByteArray& data, const PointF& pos, bool deleteSourceMaterial)
 {
     IF_ASSERT_FAILED(m_dropData.rangeDropData.has_value()) {
         return false;
@@ -2284,7 +2213,7 @@ Ret NotationInteraction::canApplyPaletteElement(EngravingItem* element) const
     return make_ok();
 }
 
-bool NotationInteraction::applyPaletteElement(mu::engraving::EngravingItem* element, Qt::KeyboardModifiers modifiers)
+bool NotationInteraction::applyPaletteElement(mu::engraving::EngravingItem* element, engraving::KeyboardModifiers modifiers)
 {
     IF_ASSERT_FAILED(element) {
         return false;
@@ -2307,7 +2236,7 @@ bool NotationInteraction::applyPaletteElement(mu::engraving::EngravingItem* elem
     return doApplyPaletteElement(element, modifiers);
 }
 
-void NotationInteraction::applyInstrumentChangePaletteElement(EngravingItem* element, Qt::KeyboardModifiers modifiers)
+void NotationInteraction::applyInstrumentChangePaletteElement(EngravingItem* element, engraving::KeyboardModifiers modifiers)
 {
     //! NOTE The instrument is chosen before the edit, so that the edit doesn't wait for the user.
     //! The palette element is copied, as it may be gone by then
@@ -2323,7 +2252,7 @@ void NotationInteraction::applyInstrumentChangePaletteElement(EngravingItem* ele
     });
 }
 
-bool NotationInteraction::doApplyPaletteElement(EngravingItem* element, Qt::KeyboardModifiers modifiers)
+bool NotationInteraction::doApplyPaletteElement(EngravingItem* element, engraving::KeyboardModifiers modifiers)
 {
     mu::engraving::Score* score = this->score();
     if (!score) {
@@ -2357,7 +2286,7 @@ bool NotationInteraction::doApplyPaletteElement(EngravingItem* element, Qt::Keyb
 }
 
 void NotationInteraction::applyPaletteElementToList(EngravingItem* element, mu::engraving::Score* score,
-                                                    const mu::engraving::Selection& sel, Qt::KeyboardModifiers modifiers)
+                                                    const mu::engraving::Selection& sel, engraving::KeyboardModifiers modifiers)
 {
     engraving::Transaction& tx = score->transactionManager()->currentOrDummyTransaction();
 
@@ -2396,7 +2325,7 @@ void NotationInteraction::applyPaletteElementToList(EngravingItem* element, mu::
     if (isEntryDrumStaff() && element->isChord()) {
         mu::engraving::InputState& is = score->inputState();
         EngravingItem* e = nullptr;
-        if (!(modifiers & Qt::ShiftModifier)) {
+        if (!(modifiers & ShiftModifier)) {
             // shift+double-click: add note to "chord"
             // use input position rather than selection if possible
             // look for a cr in the voice predefined for the drum in the palette
@@ -2493,9 +2422,10 @@ void NotationInteraction::applyPaletteElementToList(EngravingItem* element, mu::
                 startEditElement(frontSegment);
             }
         } else {
-            bool firstStaffOnly = isSystemTextLine(element) && !(modifiers & Qt::ControlModifier);
+            bool firstStaffOnly = isSystemTextLine(element) && !(modifiers & ControlModifier);
             staff_idx_t targetStaff = firstStaffOnly ? 0 : cr1->staffIdx();
-            EditSpanner::addSpanner(tx, score, spanner, targetStaff, startSegment, endSegment, modifiers & Qt::ControlModifier);
+            EditSpanner::addSpanner(tx, score, spanner, targetStaff, startSegment, endSegment,
+                                    modifiers & ControlModifier);
         }
         if (spanner->hasVoiceAssignmentProperties()) {
             spanner->setInitialTrackAndVoiceAssignment(cr1->track(), modifiers & ControlModifier);
@@ -2544,7 +2474,7 @@ void NotationInteraction::applyPaletteElementToList(EngravingItem* element, mu::
 }
 
 void NotationInteraction::applyPaletteElementToRange(EngravingItem* element, mu::engraving::Score* score,
-                                                     const mu::engraving::Selection& sel, Qt::KeyboardModifiers modifiers)
+                                                     const mu::engraving::Selection& sel, engraving::KeyboardModifiers modifiers)
 {
     engraving::Transaction& tx = score->transactionManager()->currentOrDummyTransaction();
     const ElementType elementType = element->type();
@@ -2580,7 +2510,7 @@ void NotationInteraction::applyPaletteElementToRange(EngravingItem* element, mu:
             m2 = m2->nextMeasureMM();
         }
         // Clefs always apply to every selected staff, key and time signatures only when added locally
-        const bool applyToEachStaff = element->isClef() || (modifiers & Qt::ControlModifier);
+        const bool applyToEachStaff = element->isClef() || (modifiers & ControlModifier);
         staff_idx_t staffIdx1 = sel.staffStart();
         staff_idx_t staffIdx2 = applyToEachStaff ? sel.staffEnd() : staffIdx1 + 1;
         for (staff_idx_t i = staffIdx1; i < staffIdx2; ++i) {
@@ -2665,14 +2595,14 @@ void NotationInteraction::applyPaletteElementToRange(EngravingItem* element, mu:
     if (element->isSLine() && elementType != ElementType::GLISSANDO) {
         Segment* startSegment = sel.startSegment();
         Segment* endSegment = sel.endSegment();
-        bool firstStaffOnly = isSystemTextLine(element) && !(modifiers & Qt::ControlModifier);
+        bool firstStaffOnly = isSystemTextLine(element) && !(modifiers & ControlModifier);
         staff_idx_t startStaff = firstStaffOnly ? 0 : sel.staffStart();
         staff_idx_t endStaff   = firstStaffOnly ? 1 : sel.staffEnd();
         for (staff_idx_t i = startStaff; i < endStaff; ++i) {
             Spanner* spanner = toSpanner(element->clone());
             spanner->setScore(score);
             spanner->styleChanged();
-            EditSpanner::addSpanner(tx, score, spanner, i, startSegment, endSegment, modifiers & Qt::ControlModifier);
+            EditSpanner::addSpanner(tx, score, spanner, i, startSegment, endSegment, modifiers & ControlModifier);
             if (spanner->hasVoiceAssignmentProperties()) {
                 spanner->setInitialTrackAndVoiceAssignment(staff2track(i), modifiers & ControlModifier);
             }
@@ -2805,7 +2735,7 @@ void NotationInteraction::applyPaletteElementToRange(EngravingItem* element, mu:
 
 //! NOTE Copied from Palette applyDrop
 void NotationInteraction::applyDropPaletteElement(mu::engraving::Score* score, mu::engraving::EngravingItem* target,
-                                                  mu::engraving::EngravingItem* e, Qt::KeyboardModifiers modifiers,
+                                                  mu::engraving::EngravingItem* e, engraving::KeyboardModifiers modifiers,
                                                   track_idx_t track)
 {
     if (!target) {
@@ -2819,7 +2749,7 @@ void NotationInteraction::applyDropPaletteElement(mu::engraving::Score* score, m
         dropData = &m_editData;
     }
 
-    dropData->modifiers = keyboardModifier(modifiers);
+    dropData->modifiers = modifiers;
     dropData->dropElement = e;
     dropData->track = (track == muse::nidx) ? target->track() : track;
     dropData->pos = target->pageBoundingRect().topLeft();
@@ -3045,7 +2975,7 @@ EngravingItem* NotationInteraction::dropTarget(mu::engraving::EditData& ed) cons
     return nullptr;
 }
 
-bool NotationInteraction::prepareDropStandardElement(const PointF& pos, Qt::KeyboardModifiers modifiers)
+bool NotationInteraction::prepareDropStandardElement(const PointF& pos, engraving::KeyboardModifiers modifiers)
 {
     IF_ASSERT_FAILED(m_dropData.elementDropData.has_value()) {
         return false;
@@ -3061,7 +2991,7 @@ bool NotationInteraction::prepareDropStandardElement(const PointF& pos, Qt::Keyb
     // Update the tree when starting a new drag (ed.pos hasn't been set yet), if the modifier changed, or when crossing a page
     if (edd.ed.pos.isNull() || edd.ed.modifiers != modifiers || page != m_currentDropPage) {
         m_currentDropPage = page;
-        edd.ed.modifiers = keyboardModifier(modifiers);
+        edd.ed.modifiers = modifiers;
 
         // Where "m" is the number of page elements and "n" is the number of elements accepting a drop...
         // O(log m) operation
@@ -3146,7 +3076,7 @@ bool NotationInteraction::prepareDropMeasureBaseAnchorElement(const PointF& pos)
     case ElementType::KEYSIG:
     case ElementType::TIMESIG: {
         // If ctrl is pressed, break and target a specific staff
-        if (edd.ed.modifiers & Qt::ControlModifier) {
+        if (edd.ed.modifiers & ControlModifier) {
             break;
         }
     }
@@ -3199,7 +3129,7 @@ bool NotationInteraction::prepareDropMeasureBaseAnchorElement(const PointF& pos)
 }
 
 std::vector<RectF> NotationInteraction::dropHighlightRects(const EngravingItem* dropElem, const EngravingItem* targetElem,
-                                                           KeyboardModifiers modifiers) const
+                                                           engraving::KeyboardModifiers modifiers) const
 {
     const MeasureBase* targetMeasureBase = targetElem->findMeasureBase();
     if (!targetMeasureBase) {
@@ -4047,7 +3977,7 @@ void NotationInteraction::nudgeAnchors(MoveDirection d)
     }
 
     const EngravingItem* element = m_editData.element;
-    const bool quickly = m_editData.modifiers & mu::engraving::ControlModifier;
+    const bool quickly = m_editData.modifiers & ControlModifier;
     const double hRaster = gridRaster(element, muse::Orientation::Horizontal);
     const double vRaster = gridRaster(element, muse::Orientation::Vertical);
 
@@ -4237,10 +4167,10 @@ void NotationInteraction::startEditText(EngravingItem* element, const PointF& cu
 }
 
 //! NOTE: Copied from TextBase::inputTransition
-void NotationInteraction::editText(QInputMethodEvent* event)
+bool NotationInteraction::editText(const EditTextInput& input)
 {
     if (!isTextEditingStarted()) {
-        return;
+        return false;
     }
 
     mu::engraving::TextBase* text = mu::engraving::toTextBase(m_editData.element);
@@ -4258,13 +4188,13 @@ void NotationInteraction::editText(QInputMethodEvent* event)
         }
     }
 
-    if (!event->commitString().isEmpty()) {
+    if (!input.commitString.isEmpty()) {
         score()->startCmd(TranslatableString("undoableAction", "Edit text"));
-        text->insertText(event->commitString());
+        text->insertText(input.commitString);
         score()->endCmd();
         preeditString.clear();
     } else {
-        preeditString = event->preeditString();
+        preeditString = input.preeditString;
 
         if (!preeditString.isEmpty()) {
             cursor->updateCursorFormat();
@@ -4275,11 +4205,11 @@ void NotationInteraction::editText(QInputMethodEvent* event)
         }
     }
 
-    event->accept();
     notifyAboutTextEditingChanged();
+    return true;
 }
 
-bool NotationInteraction::needStartEditGrip(QKeyEvent* event) const
+bool NotationInteraction::needStartEditGrip(const EditKeyInput& input) const
 {
     if (!m_editData.element || !m_editData.element->hasGrips()) {
         return false;
@@ -4289,24 +4219,24 @@ bool NotationInteraction::needStartEditGrip(QKeyEvent* event) const
         return false;
     }
 
-    static const std::set<Qt::Key> arrows {
-        Qt::Key_Left,
-        Qt::Key_Right,
-        Qt::Key_Up,
-        Qt::Key_Down
+    static const std::set<int> arrows {
+        Key_Left,
+        Key_Right,
+        Key_Up,
+        Key_Down
     };
 
-    return muse::contains(arrows, static_cast<Qt::Key>(event->key()));
+    return muse::contains(arrows, input.key);
 }
 
-bool NotationInteraction::handleKeyPress(QKeyEvent* event)
+bool NotationInteraction::handleKeyPress(const EditKeyInput& input)
 {
     mu::engraving::EngravingItem* editElem = m_editData.element;
     IF_ASSERT_FAILED(editElem) {
         return false;
     }
 
-    if (editElem->isTextBase() && doTextEdit(event, toTextBase(editElem))) {
+    if (editElem->isTextBase() && doTextEdit(input, toTextBase(editElem))) {
         return true;
     }
 
@@ -4320,37 +4250,37 @@ bool NotationInteraction::handleKeyPress(QKeyEvent* event)
         rollback();
     }
 
-    if (event->modifiers() & Qt::KeyboardModifier::AltModifier) {
+    if (input.modifiers & AltModifier) {
         return false;
     }
 
     MoveDirection direction = MoveDirection::Undefined;
 
-    switch (event->key()) {
-    case Qt::Key_Tab:
+    switch (input.key) {
+    case Key_Tab:
         if (!editElem->hasGrips()) {
             return false;
         }
         editElem->nextGrip(m_editData);
         notifyAboutNotationChanged();
         return true;
-    case Qt::Key_Backtab:
+    case Key_Backtab:
         if (!editElem->hasGrips()) {
             return false;
         }
         editElem->prevGrip(m_editData);
         notifyAboutNotationChanged();
         return true;
-    case Qt::Key_Left:
+    case Key_Left:
         direction = MoveDirection::Left;
         break;
-    case Qt::Key_Right:
+    case Key_Right:
         direction = MoveDirection::Right;
         break;
-    case Qt::Key_Up:
+    case Key_Up:
         direction = MoveDirection::Up;
         break;
-    case Qt::Key_Down:
+    case Key_Down:
         direction = MoveDirection::Down;
         break;
     default:
@@ -4365,9 +4295,9 @@ bool NotationInteraction::handleKeyPress(QKeyEvent* event)
     return true;
 }
 
-bool NotationInteraction::doTextEdit(QKeyEvent* event, TextBase* tb)
+bool NotationInteraction::doTextEdit(const EditKeyInput& input, TextBase* tb)
 {
-    IF_ASSERT_FAILED(event && tb) {
+    IF_ASSERT_FAILED(tb) {
         return false;
     }
 
@@ -4382,8 +4312,8 @@ bool NotationInteraction::doTextEdit(QKeyEvent* event, TextBase* tb)
     apply();
 
     // Replace newly added straight quotes with curly ones in a separate undo action...
-    const bool isSingleQuoteInput = event->text() == u"\'";
-    const bool isDoubleQuoteInput = event->text() == u"\"";
+    const bool isSingleQuoteInput = input.text == u"\'";
+    const bool isDoubleQuoteInput = input.text == u"\"";
     if (!isSingleQuoteInput && !isDoubleQuoteInput) {
         return true;
     }
@@ -4403,7 +4333,7 @@ bool NotationInteraction::doTextEdit(QKeyEvent* event, TextBase* tb)
     startEdit(TranslatableString("undoableAction", "Keystroke edit"));
 
     cursor->movePosition(TextCursor::MoveOperation::Left);
-    score()->undo(new RemoveText(cursor, event->text()));
+    score()->undo(new RemoveText(cursor, input.text));
 
     //: Single open quotation mark
     const String singleOpenQuote = muse::mtrc("notation", u"‘");
@@ -4526,9 +4456,8 @@ void NotationInteraction::changeTextCursorPosition(const PointF& newCursorPos)
     mu::engraving::TextBase* textEl = mu::engraving::toTextBase(m_editData.element);
 
     textEl->mousePress(m_editData);
-    if (m_editData.buttons == mu::engraving::MiddleButton) {
-        QString txt = QGuiApplication::clipboard()->text();
-        textEl->paste(txt);
+    if (m_editData.buttons == engraving::MiddleButton) {
+        textEl->paste(clipboard()->text());
     }
 
     notifyAboutTextEditingChanged();
@@ -4743,22 +4672,22 @@ void NotationInteraction::changeEditElement(EngravingItem* newElement)
     }
 }
 
-bool NotationInteraction::isEditAllowed(QKeyEvent* event)
+bool NotationInteraction::isEditAllowed(const EditKeyInput& input)
 {
     if (!m_editData.element) {
         return false;
     }
 
     mu::engraving::EditData editData = m_editData;
-    editData.modifiers = keyboardModifier(event->modifiers());
-    editData.key = event->key();
-    editData.s = event->text();
+    editData.modifiers = input.modifiers;
+    editData.key = input.key;
+    editData.s = input.text;
 
     if (editData.element->isEditAllowed(editData)) {
         return true;
     }
 
-    if (event->modifiers() & Qt::KeyboardModifier::AltModifier) {
+    if (input.modifiers & AltModifier) {
         return false;
     }
 
@@ -4767,20 +4696,20 @@ bool NotationInteraction::isEditAllowed(QKeyEvent* event)
     }
 
     static QSet<int> navigationKeys = {
-        Qt::Key_Left,
-        Qt::Key_Right,
-        Qt::Key_Up,
-        Qt::Key_Down
+        Key_Left,
+        Key_Right,
+        Key_Up,
+        Key_Down
     };
 
     if (editData.element->hasGrips()) {
-        navigationKeys += { Qt::Key_Tab, Qt::Key_Backtab };
+        navigationKeys += { Key_Tab, Key_Backtab };
     }
 
-    return navigationKeys.contains(event->key());
+    return navigationKeys.contains(input.key);
 }
 
-void NotationInteraction::editElement(QKeyEvent* event)
+bool NotationInteraction::editElement(const EditKeyInput& input)
 {
 #if 0
     static int index = 0;
@@ -4788,17 +4717,17 @@ void NotationInteraction::editElement(QKeyEvent* event)
 #endif
 
     if (!m_editData.element) {
-        return;
+        return false;
     }
 
-    m_editData.modifiers = keyboardModifier(event->modifiers());
+    m_editData.modifiers = input.modifiers;
 
     if (isDragStarted()) {
-        return; // ignore all key strokes while dragging
+        return false; // ignore all key strokes while dragging
     }
 
-    m_editData.key = event->key();
-    m_editData.s = event->text();
+    m_editData.key = input.key;
+    m_editData.s = input.text;
 
     // Brackets get deleted during layout with their system, so the best we can do to maintain
     // the bracket selected is to store their indices and use them to find the new ones
@@ -4815,17 +4744,18 @@ void NotationInteraction::editElement(QKeyEvent* event)
             systemIndex = muse::indexOf(score()->systems(), system);
         }
     } else if (m_editData.element->isHarmony()) {
-        if (isTextEditingStarted() && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) {
+        if (isTextEditingStarted() && (input.key == Key_Return || input.key == Key_Enter)) {
             endEditText();
-            return;
+            return false;
         }
     }
 
-    if (needStartEditGrip(event)) {
+    if (needStartEditGrip(input)) {
         m_editData.curGrip = m_editData.element->defaultGrip();
     }
 
-    if (handleKeyPress(event)) {
+    const bool handled = handleKeyPress(input);
+    if (handled) {
         if (isBracket && bracketIndex != muse::nidx && systemIndex != muse::nidx) {
             // Try to restore selected bracket
             System* system = systemIndex < score()->systems().size() ? score()->systems().at(systemIndex) : nullptr;
@@ -4839,13 +4769,13 @@ void NotationInteraction::editElement(QKeyEvent* event)
         if (isGripEditStarted()) {
             updateGripAnchorLines();
         }
-
-        event->accept();
     }
 
     if (isTextEditingStarted()) {
         notifyAboutTextEditingChanged();
     }
+
+    return handled;
 }
 
 void NotationInteraction::endEditElement()
@@ -4876,10 +4806,10 @@ muse::async::Notification NotationInteraction::isEditingElementChanged() const
     return m_isEditingElementChanged;
 }
 
-void NotationInteraction::updateTimeTickAnchors(QKeyEvent* event)
+void NotationInteraction::updateTimeTickAnchors(const EditKeyInput& input)
 {
     EngravingItem* selectedElement = m_selection->element();
-    if (selectedElement && selectedElement->allowTimeAnchor() && event->type() == QKeyEvent::Type::KeyPress && !isTextEditingStarted()) {
+    if (selectedElement && selectedElement->allowTimeAnchor() && !input.isRelease && !isTextEditingStarted()) {
         EditTimeTickAnchors::updateAnchors(selectedElement);
         updateDragAnchorLines();
         score()->update();
@@ -4891,7 +4821,7 @@ void NotationInteraction::updateTimeTickAnchors(QKeyEvent* event)
     notifyAboutNotationChanged();
 }
 
-void NotationInteraction::moveElementAnchors(QKeyEvent* event)
+void NotationInteraction::moveElementAnchors(const EditKeyInput& input)
 {
     EngravingItem* element = selection()->element();
     IF_ASSERT_FAILED(element) {
@@ -4900,7 +4830,7 @@ void NotationInteraction::moveElementAnchors(QKeyEvent* event)
 
     startEdit(TranslatableString("undoableAction", "Move element anchors"));
 
-    MoveElementAnchors::moveElementAnchors(element, KeyboardKey(event->key()), keyboardModifier(event->modifiers()));
+    MoveElementAnchors::moveElementAnchors(element, KeyboardKey(input.key), KeyboardModifier(int(input.modifiers)));
 
     apply();
 
@@ -5162,17 +5092,20 @@ void NotationInteraction::copySelection()
         m_editData.element->editCopy(m_editData);
         mu::engraving::TextEditData* ted = static_cast<mu::engraving::TextEditData*>(m_editData.getData(m_editData.element).get());
         if (!ted->selectedText.isEmpty()) {
-            QMimeData* mimeData = new QMimeData();
-            mimeData->setData(TextEditData::mimeRichTextFormat, ted->selectedText.toQString().toUtf8());
-            mimeData->setText(ted->selectedPlainText);
-            QGuiApplication::clipboard()->setMimeData(mimeData);
+            MimeData mimeData;
+            mimeData.setData(TextEditData::mimeRichTextFormat, ted->selectedText.toUtf8());
+            mimeData.setText(ted->selectedPlainText);
+            clipboard()->setMimeData(mimeData);
         }
     } else {
-        QMimeData* mimeData = selection()->qMimeData();
-        if (!mimeData) {
+        const String mimeType = selection()->mimeType();
+        if (mimeType.isEmpty()) {
             return;
         }
-        QGuiApplication::clipboard()->setMimeData(mimeData);
+
+        MimeData mimeData;
+        mimeData.setData(mimeType.toStdString(), selection()->mimeData());
+        clipboard()->setMimeData(mimeData);
     }
 }
 
@@ -5285,8 +5218,7 @@ void NotationInteraction::repeatSelection()
 
 void NotationInteraction::copyLyrics()
 {
-    QString text = score()->extractLyrics();
-    QGuiApplication::clipboard()->setText(text);
+    clipboard()->setText(score()->extractLyrics());
 }
 
 void NotationInteraction::pasteSelection(const Fraction& scale)
@@ -5297,9 +5229,8 @@ void NotationInteraction::pasteSelection(const Fraction& scale)
     if (isTextEditingStarted()) {
         pasteIntoTextEdit();
     } else {
-        const QMimeData* mimeData = QGuiApplication::clipboard()->mimeData();
-        QMimeDataAdapter ma(mimeData);
-        succeeded = Paste::paste(score()->transactionManager()->currentOrDummyTransaction(), score(), &ma, nullptr, scale);
+        const std::shared_ptr<IMimeData> mimeData = clipboard()->mimeData();
+        succeeded = Paste::paste(score()->transactionManager()->currentOrDummyTransaction(), score(), mimeData.get(), nullptr, scale);
         m_editData.element = nullptr;
     }
 
@@ -5317,15 +5248,15 @@ void NotationInteraction::pasteSelection(const Fraction& scale)
 
 void NotationInteraction::pasteIntoTextEdit()
 {
-    const QMimeData* mimeData = QGuiApplication::clipboard()->mimeData();
-    if (mimeData->hasFormat(TextEditData::mimeRichTextFormat)) {
-        const QString txt = QString::fromUtf8(mimeData->data(TextEditData::mimeRichTextFormat));
+    const std::shared_ptr<IMimeData> mimeData = clipboard()->mimeData();
+    if (mimeData && mimeData->hasFormat(TextEditData::mimeRichTextFormat)) {
+        const String txt = String::fromUtf8(mimeData->data(TextEditData::mimeRichTextFormat));
         toTextBase(m_editData.element)->paste(txt);
         notifyAboutTextEditingChanged();
         return;
     }
 
-    QString clipboardText = mimeData->text();
+    QString clipboardText = clipboard()->text().toQString();
     QString textForPaste = clipboardText;
     if ((!clipboardText.startsWith('<') || !clipboardText.contains('>')) && m_editData.element->isLyrics()) {
         textForPaste = extractSyllable(clipboardText);
@@ -5347,7 +5278,7 @@ void NotationInteraction::pasteIntoTextEdit()
     }
 
     const QString textForNextPaste = clipboardText.remove(0, clipboardText.indexOf(textForPaste) + textForPaste.size());
-    QGuiApplication::clipboard()->setText(textForNextPaste);
+    clipboard()->setText(String::fromQString(textForNextPaste));
 }
 
 void NotationInteraction::swapSelection()
@@ -5356,17 +5287,18 @@ void NotationInteraction::swapSelection()
         return;
     }
 
-    // Store the old selection...
-    mu::engraving::Selection& selection = score()->selection();
-    QByteArray oldSelection = selection.mimeData().toQByteArray();
+    // Store the old selection with its type, the pasting changes the selection...
+    const mu::engraving::Selection& selection = score()->selection();
+    const String oldMimeType = selection.mimeType();
+    const ByteArray oldSelection = selection.mimeData();
 
     // Paste using contents of clipboard...
     pasteSelection();
 
     // Save old selection to clipboard...
-    QMimeData* mimeData = new QMimeData();
-    mimeData->setData(selection.mimeType(), oldSelection);
-    QGuiApplication::clipboard()->setMimeData(mimeData);
+    MimeData mimeData;
+    mimeData.setData(oldMimeType.toStdString(), oldSelection);
+    clipboard()->setMimeData(mimeData);
 }
 
 void NotationInteraction::deleteSelection()
@@ -5380,7 +5312,7 @@ void NotationInteraction::deleteSelection()
     if (isTextEditingStarted()) {
         mu::engraving::TextBase* textBase = toTextBase(m_editData.element);
         if (!textBase->deleteSelectedText()) {
-            m_editData.key = Qt::Key_Backspace;
+            m_editData.key = Key_Backspace;
             m_editData.modifiers = {};
             if (textBase->edit(m_editData)) {
                 notifyAboutTextEditingChanged();
@@ -7990,7 +7922,8 @@ void NotationInteraction::showItem(const mu::engraving::EngravingItem* el, int s
     double _spatium    = score()->style().spatium();
     const qreal border = _spatium * 3;
     RectF showRect;
-    if (staffIndex == -1) {
+    const SysStaff* staff = staffIndex >= 0 ? sys->staff(staffIndex) : nullptr;
+    if (!staff) {
         showRect = RectF(mRect.x(), sysRect.y(), mRect.width(), sysRect.height())
                    .adjusted(-border, -border, border, border);
     } else {
@@ -7998,7 +7931,7 @@ void NotationInteraction::showItem(const mu::engraving::EngravingItem* el, int s
         RectF stave = RectF(sys->canvasBoundingRect().left(),
                             sys->staffCanvasYpage(staffIndex),
                             sys->width(),
-                            sys->staff(staffIndex)->bbox().height());
+                            staff->bbox().height());
         showRect = mRect.intersected(stave).adjusted(-border, -border, border, border);
     }
 
