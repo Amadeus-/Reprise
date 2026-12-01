@@ -43,6 +43,7 @@
 | `ui-qml-mvvm.md` | the Qt Quick/QML UI, MVVM view-models, `muse\framework\ui` + `uicomponents`, theming/navigation, `dockwindow` (KDDockWidgets). |
 | `framework-services.md` | cross-cutting framework services: `global` (IoC/logging/settings/async/io/serialization), `actions`, `shortcuts`, `workspace`, `cloud`, `network`, `update`, `extensions`. |
 | `importexport.md` | `src\importexport\*` — MusicXML, MIDI, GuitarPro, MEI, MNX, Capella, BWW, etc.; plus export (audio/image/lyrics/video). |
+| `Audiveris\Audiveris-Recognition-Reference.md` *(+ `Audiveris-Switches-Reference.md`, `Audiveris-Quirks-Cheatsheet.md`)* | **Audiveris / OMR recognition** — what the scan→MusicXML OMR gives Reprise and its quirks, the `-constant` switch set, and crash-resilience. ⚠ The `Guide\Audiveris\` folder is **LOCAL / gitignored** — not present in a fresh clone. |
 | `plugin-api.md` | the **QML plugin API** (`src\engraving\api\v1`: `QmlPluginApi`, cursor, elements, score, enums), version differences (2→3→4→5), bundled plugins in `share\plugins`. |
 | `extensions-system.md` | the **extensions** framework (`muse\framework\extensions`): the extension/plugin manager, installer, QML + native-code plugins (ADR 00102). |
 | `testing-and-vtest.md` | gtest unit tests (per-module `tests\`), `vtest\` visual regression, `test\` legacy data. |

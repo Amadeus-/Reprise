@@ -51,6 +51,7 @@ Member names are hard-coded in `MscWriter` (`infrastructure\mscwriter.cpp`) and 
 - `MscMetaReader` (`src\project\internal\mscmetareader.cpp`) opens a `MscReader` just to pull **thumbnail** (`readThumbnailFile`) and **project meta** (stream-parses the `.mscx` for `metaTag`s and title-frame `Text` boxes, `doReadMeta/doReadBox`) — used by the recent-files / open-dialog UI without loading the score.
 - `tools\ziprw\main.cpp` — tiny standalone `unzip`/`zip` utility built on `muse::ZipReader/ZipWriter` (generic dir↔zip helper; no MuseScore-specific logic in its source — presumably for unpacking/repacking `.mscz` in dev workflows).
 - `mscx` "folder" saves produce exactly the zip layout un-zipped, but with `mainFileName` = the chosen `.mscx` name (`mscio.h:92`, `NotationProject::doSave` passes `params.mainFileName = targetMainFileName`, `notationproject.cpp:700`).
+- **Reprise `.omr` (orientation only — not a MuseScore format):** a scan import produces an Audiveris `.omr` book alongside the exported `.mxl`. The `.mxl` that MuseScore actually imports is a **lossy** projection of the recognition (scan geometry stripped, text-type inference applied), so it **cannot regenerate** the `.omr` — re-recognising would mean re-running Audiveris on the original PDF. That is why Reprise keeps the `.omr`. See `Audiveris\Audiveris-Recognition-Reference.md` §2/§5.12; the OMR import flow itself is in `app-shell-and-startup.md` §2.5.
 
 ## 2. The rw version / registry system
 

@@ -99,6 +99,8 @@ All of these take the **first positional** as the input score, produce JSON via 
 
 (These MusicXML/GP/MIDI overrides are applied via `#ifdef MUE_BUILD_IMPEXP_*_MODULE` blocks in `applyCommandLineOptions`, i.e. only if that module is built. In GUI mode their application is not traced here — UNCLEAR.)
 
+> **Reprise note:** the ordinary GUI File ▸ Open / project-open path leaves `inferTextType` at its stored default (**false**) — the `--musicxml-infer-text-type` / `--musicxml-use-default-font` flags above are console/CLI only. The Reprise fork instead forces `inferTextType` (and `needUseDefaultFont`) **true, per-import, for scan (OMR) imports**, set in `src\reprise\qml\MuseScore\Reprise\importprogressmodel.cpp:656`/`:650` (not via the CLI). See `app-shell-and-startup.md` §2.5 and `Audiveris\Audiveris-Recognition-Reference.md` §7.
+
 ### 2.5 Audio / video
 
 | Flag | Arg | Effect | Source |

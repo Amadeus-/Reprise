@@ -672,6 +672,8 @@ A thin façade over `playback::PlaybackModel m_playbackModel` (module `src\playb
 
 When `MUE_BUILD_ENGRAVING_PLAYBACK` is off, `NotationPlaybackStub` replaces all of this (§1.1).
 
+> **Reprise note (tempo in scanned scores):** `TempoText` objects in a *scanned* score come from MuseScore's import-time inference, not from Audiveris directly — whether an OMR `<words>` becomes a `TempoText`/`GradualTempoChange` is decided by the top-staff `isLikelyTempoText`/`isLikelyTempoLine` gate at import (Reprise forces `inferTextType` on and re-anchors tempo directions to the top staff). See `Audiveris\Audiveris-Recognition-Reference.md` §4.4/§7 and `importexport.md` §8.1.
+
 ### 13.5 `NotationPainting` (`notationpainting.cpp`, 238 lines)
 
 | Method | Behaviour |
