@@ -77,6 +77,11 @@ static const std::vector<CommandInfo> s_commandInfos = {
     // Reprise dev MCP/API read-only diagnostic (0.19.5): report which fork dialogs are open + the top window
     makeCommandInfo<ListDialogsCommand>(),
 
+    // Reprise dev MCP/API "drive" tools for the post-import Confirm dialog: set a field, read the state, dismiss (apply/cancel)
+    makeCommandInfo<ConfirmSetFieldCommand>(),
+    makeCommandInfo<ConfirmGetStateCommand>(),
+    makeCommandInfo<DismissDialogCommand>(),
+
     // Reprise dev MCP/API tool: select a measure by global index and report its proofing-map rect (drives the A3 band)
     makeCommandInfo<ProofingDebugGotoCommand>(),
 

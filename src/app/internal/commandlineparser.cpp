@@ -88,6 +88,13 @@ void CommandLineParser::init()
 
     m_parser.addOption(QCommandLineOption("session-type", "Startup with given session type", "type")); // see StartupScenario::sessionTypeTromString
 
+    //! Reprise dev test mode: run as a hidden, software-rendered, non-disruptive capture instance (see src\app\main.cpp). The actual
+    //! behavior is driven by the REPRISE_TEST_MODE / QT_QUICK_BACKEND env vars main.cpp sets from a RAW argv scan (QT_QUICK_BACKEND
+    //! must be set before Qt Quick init, earlier than this parser runs); registered here only so --test / --headless-capture is a
+    //! KNOWN option (not reported as unknown) and appears in --help. No runMode change -- it stays a GuiApp.
+    m_parser.addOption(QCommandLineOption({ "test", "headless-capture" },
+                                          "Reprise (dev): run as a hidden, software-rendered capture instance (MCP testing)"));
+
     m_parser.addOption(QCommandLineOption("unroll-repeats", "Unroll repeats"));
 
     // Converter mode

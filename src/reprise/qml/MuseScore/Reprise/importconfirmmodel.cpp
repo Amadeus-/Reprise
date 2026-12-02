@@ -136,10 +136,25 @@ ImportConfirmModel::~ImportConfirmModel()
     {
         importProgressTracker()->setConfirmActive(false);
     }
+
+    //! Drop the self-registration so the dev reprise.confirm-set-field / confirm-get-state / dismiss-dialog handlers never reach a
+    //! destroyed model (the control also holds this as a QPointer, which auto-nulls, but unregister keeps the slot clean). Mirrors
+    //! BadTimingNavigatorModel's dtor.
+    if (proofingViewControl())
+    {
+        proofingViewControl()->unregisterConfirm(this);
+    }
 }
 
 void ImportConfirmModel::load()
 {
+    //! Publish this live model so the dev confirm-drive MCP handlers can reach it by meta-call with no concrete-type coupling (the
+    //! dialog is modal, so exactly one is registered at a time; unregistered in the dtor). Mirrors BadTimingNavigatorModel::load.
+    if (proofingViewControl())
+    {
+        proofingViewControl()->registerConfirm(this);
+    }
+
     //! Resolve the context lazily, here (safe -- the QQmlContext is attached by the time Component.onCompleted fires), and walk
     //! the now-current, just-opened score for the detected basics. Any missing link leaves hasScore false + every field empty.
     const mu::notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;

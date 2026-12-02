@@ -23,6 +23,7 @@
 #include "importpdfcontroller.h"
 
 #include <cstdint>
+#include <set>
 
 #include <QByteArray>
 #include <QEventLoop>
@@ -675,6 +676,14 @@ void ImportPdfController::init()
 
     commandDispatcher()->onRequest<ProofingDebugNavigatorCommand>(this, std::function<muse::RetVal<ProofingDebugNavigatorCommand::Output>(const ProofingDebugNavigatorCommand&)>(
                                                                       [this](const ProofingDebugNavigatorCommand& c) { return proofingDebugNavigator(c); }));
+
+    //! Dev "drive" tools for the post-import Confirm dialog: set a field, read the state, dismiss (apply = Save and Continue / cancel).
+    commandDispatcher()->onRequest<ConfirmSetFieldCommand>(this, std::function<muse::RetVal<ConfirmSetFieldCommand::Output>(const ConfirmSetFieldCommand&)>(
+                                                               [this](const ConfirmSetFieldCommand& c) { return confirmSetField(c); }));
+    commandDispatcher()->onRequest<ConfirmGetStateCommand>(this, std::function<muse::RetVal<ConfirmGetStateCommand::Output>(const ConfirmGetStateCommand&)>(
+                                                               [this](const ConfirmGetStateCommand&) { return confirmGetState(); }));
+    commandDispatcher()->onRequest<DismissDialogCommand>(this, std::function<muse::RetVal<DismissDialogCommand::Output>(const DismissDialogCommand&)>(
+                                                             [this](const DismissDialogCommand& c) { return dismissDialog(c); }));
 
     //! Success auto-close of the recognition progress popup. The popup (ImportProgressModel) asks for its own window to
     //! be closed via the shared tracker; we do the actual close + settle from HERE, where the controller safely outlives
@@ -2511,6 +2520,168 @@ muse::RetVal<ProofingDebugNavigatorCommand::Output> ImportPdfController::proofin
     out.ok = true;
     out.count = model->property("count").toInt();
     out.activeCount = model->property("activeCount").toInt();
+
+    return RV::make_ok(out);
+}
+
+muse::RetVal<ConfirmSetFieldCommand::Output> ImportPdfController::confirmSetField(const ConfirmSetFieldCommand& cmd)
+{
+    using RV = muse::RetVal<ConfirmSetFieldCommand::Output>;
+
+    ConfirmSetFieldCommand::Output out;
+    out.field = cmd.field;
+
+    //! The Confirm dialog's view-model self-registers with IProofingViewControl on load(), so a dialog that is not currently open
+    //! resolves to nullptr. Only one confirm dialog exists at a time (it is modal).
+    QObject* model = proofingViewControl() ? proofingViewControl()->confirmModel() : nullptr;
+    if (!model)
+    {
+        out.error = "the Confirm dialog is not open";
+        return RV::make_ok(out);
+    }
+
+    //! Normalize the field name to the model's Q_PROPERTY name (accept "tab" as a friendlier alias for the mirrored "currentTab").
+    std::string prop = cmd.field;
+    if (prop == "tab")
+    {
+        prop = "currentTab";
+    }
+
+    //! The editable fields by value type, mirroring the ImportConfirmModel Q_PROPERTYs. Anything else is refused up front so a typo
+    //! can never silently set a non-existent DYNAMIC property on the QObject (QObject::setProperty would otherwise accept it).
+    static const std::set<std::string> stringFields = {
+        "title", "composer", "subtitle", "arranger", "lyricist", "translator", "copyright", "timeSignature", "tempo", "pickupBeats"
+    };
+    static const std::set<std::string> intFields = {
+        "keyAccidentals", "tempoBpm", "tempoNoteIndex", "currentTab"
+    };
+    static const std::set<std::string> boolFields = {
+        "pickup"
+    };
+
+    const QString qvalue = QString::fromStdString(cmd.value);
+    QVariant variant;
+    if (stringFields.find(prop) != stringFields.end())
+    {
+        variant = QVariant(qvalue);
+    }
+    else if (intFields.find(prop) != intFields.end())
+    {
+        bool okNum = false;
+        const int n = qvalue.trimmed().toInt(&okNum);
+        if (!okNum)
+        {
+            out.error = "value '" + cmd.value + "' is not an integer for field '" + cmd.field + "'";
+            return RV::make_ok(out);
+        }
+
+        variant = QVariant(n);
+    }
+    else if (boolFields.find(prop) != boolFields.end())
+    {
+        const QString v = qvalue.trimmed().toLower();
+        if (v == "true" || v == "1" || v == "yes")
+        {
+            variant = QVariant(true);
+        }
+        else if (v == "false" || v == "0" || v == "no")
+        {
+            variant = QVariant(false);
+        }
+        else
+        {
+            out.error = "value '" + cmd.value + "' is not a boolean (true/false) for field '" + cmd.field + "'";
+            return RV::make_ok(out);
+        }
+    }
+    else
+    {
+        out.error = "unknown field '" + cmd.field + "'";
+        return RV::make_ok(out);
+    }
+
+    //! Drive the model's MEMBER-backed Q_PROPERTY through the Qt property system (the set-zoom idiom): the generated setter writes the
+    //! value + emits its NOTIFY, so the dialog's two-way QML binding (and the currentTab mirror) updates. Read it straight back for the
+    //! applied value. Runs on the Qt GUI thread (this dispatch path is the GUI thread), so the QML sees the change synchronously.
+    model->setProperty(prop.c_str(), variant);
+    out.value = model->property(prop.c_str()).toString().toStdString();
+    out.ok = true;
+
+    return RV::make_ok(out);
+}
+
+muse::RetVal<ConfirmGetStateCommand::Output> ImportPdfController::confirmGetState() const
+{
+    using RV = muse::RetVal<ConfirmGetStateCommand::Output>;
+
+    ConfirmGetStateCommand::Output out;
+    out.ok = true;
+
+    //! The modal guard mirrors get-import-progress's confirmActive even when the model pointer is momentarily unresolvable (e.g.
+    //! between the dialog's teardown turns), so a headless agent still sees the import is not truly finished.
+    out.confirmActive = importProgressTracker() ? importProgressTracker()->snapshot().confirmActive : false;
+
+    QObject* model = proofingViewControl() ? proofingViewControl()->confirmModel() : nullptr;
+    if (!model)
+    {
+        out.error = "no Confirm dialog is open";
+        return RV::make_ok(out);
+    }
+
+    out.hasModel = true;
+    out.hasScore = model->property("hasScore").toBool();
+    out.currentTab = model->property("currentTab").toInt();
+    out.title = model->property("title").toString().toStdString();
+    out.composer = model->property("composer").toString().toStdString();
+    out.subtitle = model->property("subtitle").toString().toStdString();
+    out.arranger = model->property("arranger").toString().toStdString();
+    out.lyricist = model->property("lyricist").toString().toStdString();
+    out.translator = model->property("translator").toString().toStdString();
+    out.copyright = model->property("copyright").toString().toStdString();
+    out.timeSignature = model->property("timeSignature").toString().toStdString();
+    out.keyAccidentals = model->property("keyAccidentals").toInt();
+    out.tempo = model->property("tempo").toString().toStdString();
+    out.tempoBpm = model->property("tempoBpm").toInt();
+    out.tempoNoteIndex = model->property("tempoNoteIndex").toInt();
+    out.pickup = model->property("pickup").toBool();
+    out.pickupBeats = model->property("pickupBeats").toString().toStdString();
+
+    return RV::make_ok(out);
+}
+
+muse::RetVal<DismissDialogCommand::Output> ImportPdfController::dismissDialog(const DismissDialogCommand& cmd)
+{
+    using RV = muse::RetVal<DismissDialogCommand::Output>;
+
+    DismissDialogCommand::Output out;
+
+    QObject* model = proofingViewControl() ? proofingViewControl()->confirmModel() : nullptr;
+    if (!model)
+    {
+        out.error = "no Confirm dialog is open";
+        return RV::make_ok(out);
+    }
+
+    //! SAFE release: invoke the model's OWN dismiss path by meta-call -- NEVER a bare window-close. A bare forceCloseAndSettle of a
+    //! live confirm would leave the snapshot's confirmActive guard stuck true AND discard any in-progress edits (exactly what
+    //! captureConfirmDialog refuses to do). applyAndContinue() applies the edits + re-saves the .repr + re-prepends the recent card
+    //! AND releases the guard; cancel() discards + releases the guard. Both run synchronously on this (the GUI) thread.
+    if (cmd.apply)
+    {
+        QMetaObject::invokeMethod(model, "applyAndContinue");
+        out.applied = true;
+    }
+    else
+    {
+        QMetaObject::invokeMethod(model, "cancel");
+    }
+
+    //! Now close + settle the confirm window -- the same teardown the dialog's own Cancel/Save buttons reach via root.hide(). Safe
+    //! here because the guard is already released and the edits are already handled by the model call above (so there is nothing to
+    //! strand or lose). This also destroys the model, whose dtor unregisters it from IProofingViewControl.
+    forceCloseAndSettle(muse::UriQuery("musescore://reprise/importpdf/confirm"), nullptr);
+
+    out.ok = true;
 
     return RV::make_ok(out);
 }

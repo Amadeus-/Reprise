@@ -59,8 +59,16 @@ StyledDialogView {
     property int initialTab: 0
 
     //! The active tab: 0 = Basic Settings, 1 = Uncommon Settings, 2 = Instrument Names. Seeded from initialTab; a pill click
-    //! reassigns it (breaks the bind).
+    //! reassigns it (breaks the bind). Mirrored two-way with confirmModel.currentTab so the dev reprise.confirm-set-field tool
+    //! can switch tabs on a LIVE dialog (model -> display via the Connections below) and confirm-get-state can read it
+    //! (display -> model via onCurrentTabChanged).
     property int currentTab: root.initialTab
+
+    onCurrentTabChanged: {
+        if (confirmModel.currentTab !== root.currentTab) {
+            confirmModel.currentTab = root.currentTab
+        }
+    }
 
     contentWidth: 520
     contentHeight: mainColumn.implicitHeight
@@ -80,7 +88,24 @@ StyledDialogView {
         id: confirmModel
     }
 
-    Component.onCompleted: confirmModel.load()
+    //! Drive the display tab from the model when a C++ caller (reprise.confirm-set-field) sets confirmModel.currentTab, so a
+    //! tab switch on a LIVE dialog needs no synthetic pill click. The onCurrentTabChanged handler above pushes the reverse
+    //! (pill clicks -> model), so the two stay in sync without a binding loop (each guards on inequality before assigning).
+    Connections {
+        target: confirmModel
+        function onCurrentTabChanged() {
+            if (root.currentTab !== confirmModel.currentTab) {
+                root.currentTab = confirmModel.currentTab
+            }
+        }
+    }
+
+    Component.onCompleted: {
+        confirmModel.load()
+        //! Seed the model's mirror from the (possibly initialTab-driven) display tab, so confirm-get-state reads the right
+        //! tab even before any switch.
+        confirmModel.currentTab = root.currentTab
+    }
 
     //! Reused only for its Copy-to-clipboard helper on the skipped-pages banner (QtQuick has no clipboard binding).
     ImportErrorModel {

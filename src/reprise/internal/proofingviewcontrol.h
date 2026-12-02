@@ -127,6 +127,24 @@ public:
         return m_editorCueSink.data();
     }
 
+    void registerConfirm(QObject* model) override
+    {
+        m_confirm = model;
+    }
+
+    void unregisterConfirm(QObject* model) override
+    {
+        if (m_confirm.data() == model)
+        {
+            m_confirm = nullptr;
+        }
+    }
+
+    QObject* confirmModel() const override
+    {
+        return m_confirm.data();
+    }
+
 private:
     //! The live follow band + magnifier view-models (held as QPointers so they auto-null if a model is destroyed by some
     //! other path first). Driven by the dev reprise.proofing-debug-set-zoom handler through the Qt property system.
@@ -146,5 +164,10 @@ private:
     //! navigator -- in a different dock -- can request the pulse/flash focus cue on the editor overlays at warp time.
     //! QPointer so it auto-nulls if the model is torn down (page reload) before it unregisters.
     QPointer<QObject> m_editorCueSink;
+
+    //! The live post-import Confirm dialog view-model (ImportConfirmModel), held as a QPointer so it auto-nulls if the
+    //! modal dialog is destroyed by some other path first. Driven by the dev reprise.confirm-set-field / confirm-get-state /
+    //! dismiss-dialog handlers. Only one confirm dialog exists at a time (it is modal), so a single slot suffices.
+    QPointer<QObject> m_confirm;
 };
 }

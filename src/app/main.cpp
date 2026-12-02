@@ -118,6 +118,23 @@ int main(int argc, char** argv)
     }
 #endif
 
+    //! Reprise dev test mode: a single --test (alias --headless-capture) flag that makes this a NON-DISRUPTIVE, lock-screen-capable
+    //! capture instance. It (1) forces the SOFTWARE Qt Quick scenegraph backend (CPU raster -- no GPU swapchain, so QQuickWindow
+    //! grabs work even while the Windows session is locked / the display is off), and (2) sets REPRISE_TEST_MODE, which signals
+    //! GuiApplication::loadMainWindow to create the main window FULLY HIDDEN + no-activate (never steals focus, never appears over the
+    //! user's work). The app stays a GuiApp, so the in-process MCP server + the OMR import pipeline + the fork dialogs all run
+    //! unchanged. Scanned from RAW argv here because QT_QUICK_BACKEND must be set BEFORE the QApplication / Qt Quick init -- earlier
+    //! than CommandLineParser runs. The flag is ALSO registered with CommandLineParser (so it is a known option, not reported as
+    //! unknown, and shows in --help); the env vars set here are what actually drive the behavior.
+    for (int i = 1; i < argc; ++i) {
+        const QString testArg = QString::fromUtf8(argv[i]);
+        if (testArg == "--test" || testArg == "-test" || testArg == "--headless-capture" || testArg == "-headless-capture") {
+            qputenv("QT_QUICK_BACKEND", "software");
+            qputenv("REPRISE_TEST_MODE", "1");
+            break;
+        }
+    }
+
     QGuiApplication::styleHints()->setMousePressAndHoldInterval(250);
 
     //! NOTE This "application name" determines where user settings (the QSettings ini) are stored. Changing it

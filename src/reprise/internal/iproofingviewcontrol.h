@@ -82,5 +82,15 @@ public:
     virtual void registerEditorCueSink(QObject* model) = 0;
     virtual void unregisterEditorCueSink(QObject* model) = 0;
     virtual QObject* editorCueSink() const = 0;
+
+    //! The post-import "Confirm the basics" dialog's view-model (ImportConfirmModel). It is QML-instantiated and transient
+    //! (created when the dialog opens, destroyed when it closes), so a C++ command handler cannot reach the live instance.
+    //! The model self-registers here on load() and unregisters in its dtor; the dev reprise.confirm-set-field /
+    //! confirm-get-state / dismiss-dialog handlers reach it as a bare QObject* and drive its field Q_PROPERTYs (by the Qt
+    //! property system) and its applyAndContinue()/cancel() Q_INVOKABLEs (by meta-call) -- the same decoupled idiom the
+    //! proofing-debug handlers use, with no concrete-type coupling to the QML model. QPointer-guarded (see the dtor note).
+    virtual void registerConfirm(QObject* model) = 0;
+    virtual void unregisterConfirm(QObject* model) = 0;
+    virtual QObject* confirmModel() const = 0;
 };
 }

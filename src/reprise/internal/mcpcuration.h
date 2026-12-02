@@ -73,6 +73,10 @@ inline const std::set<std::string>& mcpAllowlistPaths()
         "reprise/navigate",
         // dev read-only diagnostic: report which fork dialogs are open + the top window (see a modal before a 2nd open)
         "reprise/list-dialogs",
+        // dev "drive" tools for the post-import Confirm dialog: set a field / read state / dismiss (apply = Save and Continue)
+        "reprise/confirm-set-field",
+        "reprise/confirm-get-state",
+        "reprise/dismiss-dialog",
         // dev "drive" tool: select a measure by global index and report its proofing-map rect (A3 follow band)
         "reprise/proofing-debug-goto",
         // dev "drive" tool: select a note by measure/staff/index and report its head box (B2 magnifier)

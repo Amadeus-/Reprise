@@ -45,6 +45,31 @@ void StartupWindowModel::maximizeOnFirstLaunchIfNeeded()
     }
     m_handled = true;
 
+    QWindow* window = mainWindow() ? mainWindow()->qWindow() : nullptr;
+
+    //! Reprise dev test mode (the --test / --headless-capture flag, signalled via REPRISE_TEST_MODE in src\app\main.cpp): make the
+    //! main window NON-DISRUPTIVE -- parked off any physical screen, no-activate, and then fully hidden -- so an MCP/capture session
+    //! never pops a window over the user's work or steals focus. By this FIRST onPageLoaded the window has already been shown once
+    //! upstream (muse GuiApplication::loadMainWindow, which stays PRISTINE), so KDDockWidgets has already read its size + device-pixel
+    //! ratio; here we only move it off-screen + hide it. The on-demand fork dialogs open their OWN windows (shown), and under the
+    //! software Quick backend the flag also sets, those dialog windows still rasterize + grab while the Windows session is locked. This
+    //! lives in reprise-owned src\ precisely so muse\ is never edited for it. REPRISE DIVERGENCE (src\appshell + src\reprise).
+    if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE"))
+    {
+        if (window)
+        {
+            window->setFlag(Qt::WindowDoesNotAcceptFocus, true);
+            window->setPosition(-32000, -32000);
+            window->setVisible(false);
+        }
+        else
+        {
+            LOGW() << "REPRISE_TEST_MODE: no main window to hide on first launch";
+        }
+
+        return;
+    }
+
     //! Ground truth for "no geometry was restored": the persisted "window" state (read by DockWindow::restoreGeometry) is
     //! empty on a fresh profile. We deliberately maximize ONLY in that case, so a launch that DID restore saved geometry is
     //! never force-maximized over the user's chosen size/position.
@@ -53,7 +78,6 @@ void StartupWindowModel::maximizeOnFirstLaunchIfNeeded()
         return;
     }
 
-    QWindow* window = mainWindow()->qWindow();
     if (!window)
     {
         LOGW() << "no main window to maximize on first launch";

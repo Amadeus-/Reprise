@@ -749,4 +749,152 @@ struct ListDialogsCommand {
         muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
     };
 };
+
+//! NOTE Reprise dev MCP/API "drive" tool for the post-import "Confirm the basics" dialog: set ONE editable field on the LIVE
+//! dialog's view-model, so a headless agent can correct a detected basic (Title/Composer/time/key/tempo/pickup/credits) or switch
+//! tabs without a synthetic click. The handler reaches the transient QML-instantiated ImportConfirmModel through
+//! IProofingViewControl (it self-registers on load()) and drives the named Q_PROPERTY via the Qt property system -- the identical
+//! idiom proofing-debug-set-zoom uses for userZoom, with no concrete-type coupling. `field` is the model property name:
+//! "title" | "composer" | "subtitle" | "arranger" | "lyricist" | "translator" | "copyright" | "timeSignature" ("N/D") |
+//! "keyAccidentals" (-7..+7) | "tempo" (word) | "tempoBpm" | "tempoNoteIndex" (0=quarter..5=dotted half) | "pickup" (true/false) |
+//! "pickupBeats" ("N/D") | "tab" (alias "currentTab", 0=Common/1=Uncommon/2=Instrument Names). `value` is the new value as a STRING
+//! (parsed to the property's real type: int/bool/string). It only edits the dialog's pending values; nothing is written to the score
+//! until dismiss-dialog{apply:true} (= Save and Continue). Marked ReadOnly (like set-zoom) so it is allowlisted with the other dev
+//! tools -- it changes a view-model property, not the document. ok=false + error when the Confirm dialog is not open, the field is
+//! unknown, or the value cannot be parsed to that field's type.
+struct ConfirmSetFieldCommand {
+    static const inline auto id = muse::rcommand::Command("command://reprise/confirm-set-field");
+    static const inline auto title = muse::MnemonicString("reprise", "Confirm set field");
+    static const inline auto description
+        = muse::TranslatableString("reprise", "Set one field on the live post-import Confirm dialog");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::ReadOnly;
+
+    std::string field;     // required: the model property name (see the header note), or "tab"/"currentTab"
+    std::string value;     // required: the new value as a string (parsed to the field's int/bool/string type)
+
+    static const inline auto input = std::tuple {
+        muse::rcommand::Field{ "field", &ConfirmSetFieldCommand::field,
+                               "Field to set: title|composer|subtitle|arranger|lyricist|translator|copyright|timeSignature|"
+                               "keyAccidentals|tempo|tempoBpm|tempoNoteIndex|pickup|pickupBeats|tab",
+                               muse::rcommand::Presence::Required },
+        muse::rcommand::Field{ "value", &ConfirmSetFieldCommand::value,
+                               "New value as a string (parsed to the field's type: int for keyAccidentals/tempoBpm/tempoNoteIndex/"
+                               "tab, true/false for pickup, otherwise text)",
+                               muse::rcommand::Presence::Required },
+    };
+
+    struct Output {
+        bool ok = false;
+        std::string field;
+        std::string value;     // the value read back from the model after the set (the applied value)
+        std::string error;
+    };
+
+    using O = ConfirmSetFieldCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether the field was set (the Confirm dialog is open, field known, value parsed)" },
+        muse::rcommand::Field{ "field", &O::field, "The requested field (echoed back)" },
+        muse::rcommand::Field{ "value", &O::value, "The value read back from the model after the set (the applied value)" },
+        muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
+    };
+};
+
+//! NOTE Reprise read-only MCP/API query: read the LIVE post-import Confirm dialog's current field values + state, so a headless
+//! agent can verify what the dialog shows (and what a confirm-set-field edit left it at) without a screenshot. Reaches the
+//! transient ImportConfirmModel through IProofingViewControl (it self-registers on load()); hasModel=false when no Confirm dialog
+//! is open (every field is then left at its default + the error names it). confirmActive mirrors get-import-progress's modal guard.
+struct ConfirmGetStateCommand {
+    static const inline auto id = muse::rcommand::Command("command://reprise/confirm-get-state");
+    static const inline auto title = muse::MnemonicString("reprise", "Confirm get state");
+    static const inline auto description
+        = muse::TranslatableString("reprise", "Read the live post-import Confirm dialog's current field values");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::ReadOnly;
+
+    struct Output {
+        bool ok = false;
+        bool hasModel = false;       // whether a live Confirm dialog is registered (open)
+        bool confirmActive = false;  // the import snapshot's modal guard (mirrors get-import-progress)
+        bool hasScore = false;       // the model read a current score on load()
+        int currentTab = 0;
+        std::string title;
+        std::string composer;
+        std::string subtitle;
+        std::string arranger;
+        std::string lyricist;
+        std::string translator;
+        std::string copyright;
+        std::string timeSignature;
+        int keyAccidentals = 0;
+        std::string tempo;
+        int tempoBpm = 0;
+        int tempoNoteIndex = 0;
+        bool pickup = false;
+        std::string pickupBeats;
+        std::string error;
+    };
+
+    using O = ConfirmGetStateCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether the query ran (always true; read hasModel for dialog presence)" },
+        muse::rcommand::Field{ "hasModel", &O::hasModel, "Whether a live Confirm dialog is open (its view-model is registered)" },
+        muse::rcommand::Field{ "confirmActive", &O::confirmActive, "The import snapshot's Confirm modal guard (mirrors get-import-progress)" },
+        muse::rcommand::Field{ "hasScore", &O::hasScore, "Whether the model read a current score on load()" },
+        muse::rcommand::Field{ "currentTab", &O::currentTab, "Active tab: 0=Basic, 1=Uncommon, 2=Instrument Names" },
+        muse::rcommand::Field{ "title", &O::title, "Title field" },
+        muse::rcommand::Field{ "composer", &O::composer, "Composer field" },
+        muse::rcommand::Field{ "subtitle", &O::subtitle, "Subtitle field (may be multi-line)" },
+        muse::rcommand::Field{ "arranger", &O::arranger, "Arranger field" },
+        muse::rcommand::Field{ "lyricist", &O::lyricist, "Lyricist field" },
+        muse::rcommand::Field{ "translator", &O::translator, "Translator field" },
+        muse::rcommand::Field{ "copyright", &O::copyright, "Copyright field" },
+        muse::rcommand::Field{ "timeSignature", &O::timeSignature, "Initial time signature as 'N/D'" },
+        muse::rcommand::Field{ "keyAccidentals", &O::keyAccidentals, "Initial key signature as the signed accidental count (-7..+7)" },
+        muse::rcommand::Field{ "tempo", &O::tempo, "Tempo word (e.g. 'Allegro')" },
+        muse::rcommand::Field{ "tempoBpm", &O::tempoBpm, "Metronome BPM (0 = no metronome)" },
+        muse::rcommand::Field{ "tempoNoteIndex", &O::tempoNoteIndex, "Metronome note value (0=quarter..5=dotted half)" },
+        muse::rcommand::Field{ "pickup", &O::pickup, "Whether the first measure is a pickup/anacrusis" },
+        muse::rcommand::Field{ "pickupBeats", &O::pickupBeats, "Pickup length as a 'N/D' fraction (meaningful only when pickup)" },
+        muse::rcommand::Field{ "error", &O::error, "Error message (empty on success; names 'no Confirm dialog open' when hasModel is false)" },
+    };
+};
+
+//! NOTE Reprise dev MCP/API "drive" tool: DISMISS the LIVE post-import "Confirm the basics" dialog the SAFE way, so a headless
+//! agent can resolve the modal (it blocks a second import/open) without a synthetic click AND without stranding state. It NEVER
+//! bare-closes the window (that would leave the snapshot's confirmActive guard stuck true AND discard in-progress edits -- exactly
+//! what capture-confirm-dialog refuses to do). Instead it invokes the model's own release path by meta-call: apply=true ->
+//! applyAndContinue() (applies the edits + re-saves the .repr + re-prepends the recent card, Save and Continue), apply=false ->
+//! cancel() (discard, release the guard). Then it closes + settles the confirm window (the same forceCloseAndSettle teardown the
+//! button's root.hide() triggers) -- safe now because the guard is already released and edits handled. ok=false + error when no
+//! Confirm dialog is open. NOT ReadOnly (apply=true writes + saves the score); allowlisted alongside the other dev tools.
+struct DismissDialogCommand {
+    static const inline auto id = muse::rcommand::Command("command://reprise/dismiss-dialog");
+    static const inline auto title = muse::MnemonicString("reprise", "Dismiss dialog");
+    static const inline auto description
+        = muse::TranslatableString("reprise", "Dismiss the live post-import Confirm dialog (apply = Save and Continue, else Cancel)");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::None;
+
+    bool apply = false;    // required: true -> applyAndContinue() (save+apply), false -> cancel() (discard)
+
+    static const inline auto input = std::tuple {
+        muse::rcommand::Field{ "apply", &DismissDialogCommand::apply,
+                               "true = Save and Continue (applyAndContinue: apply edits + re-save); false = Cancel (discard)",
+                               muse::rcommand::Presence::Required },
+    };
+
+    struct Output {
+        bool ok = false;
+        bool applied = false;  // true when apply was requested and the apply path (applyAndContinue) ran
+        std::string error;
+    };
+
+    using O = DismissDialogCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether a live Confirm dialog was found and dismissed" },
+        muse::rcommand::Field{ "applied", &O::applied, "Whether the apply path (applyAndContinue -> save) ran (true only when apply was requested)" },
+        muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
+    };
+};
 }

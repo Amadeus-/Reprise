@@ -237,6 +237,23 @@ private:
     //! error when the navigator panel is not open, the action is unknown, or the row is out of range.
     muse::RetVal<ProofingDebugNavigatorCommand::Output> proofingDebugNavigator(const ProofingDebugNavigatorCommand& cmd);
 
+    //! Dev MCP/API "drive" tool for the post-import Confirm dialog: set one editable field (or switch tabs) on the LIVE
+    //! dialog's view-model, reached through IProofingViewControl (it self-registers on load). Drives the named Q_PROPERTY via
+    //! the Qt property system, parsing the string value to the property's int/bool/string type -- the set-zoom idiom. Runs on
+    //! the Qt GUI thread. ok=false + error when the Confirm dialog is not open, the field is unknown, or the value won't parse.
+    muse::RetVal<ConfirmSetFieldCommand::Output> confirmSetField(const ConfirmSetFieldCommand& cmd);
+
+    //! Dev MCP/API read-only query: read the LIVE Confirm dialog's current field values + state through IProofingViewControl,
+    //! so a headless agent can verify what the dialog shows (and what a confirm-set-field edit left it at) without a screenshot.
+    //! hasModel=false when no Confirm dialog is open. Runs on the Qt GUI thread.
+    muse::RetVal<ConfirmGetStateCommand::Output> confirmGetState() const;
+
+    //! Dev MCP/API "drive" tool: dismiss the LIVE Confirm dialog the SAFE way -- invoke the model's applyAndContinue() (apply)
+    //! or cancel() (discard) by meta-call (releasing the modal guard + handling edits), THEN close + settle the confirm window.
+    //! NEVER a bare window-close (that strands confirmActive + discards edits). Runs on the Qt GUI thread. ok=false + error when
+    //! no Confirm dialog is open.
+    muse::RetVal<DismissDialogCommand::Output> dismissDialog(const DismissDialogCommand& cmd);
+
     //! Start folder for the PDF picker: the stored Reprise folder if it still exists, else the Documents folder.
     muse::io::path_t defaultImportPdfDir() const;
     //! Persist the folder of the picked PDF (Reprise-private, independent of File > Open). Non-empty picks only.

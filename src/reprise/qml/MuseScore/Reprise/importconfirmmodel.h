@@ -33,6 +33,7 @@
 #include "project/irecentfilescontroller.h"
 
 #include "internal/iimportprogresstracker.h"
+#include "internal/iproofingviewcontrol.h"
 
 namespace mu::reprise {
 //! View-model behind the Reprise 0.19.0 "Confirm the basics" post-import dialog (ImportConfirmDialog.qml) -- shown after
@@ -97,6 +98,12 @@ class ImportConfirmModel : public QObject, public muse::Contextable, public muse
     Q_PROPERTY(QString translator MEMBER m_translator NOTIFY translatorChanged)
     Q_PROPERTY(QString copyright MEMBER m_copyright NOTIFY copyrightChanged)
 
+    //! The active tab index (0 = Basic Settings, 1 = Uncommon Settings, 2 = Instrument Names). The QML dialog mirrors its
+    //! own display tab two-way with this property, so the dev reprise.confirm-set-field tool can SWITCH tabs on a LIVE dialog
+    //! (and confirm-get-state can read the current tab) without a synthetic click -- the capture-confirm-dialog tool still
+    //! opens at a chosen tab via the dialog's initialTab UriQuery param, which seeds this.
+    Q_PROPERTY(int currentTab MEMBER m_currentTab NOTIFY currentTabChanged)
+
     QML_ELEMENT
 
     //! Context-scoped (per-project) handle to the current notation, resolved lazily (see the class note). Same inject the
@@ -112,6 +119,11 @@ class ImportConfirmModel : public QObject, public muse::Contextable, public muse
     //! load() for the conditional banner; also carries the 0.19.0 modal guard (setConfirmActive), released here on dismiss.
     muse::GlobalInject<mu::reprise::IImportProgressTracker> importProgressTracker;
 
+    //! App-lifetime bridge to the LIVE view-models. This transient dialog self-registers its model here on load() and
+    //! unregisters in its dtor, so the dev reprise.confirm-set-field / confirm-get-state / dismiss-dialog handlers can reach
+    //! it with no concrete-type coupling (the same idiom the proofing-debug tools use). GlobalInject (not context-scoped).
+    muse::GlobalInject<mu::reprise::IProofingViewControl> proofingViewControl;
+
 public:
     explicit ImportConfirmModel(QObject* parent = nullptr);
     ~ImportConfirmModel() override;
@@ -121,9 +133,10 @@ public:
     //! at their defaults).
     Q_INVOKABLE void load();
 
-    //! INCREMENT 3: still a stub for the SCORE side -- it does NOT yet write the edited values back to the score / re-save (that
-    //! is increment 4). It only releases the modal single-import guard; the QML then closes the dialog. The edited values remain
-    //! in the model's properties for increment 4 to apply.
+    //! Save and Continue: applies the user-confirmed edits to the already-open score (undo-wrapped applyEditsToScore -- metaTags +
+    //! the VBox title-frame Text, a time-sig re-bar, key sig, tempo, pickup; only CHANGED fields), records the detected-vs-confirmed
+    //! provenance on the project, re-saves the .repr (so importconfirm.json is embedded), re-prepends the Scans-home recent card,
+    //! and releases the modal single-import guard. The QML then closes the dialog. (Increments 4+5 landed; this is no longer a stub.)
     Q_INVOKABLE void applyAndContinue();
 
     //! Dismiss without applying. Releases the modal guard; the QML closes the window.
@@ -148,6 +161,7 @@ signals:
     void lyricistChanged();
     void translatorChanged();
     void copyrightChanged();
+    void currentTabChanged();
 
 private:
     //! Apply the user-confirmed edits to the already-open score via the undo stack (increment 4). Called by applyAndContinue()
@@ -172,6 +186,10 @@ private:
     QString m_translator;
     QString m_copyright;
     QString m_skippedReport;
+
+    //! The active tab index, mirrored two-way with the QML dialog's display tab (see the currentTab Q_PROPERTY). Seeded from
+    //! the dialog's initialTab on open; driven live by reprise.confirm-set-field.
+    int m_currentTab = 0;
 
     //! 0.19.4 import edge-case flags (read from the import snapshot in load(), not the score).
     bool m_multiMovement = false;
