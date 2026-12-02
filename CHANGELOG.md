@@ -8,6 +8,17 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.19.6] — 2026-12-01
+
+### Fixed
+- **Scanned footers and typesetter lines no longer clutter the title frame.** On some scans every piece of recognized page
+  text — including a bottom-of-page footer (for example a "Typeset using LilyPond… / Placed in the public domain…" block)
+  and a duplicate of the title — used to pile into the title frame at the top of the score, overlapping the real title and
+  composer. Reprise now drops bottom-of-page footers and typesetter/engraving boilerplate (LilyPond, Mutopia, "public
+  domain", "free to distribute") before building the title frame, and keeps the scan's page size so the remaining credits
+  land in their correct title / subtitle / composer / lyricist roles. Real titles, subtitles and composer lines are
+  preserved.
+
 ## [0.19.5] — 2026-12-01
 
 ### Added

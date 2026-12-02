@@ -74,7 +74,10 @@ static bool isBezierAttr(const QString& a)
 
 //! Pure-geometry layout blocks removed wherever they appear (under <defaults> and under <print>): the scan's page,
 //! system and staff geometry plus the global scaling / appearance tuning. Their tag names never name musical content,
-//! so removing them by name anywhere is safe.
+//! so removing them by name anywhere is safe. <page-layout> is included here so it is STRIPPED from the output: its
+//! page-width/page-height, if kept, would set MuseScore's layout page size and re-stretch sparse systems to the scan's
+//! page. The page WIDTH/HEIGHT the credit classifier and footer-drop still need are read from the INPUT (before this
+//! strip runs), so dropping page-layout from the output costs nothing there.
 static bool isGeometryBlock(const QString& name)
 {
     return name == "page-layout" || name == "system-layout" || name == "staff-layout"
@@ -197,6 +200,33 @@ static bool hasLetter(const QString& s)
     return false;
 }
 
+//! Reprise 0.19.6 (A2): typesetter / engraving / rights BOILERPLATE that is never score metadata -- e.g. the Mutopia /
+//! LilyPond page footer ("Typeset using LilyPond ... Placed in the public domain ..."). A credit whose text contains any
+//! of these terms (case-insensitive) is dropped like the lone-artifact credits, so it never reflows into the title frame.
+//! Kept DELIBERATELY SHORT and unambiguous so a real title / composer / subtitle is never caught; this also subsumes the
+//! backlog "corner editorial / typesetter strip" item.
+static bool isBoilerplateCredit(const QString& text)
+{
+    static const QString kBoilerplate[] = {
+        QStringLiteral("typeset"),
+        QStringLiteral("lilypond"),
+        QStringLiteral("mutopia"),
+        QStringLiteral("placed in the public domain"),
+        QStringLiteral("public domain"),
+        QStringLiteral("free to distribute")
+    };
+
+    for (const QString& term : kBoilerplate)
+    {
+        if (text.contains(term, Qt::CaseInsensitive))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 //! One scan <credit>, reduced to what the title-frame decision needs: its page, its combined credit-words text, the
 //! largest credit-words font size, its first credit-words position (raw string + numeric), and any explicit type.
 struct CreditData
@@ -205,6 +235,7 @@ struct CreditData
     QString text;
     double fontSize = 0.0;
     double defaultX = 0.0;
+    double defaultY = 0.0;
     QString rawX;
     QString rawY;
     QString explicitType;
@@ -271,6 +302,7 @@ static void collectCredit(const XmlNode* n, CreditData& out, bool& haveX)
                 else if (a.first == "default-y" && out.rawY.isEmpty())
                 {
                     out.rawY = a.second;
+                    out.defaultY = a.second.toDouble();
                 }
             }
         }
@@ -283,16 +315,50 @@ static void collectCredit(const XmlNode* n, CreditData& out, bool& haveX)
     return;
 }
 
+//! The title credit: the non-explicit-type credit carrying the LARGEST credit-words font size (first in document order
+//! on a tie). Audiveris frequently sets a scanned title LEFT of centre (e.g. hardtimes' title at default-x 466 on a
+//! 1619-wide page, chord-leadsheet's at 449 on 1374), so the column heuristic below would mis-file it as a lyricist;
+//! font size is the reliable title signal -- it is exactly what MuseScore's own middle-column guess falls back to.
+//! Returns nullptr when no candidate carries a font size, so classifyCredit falls back to the pure column heuristic.
+static const CreditData* fontTitleCredit(const std::vector<CreditData>& all)
+{
+    double maxFont = 0.0;
+    const CreditData* best = nullptr;
+    for (const CreditData& c : all)
+    {
+        if (!c.explicitType.isEmpty())
+        {
+            continue;                                   // an explicit credit-type already names its slot
+        }
+
+        if (c.fontSize > maxFont)
+        {
+            maxFont = c.fontSize;
+            best = &c;
+        }
+    }
+
+    return maxFont > 0.0 ? best : nullptr;
+}
+
 //! Classify a credit into a title-frame slot, mirroring MuseScore's own creditWordTypeGuess (importmusicxmlpass1):
-//! an explicit credit-type wins; otherwise the right column is the composer, the left column the lyricist, and the
-//! middle column is the title (largest font) or a subtitle (anything smaller in the middle). This lets the frame be
-//! built deterministically from credit-type, independent of exact position.
+//! an explicit credit-type wins; otherwise the LARGEST-font credit is the title wherever it sits (fontTitleCredit),
+//! the right column is the composer, the left column the lyricist, and a remaining middle credit is a subtitle. This
+//! lets the frame be built deterministically from credit-type, independent of exact position.
 static QString classifyCredit(const CreditData& c, const std::vector<CreditData>& all, double pageWidth)
 {
     if (c.explicitType == "title" || c.explicitType == "subtitle"
         || c.explicitType == "composer" || c.explicitType == "lyricist")
     {
         return c.explicitType;
+    }
+
+    //! The largest-font credit is the title wherever it sits on the page -- this rescues an off-centre scanned title
+    //! that the column heuristic below would otherwise file as a lyricist or composer.
+    const CreditData* const fontTitle = fontTitleCredit(all);
+    if (fontTitle && &c == fontTitle)
+    {
+        return QStringLiteral("title");
     }
 
     const double pw1 = pageWidth / 3.0;
@@ -305,6 +371,13 @@ static QString classifyCredit(const CreditData& c, const std::vector<CreditData>
     if (c.defaultX < pw1)
     {
         return QStringLiteral("lyricist");
+    }
+
+    //! A middle-column credit that is not the font title: when a font title was chosen it is a subtitle; otherwise fall
+    //! back to MuseScore's own guess -- the largest-font middle credit is the title, anything smaller a subtitle.
+    if (fontTitle)
+    {
+        return QStringLiteral("subtitle");
     }
 
     for (const CreditData& o : all)
@@ -956,10 +1029,16 @@ QByteArray ScanGeometryStripper::stripBytes(const QByteArray& xml)
         return QByteArray();
     }
 
-    //! The page width the scan declared (defaults/page-layout/page-width), used only to classify credits by column
-    //! (title/subtitle in the middle, composer at right, lyricist at left) the same way MuseScore does. Read BEFORE the
-    //! geometry strip removes page-layout. A sensible default covers a file that declares no page width.
+    //! The page WIDTH and HEIGHT the scan declared (defaults/page-layout/page-width + /page-height). Width is used to
+    //! classify credits by column (title/subtitle in the middle, composer at right, lyricist at left) the same way
+    //! MuseScore does. Height (Reprise 0.19.6 A1) is used to drop bottom-of-page FOOTER credits: in MusicXML credit
+    //! default-y is measured UPWARD from the bottom of the page, so a footer (default-y small, e.g. ~140) sits below the
+    //! midline while a page header/title (default-y large, e.g. ~1900) sits above it. Both are read from the INPUT here,
+    //! BEFORE the geometry strip removes page-layout from the output. A sensible default covers a file that declares no page width; the footer drop is applied
+    //! ONLY when a real page-height was found (havePageHeight), so a file without one never has credits wrongly dropped.
     double pageWidth = 1536.0;
+    double pageHeight = 0.0;
+    bool havePageHeight = false;
     for (const std::unique_ptr<XmlNode>& k : scoreRoot->kids)
     {
         if (k->kind != XmlNode::Element || k->name != "defaults")
@@ -980,6 +1059,16 @@ QByteArray ScanGeometryStripper::stripBytes(const QByteArray& xml)
                         if (ok && pw > 0.0)
                         {
                             pageWidth = pw;
+                        }
+                    }
+                    else if (pk->kind == XmlNode::Element && pk->name == "page-height")
+                    {
+                        bool ok = false;
+                        const double ph = innerText(pk.get()).trimmed().toDouble(&ok);
+                        if (ok && ph > 0.0)
+                        {
+                            pageHeight = ph;
+                            havePageHeight = true;
                         }
                     }
                 }
@@ -1039,6 +1128,21 @@ QByteArray ScanGeometryStripper::stripBytes(const QByteArray& xml)
         if (t == "Gt" && kStripOrganManualCredits)
         {
             continue;                                   // organ "Great"-manual registration mark
+        }
+
+        //! Reprise 0.19.6 (A1): drop bottom-of-page FOOTER credits (e.g. the Mutopia/typesetter footer) so they never
+        //! reflow into the title frame. default-y is measured upward from the bottom of the page; a footer sits below the
+        //! page midline (default-y < pageHeight/2). Applied only when a real page-height was read and the credit carries a
+        //! default-y, so a credit with no position is never dropped on a guess.
+        if (havePageHeight && !data.rawY.isEmpty() && data.defaultY < pageHeight / 2.0)
+        {
+            continue;                                   // page footer -> not a title-frame credit
+        }
+
+        //! Reprise 0.19.6 (A2): drop typesetter / engraving / rights boilerplate (LilyPond / Mutopia / "public domain").
+        if (isBoilerplateCredit(t))
+        {
+            continue;
         }
 
         data.text = t;
