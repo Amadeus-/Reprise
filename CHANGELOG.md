@@ -8,6 +8,14 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.19.9] — 2026-12-03
+
+### Added
+- **Re-open the import-details dialog any time from Tools ▸ "Edit import details…".** The post-import "Confirm import details" dialog (the editor for title, composer, subtitle, key, time signature, tempo and pickup) can now be re-opened on demand for an open scan, so you can revise those details later instead of only right after importing. It is enabled for scan projects and greyed out otherwise.
+
+### Changed
+- **Renamed the post-import "Confirm the basics" dialog to "Confirm import details"** (the dialog header and its Edit-menu undo entry) for clearer wording.
+
 ## [0.19.8] — 2026-12-03
 
 ### Fixed

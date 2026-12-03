@@ -80,6 +80,12 @@ private:
     //! Classic interactive flow (no "path" arg) OR headless flow (a "path" arg skips the picker + options dialog).
     muse::Ret importPdf(const muse::rcommand::Params& params);
 
+    //! 0.19.9 Tools-menu action: re-open the "Confirm import details" dialog on the already-open Reprise scan. Opens the SAME
+    //! confirm URI the auto-post-import flow uses (the dialog self-seeds from the current score). Guarded: a benign no-op unless
+    //! the current project is a .repr scan (belt-and-suspenders beside the command's enable rule). No import snapshot is involved
+    //! -- on a re-open the modal import guard (confirmActive) is already clear and dismiss leaves it clear.
+    muse::Ret editImportDetails();
+
     //! Launch the recognition progress popup for pdfPath with the given page range + resolution + recognition options
     //! (the popup's view-model owns the Audiveris run + import). Also seeds the progress tracker so a poll sees it
     //! immediately. The options ride the progress UriQuery into the popup, which hands them to AudiverisRunner::start().

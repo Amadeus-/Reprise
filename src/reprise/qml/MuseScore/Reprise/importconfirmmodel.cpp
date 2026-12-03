@@ -579,7 +579,7 @@ bool ImportConfirmModel::applyEditsToScore()
         return false;
     }
 
-    notation->undoStack()->transaction(muse::TranslatableString("reprise", "Confirm the basics"),
+    notation->undoStack()->transaction(muse::TranslatableString("reprise", "Confirm import details"),
                                        [&](mu::engraving::Transaction& tx)
     {
         //! Metadata metaTags (Fork A, the metaTag half; changed only). Subtitle is frame-only (no metaTag); copyright renders
@@ -798,9 +798,23 @@ void ImportConfirmModel::applyAndContinue()
         state.confirmed = makeConfirmFields(m_title, m_subtitle, m_composer, m_arranger, m_lyricist, m_translator, m_copyright,
                                             m_timeSignature, m_keyAccidentals, m_tempo, m_tempoBpm, m_tempoNoteIndex,
                                             m_pickup, m_pickupBeats);
-        state.detected = makeConfirmFields(m_origTitle, m_origSubtitle, m_origComposer, m_origArranger, m_origLyricist,
-                                           m_origTranslator, m_origCopyright, m_origTimeSignature, m_origKeyAccidentals,
-                                           m_origTempo, m_origTempoBpm, m_origTempoNoteIndex, m_origPickup, m_origPickupBeats);
+
+        //! PROVENANCE: `detected` is the ORIGINAL Audiveris baseline and must survive re-confirms. load() reads m_orig* off the
+        //! CURRENT score -- on a FIRST confirm that IS the detected baseline, but on a RE-OPEN (the 0.19.9 Edit-import-details
+        //! action) the score already carries the previously-CONFIRMED values, so m_orig* are NOT the Audiveris baseline. So when
+        //! the project already holds an importconfirm record (from the .repr on open, or an earlier Save and Continue this
+        //! session), PRESERVE its detected and only update confirmed. First confirm (no prior record) -> detected = the as-loaded
+        //! m_orig* baseline, exactly as before.
+        if (project->hasImportConfirmState())
+        {
+            state.detected = project->importConfirmState().detected;
+        }
+        else
+        {
+            state.detected = makeConfirmFields(m_origTitle, m_origSubtitle, m_origComposer, m_origArranger, m_origLyricist,
+                                               m_origTranslator, m_origCopyright, m_origTimeSignature, m_origKeyAccidentals,
+                                               m_origTempo, m_origTempoBpm, m_origTempoNoteIndex, m_origPickup, m_origPickupBeats);
+        }
         project->setImportConfirmState(state);
 
         const muse::Ret ret = project->save();

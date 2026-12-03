@@ -332,7 +332,7 @@ StyledDialogView {
                         }
 
                         StyledTextLabel {
-                            text: qsTrc("reprise", "Confirm the basics")
+                            text: qsTrc("reprise", "Confirm import details")
                             color: "#FFFFFF"
                             font.pixelSize: 16
                             font.bold: true

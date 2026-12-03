@@ -28,6 +28,8 @@
 #include "global/modularity/ioc.h"
 #include "global/async/asyncable.h"
 
+#include "project/iprojectsession.h"
+
 #include "iimportprogresstracker.h"
 
 namespace mu::reprise {
@@ -38,13 +40,17 @@ namespace mu::reprise {
 //! activeChanged notification). "Import" otherwise creates a score, so it must be clickable with no score/notation open
 //! (mirrors the project module's PCondition::Any). Without a registered IModuleCommandsState, muse::rcommand::CommandsState
 //! falls back to the default CommandState() whose enabled==false, so every menu item would be grayed out.
-class RepriseCommandsState : public muse::rcommand::IModuleCommandsState, public muse::async::Asyncable
+class RepriseCommandsState : public muse::rcommand::IModuleCommandsState, public muse::Contextable, public muse::async::Asyncable
 {
     muse::GlobalInject<muse::rcommand::ICommandsRegister> commandsRegister;
     muse::GlobalInject<mu::reprise::IImportProgressTracker> importProgressTracker;
+    //! 0.19.9: context-scoped handle to the current project, so the Edit-import-details command can grey out unless the open
+    //! document is a .repr scan (its enable rule reads the current project's file suffix). Same inject the autosaver uses.
+    muse::ContextInject<mu::project::IProjectSession> projectSession = { this };
 
 public:
-    RepriseCommandsState() = default;
+    explicit RepriseCommandsState(const muse::modularity::ContextPtr& iocCtx)
+        : muse::Contextable(iocCtx) {}
 
     std::string moduleName() const override;
 

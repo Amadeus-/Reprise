@@ -61,6 +61,8 @@ inline const std::set<std::string>& mcpAllowlistPaths()
         "reprise/get-proofing-map",
         // the OMR entry point (drivable headlessly with a "path" arg)
         "reprise/import-pdf",
+        // 0.19.9 Tools action: re-open the "Confirm import details" dialog on the current .repr scan (drivable headlessly)
+        "reprise/edit-import-details",
         // dev screenshot tool (captures the GUI window or current score to a PNG)
         "reprise/capture-screenshot",
         // dev tool: open the Import-Scan intake dialog for a file and capture it to a PNG

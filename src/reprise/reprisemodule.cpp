@@ -166,7 +166,7 @@ void RepriseContext::resolveImports()
     auto cs = ioc()->resolve<muse::rcommand::ICommandsState>(mname);
     if (cs)
     {
-        cs->reg(std::make_shared<RepriseCommandsState>());
+        cs->reg(std::make_shared<RepriseCommandsState>(iocContext()));
     }
 }
 

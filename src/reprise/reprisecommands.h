@@ -31,6 +31,12 @@
 namespace mu::reprise {
 inline static const muse::rcommand::Command REPRISE_IMPORT_PDF_COMMAND("command://reprise/import-pdf");
 
+//! NOTE Reprise Tools-menu action (0.19.9): re-open the post-import "Confirm import details" dialog on an already-open Reprise
+//! scan. A bare Command (like REPRISE_IMPORT_PDF_COMMAND, its sibling UI action) rather than a typed MCP struct: it takes no
+//! input + returns no structured output, it just opens the confirm URI, which self-seeds from the current score. ENABLED only
+//! when the current project is a .repr scan (the enable rule in reprisecommandsstate.cpp), so it greys out on any other doc.
+inline static const muse::rcommand::Command REPRISE_EDIT_IMPORT_DETAILS_COMMAND("command://reprise/edit-import-details");
+
 //! The scan file types Reprise's interactive OMR import accepts (PDF + the raster image formats Audiveris can read). The
 //! argument is a lower-cased suffix with no leading dot (io::suffix form). Kept here so every entry point tests the SAME
 //! set: the File > Open dispatch (OpenProjectScenario), the app-shell drag-and-drop handler, and the New-Scan picker.

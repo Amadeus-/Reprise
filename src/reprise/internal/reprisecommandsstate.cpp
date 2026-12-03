@@ -24,6 +24,9 @@
 
 #include "reprise/reprisecommands.h"
 
+#include "project/inotationproject.h"
+#include "global/io/path.h"
+
 using namespace muse;
 using namespace muse::rcommand;
 using namespace mu::reprise;
@@ -53,6 +56,14 @@ void RepriseCommandsState::init()
         m_commandStateChanged.send(REPRISE_IMPORT_PDF_COMMAND, commandState(REPRISE_IMPORT_PDF_COMMAND));
     });
 
+    //! 0.19.9: the Edit-import-details command is enabled ONLY on a .repr scan, so re-send its state whenever the current
+    //! project changes (open / close / switch), to grey/un-grey the Tools menu item live. Same projectChanged signal the
+    //! autosaver observes. All on the UI thread.
+    projectSession()->projectChanged().onNotify(this, [this]()
+    {
+        m_commandStateChanged.send(REPRISE_EDIT_IMPORT_DETAILS_COMMAND, commandState(REPRISE_EDIT_IMPORT_DETAILS_COMMAND));
+    });
+
     return;
 }
 
@@ -75,6 +86,16 @@ CommandState RepriseCommandsState::commandState(const Command& command) const
         const ImportProgressSnapshot snap = importProgressTracker()->snapshot();
         const bool busy = snap.active || snap.confirmActive;
         return CommandState(!busy, false);
+    }
+
+    //! 0.19.9: Edit-import-details is enabled ONLY when the open document is a Reprise scan -- i.e. the current project's file
+    //! suffix is "repr" (the REPRISE_PROJECT_SUFFIX, reprfile.h). On any other doc (a plain .mscz) or with nothing open, it is
+    //! DISABLED (greyed, not hidden), so the Tools item greys out off a scan. projectChanged re-sends this (see init()).
+    if (command == REPRISE_EDIT_IMPORT_DETAILS_COMMAND)
+    {
+        const mu::project::INotationProjectPtr project = projectSession() ? projectSession()->project() : nullptr;
+        const bool isScan = project && muse::io::suffix(project->path()) == "repr";
+        return CommandState(isScan, false);
     }
 
     return CommandState(true, false);

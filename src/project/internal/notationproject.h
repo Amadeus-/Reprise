@@ -149,6 +149,8 @@ public:
                            const std::vector<double>& skewAnglesDeg = {}) override;
 
     void setImportConfirmState(const reprise::ImportConfirmState& state) override;
+    bool hasImportConfirmState() const override;
+    reprise::ImportConfirmState importConfirmState() const override;
 
 private:
     void setupProject();

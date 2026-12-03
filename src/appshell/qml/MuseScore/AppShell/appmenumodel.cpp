@@ -362,6 +362,10 @@ MenuItem* AppMenuModel::makeToolsMenu()
         makeSeparator(),
         makeMenuItem(CopyLyricsCommand::id),
         makeMenuItem(REMOVE_EMPTY_TRAILING_MEASURES_COMMAND),
+        makeSeparator(),
+        //! Reprise (0.19.9): re-open the "Confirm import details" dialog on the current scan. Greys out off a .repr (its enable
+        //! rule is in reprisecommandsstate.cpp). Title comes from the command's CommandInfo ("Edit import details…").
+        makeMenuItem(REPRISE_EDIT_IMPORT_DETAILS_COMMAND),
     };
 
     return makeMenu(TranslatableString("appshell/menu/tools", "&Tools"), toolsItems, "menu-tools");

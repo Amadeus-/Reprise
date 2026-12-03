@@ -772,6 +772,16 @@ void NotationProject::setImportConfirmState(const reprise::ImportConfirmState& s
     m_hasImportConfirm = true;
 }
 
+bool NotationProject::hasImportConfirmState() const
+{
+    return m_hasImportConfirm;
+}
+
+reprise::ImportConfirmState NotationProject::importConfirmState() const
+{
+    return m_importConfirmState;
+}
+
 Ret NotationProject::doImport(const muse::io::path_t& path, const OpenParams& openParams)
 {
     TRACEFUNC;

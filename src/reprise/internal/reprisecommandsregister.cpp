@@ -49,6 +49,18 @@ static const std::vector<CommandInfo> s_commandInfos = {
         Decoration(IconCode::Code::IMPORT)
     },
 
+    //! NOTE (0.19.9) Tools-menu action: re-open the "Confirm import details" dialog on the current .repr scan. No input, no
+    //! structured output -- the handler just opens the confirm URI (which self-seeds from the current score). Its enable rule
+    //! (reprisecommandsstate.cpp) greys it out unless the current project is a .repr. Allowlisted for MCP (mcpcuration.h) so the
+    //! headless --test harness can dispatch it; carries the MnemonicString title the Tools menu item shows.
+    CommandInfo{
+        REPRISE_EDIT_IMPORT_DETAILS_COMMAND,
+        TranslatableString("reprise", "Edit import details…"),
+        TranslatableString("reprise", "Re-open the import details dialog for the current scan"),
+        InputSchema({}),
+        Decoration(IconCode::Code::EDIT)
+    },
+
     // Reprise read-only MCP/API queries
     makeCommandInfo<GetImportProgressCommand>(),
     makeCommandInfo<GetImportErrorsCommand>(),

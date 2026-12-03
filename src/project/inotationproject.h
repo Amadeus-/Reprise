@@ -100,6 +100,12 @@ public:
     // Reprise 0.19.0: record the "Confirm the basics" result so the NEXT save embeds importconfirm.json. Called by the confirm
     // dialog's apply (Save and Continue) BEFORE save(); never on Cancel. Idempotent; carried verbatim across later saves.
     virtual void setImportConfirmState(const reprise::ImportConfirmState& state) = 0;
+
+    // Reprise 0.19.9: read back the import-confirm provenance already on this project (parsed from the .repr on open, or set by a
+    // prior Save and Continue this session). hasImportConfirmState() is false for a plain import / pre-0.19 bundle. Used by the
+    // confirm dialog's RE-APPLY so it can PRESERVE the original detected (Audiveris) baseline rather than clobber it.
+    virtual bool hasImportConfirmState() const = 0;
+    virtual reprise::ImportConfirmState importConfirmState() const = 0;
 };
 
 using INotationProjectPtr = std::shared_ptr<INotationProject>;

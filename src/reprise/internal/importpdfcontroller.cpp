@@ -627,6 +627,10 @@ void ImportPdfController::init()
     commandDispatcher()->onRequest(this, REPRISE_IMPORT_PDF_COMMAND,
                                    [this](const muse::rcommand::Params& params) { return importPdf(params); });
 
+    //! 0.19.9 Tools-menu action: re-open the "Confirm import details" dialog on the current .repr scan.
+    commandDispatcher()->onRequest(this, REPRISE_EDIT_IMPORT_DETAILS_COMMAND,
+                                   [this](const muse::rcommand::Params&) { return editImportDetails(); });
+
     //! Read-only MCP/API queries. Always callable (not gated on a running import): they report the latest snapshot.
     commandDispatcher()->onRequest<GetImportProgressCommand>(this, std::function<muse::RetVal<GetImportProgressCommand::Output>(const GetImportProgressCommand&)>(
                                                                  [this](const GetImportProgressCommand&) { return getImportProgress(); }));
@@ -793,7 +797,7 @@ muse::Ret ImportPdfController::importPdf(const muse::rcommand::Params& params)
         }
 
         interactive()->warning(muse::trc("reprise", "Finish confirming the last import"),
-                               muse::trc("reprise", "Close the \"Confirm the basics\" dialog before importing another scan."),
+                               muse::trc("reprise", "Close the \"Confirm import details\" dialog before importing another scan."),
                                { interactive()->buttonData(IInteractive::Button::Ok) });
 
         return make_ret(Ret::Code::Cancel);
@@ -1680,6 +1684,32 @@ void ImportPdfController::showImportConfirm()
     forceCloseAndSettle(query, nullptr);
 
     interactive()->open(query);
+}
+
+muse::Ret ImportPdfController::editImportDetails()
+{
+    //! 0.19.9: re-open the "Confirm import details" dialog on demand (the Tools-menu action). GUARD: only act when the current
+    //! document is a Reprise scan (its project file suffix is "repr", REPRISE_PROJECT_SUFFIX). This mirrors the command's enable
+    //! rule (reprisecommandsstate.cpp) so even if the command were somehow dispatched on a non-.repr doc (e.g. via MCP) it is a
+    //! benign no-op rather than opening a confirm dialog over a plain score.
+    const mu::project::INotationProjectPtr project = projectSession() ? projectSession()->project() : nullptr;
+    const bool isScan = project && muse::io::suffix(project->path()) == "repr";
+    if (!isScan)
+    {
+        LOGW() << "Reprise edit-import-details: ignored (no open .repr scan)";
+        return make_ok();
+    }
+
+    //! Open the SAME confirm URI the auto-post-import flow opens. The dialog's view-model (ImportConfirmModel::load) self-seeds
+    //! every field from the CURRENT open score -- no payload needed here. forceCloseAndSettle first guards against a stacked
+    //! re-entry (the exact discipline showImportConfirm uses). No progress popup is involved on this path.
+    UriQuery query("musescore://reprise/importpdf/confirm");
+    forceCloseAndSettle(query, nullptr);
+    interactive()->open(query);
+
+    LOGI() << "Reprise edit-import-details: opened the Confirm import details dialog for " << project->path();
+
+    return make_ok();
 }
 
 muse::RetVal<CaptureImportDialogCommand::Output> ImportPdfController::captureImportDialog(const CaptureImportDialogCommand& cmd)
