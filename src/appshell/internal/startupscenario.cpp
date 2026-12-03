@@ -234,6 +234,13 @@ void StartupScenario::showStartupDialogsIfNeed(StartupModeType modeType)
     //! NOTE: The first launch setup must complete before anything else. MuseSampler's update
     //! dialog is shown afterwards for the empty/new-score startup modes.
     const auto showStartupDialogsAndSamplerUpdateIfNeed = [this, modeType]() {
+        //! REPRISE_TEST_MODE (--test / headless capture): a headless capture instance must put NOTHING on screen at startup, so
+        //! skip both startup dialogs entirely -- the first-launch-setup wizard (FIRST_LAUNCH_SETUP_URI) and the MuseSampler status
+        //! check (checkAndShowMuseSamplerStatusIfNeed). No muse\ edit. REPRISE DIVERGENCE (src\appshell).
+        if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE")) {
+            return;
+        }
+
         if (!configuration()->hasCompletedFirstLaunchSetup()) {
             interactive()->open(FIRST_LAUNCH_SETUP_URI);
             return;
@@ -265,6 +272,17 @@ void StartupScenario::openScore(const project::ProjectFile& file)
 
 void StartupScenario::restoreLastSession()
 {
+    //! REPRISE_TEST_MODE (--test / headless capture): never pop the "The previous session quit unexpectedly / Do you want to restore
+    //! the session?" prompt on the user's screen. Our force-kills leave an unclean-exit session marker, which routes startup through
+    //! StartupModeType::Recovery and this prompt. A headless capture instance must put NOTHING on screen, so take the clean (No) path
+    //! automatically: drop the unsaved changes and reset the session, WITHOUT restoring and WITHOUT the MuseSampler status check
+    //! (which would itself open a window). No muse\ edit. REPRISE DIVERGENCE (src\appshell).
+    if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE")) {
+        removeProjectsUnsavedChanges(configuration()->sessionProjectsPaths());
+        sessionsManager()->reset();
+        return;
+    }
+
     auto promise = interactive()->question(muse::trc("appshell", "The previous session quit unexpectedly."),
                                            muse::trc("appshell", "Do you want to restore the session?"),
                                            { IInteractive::Button::No, IInteractive::Button::Yes });
