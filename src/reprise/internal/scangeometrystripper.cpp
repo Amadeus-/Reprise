@@ -57,9 +57,10 @@ struct XmlNode
     std::vector<std::unique_ptr<XmlNode> > kids;
 };
 
-//! Position attributes stripped from EVERY element EXCEPT credits: absolute/relative scan coordinates. (Credits keep
-//! their position so MuseScore's title-frame placement/alignment logic -- which buckets credits into the page header by
-//! default-y and aligns them by default-x -- still works; see the credit handling in stripBytes.)
+//! Position attributes stripped from EVERY element: absolute/relative scan coordinates. Reprise 0.19.7 emits the title /
+//! composer / lyricist / subtitle as <work>/<movement-number>/<identification> metadata and ZERO positioned <credit>s, so
+//! MuseScore's createDefaultHeader builds a clean, style-aligned title frame; no element in the output carries scan
+//! position any more (the scan credits are read for their position, then dropped -- see the credit handling in stripBytes).
 static bool isPositionAttr(const QString& a)
 {
     return a == "default-x" || a == "default-y" || a == "relative-x" || a == "relative-y";
@@ -107,8 +108,8 @@ static bool hasElementChild(const XmlNode* n)
 //! the <print> break attributes, and the whole geometry-block subtrees. A <print> left with no attributes AND no
 //! element children (e.g. one that carried only system-layout + staff-layout) is dropped; a <print> still carrying a
 //! non-geometry child (e.g. <measure-numbering>) is kept, reduced to that. A <defaults> left with no element children
-//! (its scaling + page-layout removed) is dropped; one still carrying fonts (e.g. <lyric-font>) is kept. CREDIT
-//! subtrees are left UNTOUCHED -- they are rebuilt separately (with their position intact) by the credit handling.
+//! (its scaling + page-layout removed) is dropped; one still carrying fonts (e.g. <lyric-font>) is kept. By the time
+//! this runs the credit handling has already dropped every <credit> from the tree, so none reaches here.
 static void stripGeometry(XmlNode* n)
 {
     std::vector<std::pair<QString, QString> > keptAttrs;
@@ -140,13 +141,6 @@ static void stripGeometry(XmlNode* n)
         {
             if (isGeometryBlock(k->name))
             {
-                continue;
-            }
-
-            //! Leave credit subtrees exactly as the credit handling rebuilt them (position preserved).
-            if (k->name == "credit")
-            {
-                keptKids.push_back(std::move(k));
                 continue;
             }
 
@@ -241,14 +235,11 @@ struct CreditData
     QString explicitType;
 };
 
-//! One merged title-frame slot: all same-slot scan credits folded into a single multi-line text, with the first
-//! credit's page + position kept so MuseScore places and aligns it the way it placed the originals.
+//! One merged title-frame slot: all same-slot scan credits (as classified) folded into a single multi-line text. Reprise
+//! 0.19.7 emits each slot as metadata (work-title / movement-number / creator), so only the slot name + text are needed.
 struct CreditSlot
 {
     QString name;
-    QString page;
-    QString rawX;
-    QString rawY;
     QString mergedText;
 };
 
@@ -419,44 +410,10 @@ static std::unique_ptr<XmlNode> makeText(const QString& text)
     return n;
 }
 
-//! Build one clean, de-duplicated title-frame credit: <credit page="P"><credit-type>SLOT</credit-type>
-//! <credit-words default-x="X" default-y="Y">merged text</credit-words></credit>. The merged text may carry embedded
-//! newlines (several same-slot scan credits folded into one multi-line text), so each style slot holds exactly one
-//! text and MuseScore never stacks two texts at the same frame position (the cause of the doubled/overlapping title).
-static std::unique_ptr<XmlNode> makeCredit(const QString& page, const QString& slot,
-                                           const QString& rawX, const QString& rawY, const QString& mergedText)
-{
-    std::unique_ptr<XmlNode> credit = makeElement("credit");
-    if (!page.isEmpty())
-    {
-        credit->attrs.emplace_back(QStringLiteral("page"), page);
-    }
-
-    std::unique_ptr<XmlNode> type = makeElement("credit-type");
-    type->kids.push_back(makeText(slot));
-
-    std::unique_ptr<XmlNode> words = makeElement("credit-words");
-    if (!rawX.isEmpty())
-    {
-        words->attrs.emplace_back(QStringLiteral("default-x"), rawX);
-    }
-    if (!rawY.isEmpty())
-    {
-        words->attrs.emplace_back(QStringLiteral("default-y"), rawY);
-    }
-    words->kids.push_back(makeText(mergedText));
-
-    credit->kids.push_back(makeText("\n    "));
-    credit->kids.push_back(std::move(type));
-    credit->kids.push_back(makeText("\n    "));
-    credit->kids.push_back(std::move(words));
-    credit->kids.push_back(makeText("\n  "));
-
-    return credit;
-}
-
-//! Build <work><work-title>title</work-title></work> for the file's Title property (the frame itself is built from the
-//! title credit; this keeps the score metadata correct too). Placed as the first child of score-partwise.
+//! Build <work><work-title>title</work-title></work>. Reprise 0.19.7 feeds this to MuseScore's createDefaultHeader, which
+//! builds the TITLE text of the style-aligned title frame from workTitle (movementTitle else workTitle). Placed as the
+//! first child of score-partwise. The title text is the TITLE slot's first line only (see stripBytes), so the importer's
+//! inferFromTitle -- which only splits a MULTI-line title -- never jumps a "Words by X" line to composer or subtitle.
 static std::unique_ptr<XmlNode> makeWork(const QString& title)
 {
     std::unique_ptr<XmlNode> work = makeElement("work");
@@ -468,6 +425,65 @@ static std::unique_ptr<XmlNode> makeWork(const QString& title)
     work->kids.push_back(makeText("\n  "));
 
     return work;
+}
+
+//! Build <movement-number>text</movement-number>. createDefaultHeader reads the frame's SUBTITLE from movementNumber
+//! (else workNumber), so this feeds the subtitle slot. The merged subtitle text may carry embedded newlines (several
+//! same-slot scan credits folded into one), which addText renders as a multi-line subtitle.
+static std::unique_ptr<XmlNode> makeMovementNumber(const QString& text)
+{
+    std::unique_ptr<XmlNode> mn = makeElement("movement-number");
+    mn->kids.push_back(makeText(text));
+
+    return mn;
+}
+
+//! Build <creator type="T">text</creator>. createDefaultHeader reads the frame's COMPOSER and LYRICIST from the
+//! same-named creator metaTags. The merged text may carry embedded newlines -- for the composer this is how the
+//! right-column "arr. X" arranger line rides along inside the composer slot ("Composer\narr. X"), with no separate
+//! arranger creator (parity with the prior credit emission, and no doubled "arr." when the Confirm dialog re-applies).
+static std::unique_ptr<XmlNode> makeCreator(const QString& type, const QString& text)
+{
+    std::unique_ptr<XmlNode> creator = makeElement("creator");
+    creator->attrs.emplace_back(QStringLiteral("type"), type);
+    creator->kids.push_back(makeText(text));
+
+    return creator;
+}
+
+//! Rewrite an <identification>'s creators from the classified slots: DROP every existing <creator> (otherwise the
+//! importer's last-creator-wins would keep a stale Audiveris value) and PREPEND the composer then lyricist creators,
+//! preserving every other child -- the <encoding><software> that drives exporter-software detection above all. Creators
+//! come before encoding in the schema, so prepending keeps the element well-ordered.
+static void applyCreators(XmlNode* ident, const QString& composerText, const QString& lyricistText)
+{
+    std::vector<std::unique_ptr<XmlNode> > rebuilt;
+
+    if (!composerText.isEmpty())
+    {
+        rebuilt.push_back(makeText("\n    "));
+        rebuilt.push_back(makeCreator(QStringLiteral("composer"), composerText));
+    }
+
+    if (!lyricistText.isEmpty())
+    {
+        rebuilt.push_back(makeText("\n    "));
+        rebuilt.push_back(makeCreator(QStringLiteral("lyricist"), lyricistText));
+    }
+
+    for (std::unique_ptr<XmlNode>& k : ident->kids)
+    {
+        if (k->kind == XmlNode::Element && k->name == "creator")
+        {
+            continue;                                   // stale creator -> drop (replaced by the classified slots)
+        }
+
+        rebuilt.push_back(std::move(k));
+    }
+
+    ident->kids = std::move(rebuilt);
+
+    return;
 }
 
 //! Serialize a node (and its subtree) through QXmlStreamWriter. Text is written with writeCharacters (which re-escapes
@@ -1076,24 +1092,6 @@ QByteArray ScanGeometryStripper::stripBytes(const QByteArray& xml)
         }
     }
 
-    //! Does the file already carry a work-title? If not, we add one from the promoted title (for the score's Title
-    //! property). MuseScore builds the on-page title FRAME from the credits below, so this never double-prints.
-    bool hasWorkTitle = false;
-    for (const std::unique_ptr<XmlNode>& k : scoreRoot->kids)
-    {
-        if (k->kind == XmlNode::Element && k->name == "work")
-        {
-            for (const std::unique_ptr<XmlNode>& wk : k->kids)
-            {
-                if (wk->kind == XmlNode::Element && wk->name == "work-title"
-                    && !innerText(wk.get()).trimmed().isEmpty())
-                {
-                    hasWorkTitle = true;
-                }
-            }
-        }
-    }
-
     //! Collect every scan credit (in document order), dropping scan artifacts (a lone quote, "*", a page number -- any
     //! text with no letter) and the organ "Great"-manual "Gt" registration marks (behind the toggle).
     std::vector<CreditData> kept;
@@ -1150,9 +1148,10 @@ QByteArray ScanGeometryStripper::stripBytes(const QByteArray& xml)
     }
 
     //! Classify each kept credit into a title-frame slot, then merge all credits in the same slot into one multi-line
-    //! credit (document order). This yields at most one TITLE / SUBTITLE / COMPOSER / LYRICIST text, so MuseScore never
-    //! overprints two texts in the same slot -- the fix for the doubled/overlapping title -- while every real title,
-    //! subtitle, composer and arranger line is preserved.
+    //! text (document order). This yields at most one TITLE / SUBTITLE / COMPOSER / LYRICIST text per slot. Reprise 0.19.7
+    //! then emits these slots as <work>/<movement-number>/<identification> METADATA (not positioned <credit>s), so
+    //! MuseScore's createDefaultHeader builds one clean, style-aligned title frame -- the fix for the doubled/overlapping
+    //! and scattered title credits -- while every real title, subtitle, composer and arranger line is preserved.
     static const char* const kSlotOrder[] = { "title", "subtitle", "composer", "lyricist" };
     std::vector<CreditSlot> creditSlots;
     for (const char* const slotName : kSlotOrder)
@@ -1169,9 +1168,6 @@ QByteArray ScanGeometryStripper::stripBytes(const QByteArray& xml)
 
             if (!found)
             {
-                slot.page = c.page;
-                slot.rawX = c.rawX;
-                slot.rawY = c.rawY;
                 slot.mergedText = c.text;
                 found = true;
             }
@@ -1188,47 +1184,87 @@ QByteArray ScanGeometryStripper::stripBytes(const QByteArray& xml)
         }
     }
 
-    //! The promoted title text (for the optional work-title). Empty if no title slot was found.
-    QString promotedTitle;
+    //! The per-slot text fed to createDefaultHeader as metadata. TITLE is kept to its FIRST LINE only: inferFromTitle
+    //! only splits a MULTI-line title, so a one-line work-title can never have a "Words by X" line reshuffled onto the
+    //! composer or a "from X" line onto the subtitle. SUBTITLE / COMPOSER / LYRICIST keep their full merged (possibly
+    //! multi-line) text; the composer's merged text carries any right-column "arr. X" arranger line (parity with before).
+    QString titleText;
+    QString subtitleText;
+    QString composerText;
+    QString lyricistText;
     for (const CreditSlot& s : creditSlots)
     {
         if (s.name == "title")
         {
-            promotedTitle = s.mergedText;
+            titleText = s.mergedText.section(QLatin1Char('\n'), 0, 0);
+        }
+        else if (s.name == "subtitle")
+        {
+            subtitleText = s.mergedText;
+        }
+        else if (s.name == "composer")
+        {
+            composerText = s.mergedText;
+        }
+        else if (s.name == "lyricist")
+        {
+            lyricistText = s.mergedText;
         }
     }
 
-    //! Rebuild the score-root children: drop every old credit, insert the merged credits where the first credit was,
-    //! and inject <work> at the very front when the file had no work-title.
-    if (anyCredit || (!hasWorkTitle && !promotedTitle.isEmpty()))
+    //! Rebuild the score-root children (only when the scan carried credits, i.e. there is a classification to apply).
+    //! Emit ZERO positioned <credit>s -- createDefaultHeader fires only when the importer's credit list is empty, so one
+    //! surviving credit with letters would suppress it. Overwrite stale input metadata rather than merge with it: drop
+    //! every existing <work> / <movement-title> / <movement-number> and re-inject <work><work-title> (title slot) +
+    //! <movement-number> (subtitle slot) at the front; rewrite the <identification> creators from the composer / lyricist
+    //! slots (creating an <identification> if the scan had none), preserving its <encoding><software> for exporter detection.
+    if (anyCredit)
     {
         std::vector<std::unique_ptr<XmlNode> > rebuilt;
 
-        if (!hasWorkTitle && !promotedTitle.isEmpty())
+        if (!titleText.isEmpty())
         {
             rebuilt.push_back(makeText("\n  "));
-            rebuilt.push_back(makeWork(promotedTitle));
+            rebuilt.push_back(makeWork(titleText));
         }
 
-        bool insertedCredits = false;
+        if (!subtitleText.isEmpty())
+        {
+            rebuilt.push_back(makeText("\n  "));
+            rebuilt.push_back(makeMovementNumber(subtitleText));
+        }
+
+        const size_t frontCount = rebuilt.size();
+
+        bool handledIdentification = false;
         for (std::unique_ptr<XmlNode>& k : scoreRoot->kids)
         {
-            if (k->kind == XmlNode::Element && k->name == "credit")
+            if (k->kind == XmlNode::Element
+                && (k->name == "credit" || k->name == "work"
+                    || k->name == "movement-title" || k->name == "movement-number"))
             {
-                if (!insertedCredits)
-                {
-                    insertedCredits = true;
-                    for (const CreditSlot& s : creditSlots)
-                    {
-                        rebuilt.push_back(makeText("\n  "));
-                        rebuilt.push_back(makeCredit(s.page, s.name, s.rawX, s.rawY, s.mergedText));
-                    }
-                }
+                continue;                               // drop: credits removed; work/movement-* re-injected from slots
+            }
 
-                continue;                               // drop the original credit
+            if (k->kind == XmlNode::Element && k->name == "identification")
+            {
+                applyCreators(k.get(), composerText, lyricistText);
+                handledIdentification = true;
             }
 
             rebuilt.push_back(std::move(k));
+        }
+
+        //! No <identification> in the scan: build one carrying just the classified creators, inserted right after the
+        //! front-injected work / movement-number (schema order: identification follows movement-number, precedes defaults).
+        if (!handledIdentification && (!composerText.isEmpty() || !lyricistText.isEmpty()))
+        {
+            std::unique_ptr<XmlNode> ident = makeElement("identification");
+            applyCreators(ident.get(), composerText, lyricistText);
+            ident->kids.push_back(makeText("\n  "));
+
+            rebuilt.insert(rebuilt.begin() + frontCount, makeText("\n  "));
+            rebuilt.insert(rebuilt.begin() + frontCount + 1, std::move(ident));
         }
 
         scoreRoot->kids = std::move(rebuilt);
@@ -1243,7 +1279,7 @@ QByteArray ScanGeometryStripper::stripBytes(const QByteArray& xml)
     convertDynamicLyrics(scoreRoot);
 
     //! Now strip the scan geometry (position/bezier attrs, measure width, print breaks, layout blocks, empty
-    //! print/defaults). Credit subtrees are left untouched -- they were rebuilt above with their position intact.
+    //! print/defaults). Every <credit> has already been dropped above, so none survives into the output.
     stripGeometry(scoreRoot);
 
     //! Serialize. The DOCTYPE (if any) is written back verbatim; the body keeps the source whitespace, so the result

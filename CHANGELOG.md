@@ -8,6 +8,17 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.19.7] — 2026-12-02
+
+### Fixed
+- **Scanned title, composer and lyricist no longer overlap or scatter in the title frame.** On some scans the recognized
+  title block landed with the composer stacked on top of the "Text by…" line, or — on busy pages — scattered and garbled
+  across the top of the score. Reprise now hands the recognized title, subtitle, composer and lyricist to MuseScore as
+  score metadata rather than as placed scan text, so MuseScore lays out a clean title frame in its own style: the title
+  centered, the composer on the right and the lyricist on the left, with no overlap. An arranger ("arr. …") line still
+  rides along with the composer, and the recognized text remains editable in the **Confirm the basics** dialog. (Text the
+  scanner read incorrectly is still shown as recognized — only its placement is fixed — so you can correct it there.)
+
 ## [0.19.6] — 2026-12-01
 
 ### Fixed
