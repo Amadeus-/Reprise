@@ -209,6 +209,10 @@ public:
     virtual muse::async::Notification textEditingChanged() const = 0;
     virtual muse::async::Channel<TextBase*> textEditingEnded() const = 0;
 
+    virtual bool isTextCursorBlinking() const = 0;
+    virtual void blinkTextCursor() = 0;
+    virtual muse::async::Notification textCursorBlinkingChanged() const = 0;
+
     // Grip edit
     virtual bool isGripEditStarted() const = 0;
     virtual bool isHitGrip(const muse::PointF& pos) const = 0;
@@ -303,7 +307,7 @@ public:
     virtual void addFiguredBass() = 0;
     virtual void addFretboardDiagram() = 0;
 
-    virtual void addStretch(qreal value) = 0;
+    virtual void addStretch(double value) = 0;
 
     virtual Measure* selectedMeasure() const = 0;
     virtual void addTimeSignature(Measure* measure, engraving::staff_idx_t staffIndex, TimeSignature* timeSignature) = 0;

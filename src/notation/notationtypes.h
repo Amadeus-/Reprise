@@ -22,8 +22,6 @@
 
 #pragma once
 
-#include <QPixmap>
-#include <QDate>
 #include <string>
 
 #include "global/containers.h"
@@ -91,6 +89,7 @@ using FontStyle = mu::engraving::FontStyle;
 using ClefType = mu::engraving::ClefType;
 using VerticalAlignment = mu::engraving::VerticalAlignment;
 using PageList = std::vector<Page*>;
+using PlacementV = mu::engraving::PlacementV;
 using voice_idx_t = mu::engraving::voice_idx_t;
 using track_idx_t = mu::engraving::track_idx_t;
 using staff_idx_t = mu::engraving::staff_idx_t;
@@ -131,6 +130,22 @@ enum class EnharmonicSpellingMode : unsigned char {
 enum class RespellPitchesMode : unsigned char {
     Sharps,
     Flats,
+};
+
+enum class AccidentalBracketsMode : unsigned char {
+    Brackets,
+    Braces,
+};
+
+enum class LayoutBreakMode : unsigned char {
+    System,
+    Page,
+    Section,
+};
+
+enum class AutoplaceScope : unsigned char {
+    Selection,
+    All,
 };
 
 enum class DragMode : unsigned char

@@ -23,6 +23,7 @@
 
 #include <chrono>
 #include <optional>
+#include <vector>
 
 #include <QtEvents>
 
@@ -40,7 +41,7 @@
 #include "notation/inotationconfiguration.h"
 #include "notation/inotationcontextconfiguration.h"
 #include "notation/view/viewtypes.h"
-#include "notation/view/iplatformuisettings.h"
+#include "notation/view/inotationviewconfiguration.h"
 #include "notation/types/outgoingdrag.h"
 #include "notation/types/viewcursor.h"
 #include "notation/types/viewmode.h"
@@ -111,7 +112,7 @@ class NotationViewInputController : public INotationViewController, public muse:
 public:
     muse::GlobalInject<muse::IGlobalConfiguration> globalConfiguration;
     muse::GlobalInject<INotationConfiguration> configuration;
-    muse::GlobalInject<IPlatformUiSettings> platformUiSettings;
+    muse::GlobalInject<INotationViewConfiguration> notationViewConfiguration;
     muse::GlobalInject<muse::ui::IUiConfiguration> uiConfiguration;
     muse::ContextInject<INotationContextConfiguration> contextConfiguration = { this };
     muse::ContextInject<muse::rcommand::ICommandDispatcher> commandDispatcher = { this };
@@ -200,12 +201,12 @@ private:
     void doZoomToPageWidth();
     void doZoomToWholePage();
     void doZoomToTwoPages();
-    int currentZoomIndex() const;
+    size_t currentZoomIndex() const;
     int currentZoomPercentage() const;
     muse::PointF findZoomFocusPoint() const;
     void doSetZoom(int zoomPercentage, const muse::PointF& pos);
-    qreal scalingFromZoomPercentage(int zoomPercentage) const;
-    int zoomPercentageFromScaling(qreal scaling) const;
+    double scalingFromZoomPercentage(int zoomPercentage) const;
+    int zoomPercentageFromScaling(double scaling) const;
 
     void moveScreen(int direction);
     void movePage(int direction);
@@ -251,7 +252,7 @@ private:
 
     IControlledView* m_view = nullptr;
 
-    QList<int> m_possibleZoomPercentages;
+    std::vector<int> m_possibleZoomPercentages;
 
     bool m_readonly = false;
     bool m_isCanvasDragged = false;

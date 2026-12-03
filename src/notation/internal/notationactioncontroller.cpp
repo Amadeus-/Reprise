@@ -22,6 +22,7 @@
 
 #include "notationactioncontroller.h"
 
+#include "global/containers.h"
 #include "global/io/file.h"
 #include "global/translation.h"
 #include "global/types/ret.h"
@@ -48,8 +49,6 @@
 #include "notation/inotationstyle.h"
 #include "notation/inotationundostack.h"
 #include "notation/inotationinteraction.h"
-
-#include "project/inotationproject.h"
 
 #include "../notationcommands.h"
 #include "playback/playbackcommands.h"
@@ -194,9 +193,8 @@ void NotationActionController::init()
     registerCommand<AddFiguredBassCommand>(&Controller::addFiguredBass);
 
     // add brackets commands
-    registerCommand(ADD_BRACKETS_COMMAND, &Interaction::addBracketsToSelection, BracketsType::Brackets);
-    registerCommand(ADD_BRACES_COMMAND, &Interaction::addBracketsToSelection, BracketsType::Braces);
-    registerCommand(ADD_PARENTHESES_COMMAND, &Interaction::addBracketsToSelection, BracketsType::Parentheses);
+    registerCommand<AddAccidentalBracketsCommand>(&Controller::addAccidentalBrackets);
+    registerCommand<ToggleParenthesesCommand>(&Controller::toggleParentheses);
 
     // clef commands
     registerCommand<AddClefCommand>(&Controller::insertClef);
@@ -235,18 +233,16 @@ void NotationActionController::init()
     registerCommand<ToggleSnapToCommand>(&Controller::toggleSnapTo);
 
     // layout commands
-    registerCommand(TOGGLE_SYSTEM_BREAK_COMMAND, &Interaction::toggleLayoutBreak, LayoutBreakType::LINE);
-    registerCommand(TOGGLE_PAGE_BREAK_COMMAND, &Interaction::toggleLayoutBreak, LayoutBreakType::PAGE);
-    registerCommand(TOGGLE_SECTION_BREAK_COMMAND, &Interaction::toggleLayoutBreak, LayoutBreakType::SECTION);
+    registerCommand<ToggleLayoutBreakCommand>(&Controller::toggleLayoutBreak);
 
-    registerCommand(APPLY_SYSTEM_LOCK_COMMAND, &Interaction::applySystemLock);
-    registerCommand(TOGGLE_SYSTEM_LOCK_COMMAND, &Interaction::toggleSystemLock);
-    registerCommand(APPLY_PAGE_LOCK_COMMAND, &Interaction::applyPageLock);
-    registerCommand(TOGGLE_PAGE_LOCK_COMMAND, &Interaction::togglePageLock);
-    registerCommand(TOGGLE_SCORE_LOCK_COMMAND, &Interaction::toggleScoreLock);
+    registerCommand<ApplySystemLockCommand>(&Controller::applySystemLock);
+    registerCommand<ToggleSystemLockCommand>(&Controller::toggleSystemLock);
+    registerCommand<ApplyPageLockCommand>(&Controller::applyPageLock);
+    registerCommand<TogglePageLockCommand>(&Controller::togglePageLock);
+    registerCommand<ToggleScoreLockCommand>(&Controller::toggleScoreLock);
 
-    registerCommand(MAKE_INTO_SYSTEM_COMMAND, &Interaction::makeIntoSystem);
-    registerCommand(MAKE_INTO_PAGE_COMMAND, &Interaction::makeIntoPage);
+    registerCommand<MakeIntoSystemCommand>(&Controller::makeIntoSystem);
+    registerCommand<MakeIntoPageCommand>(&Controller::makeIntoPage);
 
     registerCommand(MOVE_MEASURE_TO_PREV_SYSTEM_COMMAND, &Interaction::moveMeasureToPrevSystem);
     registerCommand(MOVE_MEASURE_TO_NEXT_SYSTEM_COMMAND, &Interaction::moveMeasureToNextSystem);
@@ -311,9 +307,7 @@ void NotationActionController::init()
     registerCommandWithParams(SCREEN_PUT_NOTE_COMMAND, &Controller::putNote);
     registerCommandWithParams(SCREEN_REMOVE_NOTE_COMMAND, &Controller::removeNote);
     registerCommandWithParams(SCREEN_EDIT_TEXT_COMMAND, &Controller::startEditSelectedText);
-    registerCommandWithParams(SCREEN_EDIT_ELEMENT_COMMAND, &Controller::startEditSelectedElement);
-
-    registerCommandWithParams(EDIT_ELEMENT_COMMAND, &Controller::startEditSelectedElement); // same as screen edit element command, no params
+    registerCommand<ScreenEditElementCommand>(&Controller::startEditSelectedElement);
 
     // others commands
     registerCommand<RegroupRhythmsCommand>(&Controller::regroupRhythms);
@@ -321,20 +315,16 @@ void NotationActionController::init()
     registerCommand<UnrollRepeatsCommand>(&Controller::unrollRepeats);
     registerCommand<RepeatSelectionCommand>(&Controller::repeatSelection);
     registerCommand<TransposeSemitoneCommand>(&Controller::transposeSemitone);
-    registerCommand(TOGGLE_MMREST_COMMAND, &Controller::toggleMmrest);
-    registerCommand(TOGGLE_HIDE_EMPTY_COMMAND, &Controller::toggleHideEmpty);
+    registerCommand<ToggleMmrestCommand>(&Controller::toggleMmrest);
+    registerCommand<ToggleHideEmptyStavesCommand>(&Controller::toggleHideEmptyStaves);
     registerCommand<MirrorNoteheadCommand>(&Controller::mirrorNotehead);
     registerCommand<SetVisibleCommand>(&Controller::setVisible);
-    registerCommand(TOGGLE_AUTOPLACE_COMMAND, &Interaction::toggleAutoplace, false);
-    registerCommand(AUTOPLACE_ENABLED_COMMAND, &Interaction::toggleAutoplace, true);
+    registerCommand<ToggleAutoplaceCommand>(&Controller::toggleAutoplace);
 
-    registerCommand(VOICE_ASSIGNMENT_ALL_IN_INSTR_COMMAND, &Interaction::changeSelectedElementsVoiceAssignment,
-                    VoiceAssignment::ALL_VOICE_IN_INSTRUMENT);
-    registerCommand(VOICE_ASSIGNMENT_ALL_IN_STAFF_COMMAND, &Interaction::changeSelectedElementsVoiceAssignment,
-                    VoiceAssignment::ALL_VOICE_IN_STAFF);
+    registerCommand<ChangeVoiceAssignmentCommand>(&Controller::changeVoiceAssignment);
 
-    registerCommand(TOGGLE_AUTOMATION_COMMAND, &Controller::toggleAutomation);
-    registerCommandWithParams(SELECT_AUTOMATION_TYPE_COMMAND, &Controller::selectAutomationType);
+    registerCommand<ToggleAutomationCommand>(&Controller::toggleAutomation);
+    registerCommand<SelectAutomationTypeCommand>(&Controller::selectAutomationType);
 
     // TAB
     registerCommand(SET_DURATION_WHOLE_TAB_COMMAND, [this]() { setDuration(DurationType::V_WHOLE); });
@@ -351,14 +341,7 @@ void NotationActionController::init()
 
     registerCommand<EnterRestTabCommand>(&Controller::putRestToSelection);
 
-    registerCommand(ADD_STANDARD_BEND_COMMAND, [this]() { addGuitarBend(GuitarBendType::BEND); });
-    registerCommand(ADD_PRE_BEND_COMMAND, [this]() { addGuitarBend(GuitarBendType::PRE_BEND); });
-    registerCommand(ADD_GRACE_NOTE_BEND_COMMAND, [this]() { addGuitarBend(GuitarBendType::GRACE_NOTE_BEND); });
-    registerCommand(ADD_SLIGHT_BEND_COMMAND, [this]() { addGuitarBend(GuitarBendType::SLIGHT_BEND); });
-    registerCommand(ADD_DIVE_COMMAND, [this]() { addGuitarBend(GuitarBendType::DIVE); });
-    registerCommand(ADD_PRE_DIVE_COMMAND, [this]() { addGuitarBend(GuitarBendType::PRE_DIVE); });
-    registerCommand(ADD_DIP_COMMAND, [this]() { addGuitarBend(GuitarBendType::DIP); });
-    registerCommand(ADD_SCOOP_COMMAND, [this]() { addGuitarBend(GuitarBendType::SCOOP); });
+    registerCommand<AddGuitarBendCommand>(&Controller::addGuitarBend);
 
     registerCommand(ADD_HAMMER_ON_PULL_OFF_COMMAND, [this]() { addHammerOnPullOff(); });
 
@@ -2232,16 +2215,143 @@ muse::Ret NotationActionController::addFiguredBass()
     return muse::make_ok();
 }
 
-void NotationActionController::addGuitarBend(GuitarBendType bendType)
+muse::Ret NotationActionController::addAccidentalBrackets(const AddAccidentalBracketsCommand& command)
+{
+    auto interaction = currentNotationInteraction();
+    if (!interaction) {
+        return muse::make_ret(Ret::Code::InternalError);
+    }
+
+    const BracketsType type = command.mode == AccidentalBracketsMode::Brackets
+                              ? BracketsType::Brackets
+                              : BracketsType::Braces;
+    interaction->addBracketsToSelection(type);
+    return muse::make_ok();
+}
+
+muse::Ret NotationActionController::toggleParentheses()
+{
+    auto interaction = currentNotationInteraction();
+    if (!interaction) {
+        return muse::make_ret(Ret::Code::InternalError);
+    }
+
+    interaction->addBracketsToSelection(BracketsType::Parentheses);
+    return muse::make_ok();
+}
+
+muse::Ret NotationActionController::toggleLayoutBreak(const ToggleLayoutBreakCommand& command)
+{
+    auto interaction = currentNotationInteraction();
+    if (!interaction) {
+        return muse::make_ret(Ret::Code::InternalError);
+    }
+
+    LayoutBreakType type = LayoutBreakType::LINE;
+    switch (command.type) {
+    case LayoutBreakMode::System:
+        type = LayoutBreakType::LINE;
+        break;
+    case LayoutBreakMode::Page:
+        type = LayoutBreakType::PAGE;
+        break;
+    case LayoutBreakMode::Section:
+        type = LayoutBreakType::SECTION;
+        break;
+    }
+
+    interaction->toggleLayoutBreak(type);
+    return muse::make_ok();
+}
+
+muse::Ret NotationActionController::applySystemLock()
+{
+    auto interaction = currentNotationInteraction();
+    if (!interaction) {
+        return muse::make_ret(Ret::Code::InternalError);
+    }
+
+    interaction->applySystemLock();
+    return muse::make_ok();
+}
+
+muse::Ret NotationActionController::toggleSystemLock()
+{
+    auto interaction = currentNotationInteraction();
+    if (!interaction) {
+        return muse::make_ret(Ret::Code::InternalError);
+    }
+
+    interaction->toggleSystemLock();
+    return muse::make_ok();
+}
+
+muse::Ret NotationActionController::applyPageLock()
+{
+    auto interaction = currentNotationInteraction();
+    if (!interaction) {
+        return muse::make_ret(Ret::Code::InternalError);
+    }
+
+    interaction->applyPageLock();
+    return muse::make_ok();
+}
+
+muse::Ret NotationActionController::togglePageLock()
+{
+    auto interaction = currentNotationInteraction();
+    if (!interaction) {
+        return muse::make_ret(Ret::Code::InternalError);
+    }
+
+    interaction->togglePageLock();
+    return muse::make_ok();
+}
+
+muse::Ret NotationActionController::toggleScoreLock()
+{
+    auto interaction = currentNotationInteraction();
+    if (!interaction) {
+        return muse::make_ret(Ret::Code::InternalError);
+    }
+
+    interaction->toggleScoreLock();
+    return muse::make_ok();
+}
+
+muse::Ret NotationActionController::makeIntoSystem()
+{
+    auto interaction = currentNotationInteraction();
+    if (!interaction) {
+        return muse::make_ret(Ret::Code::InternalError);
+    }
+
+    interaction->makeIntoSystem();
+    return muse::make_ok();
+}
+
+muse::Ret NotationActionController::makeIntoPage()
+{
+    auto interaction = currentNotationInteraction();
+    if (!interaction) {
+        return muse::make_ret(Ret::Code::InternalError);
+    }
+
+    interaction->makeIntoPage();
+    return muse::make_ok();
+}
+
+muse::Ret NotationActionController::addGuitarBend(const AddGuitarBendCommand& command)
 {
     TRACEFUNC;
 
     auto interaction = currentNotationInteraction();
     if (!interaction) {
-        return;
+        return muse::make_ret(Ret::Code::InternalError);
     }
 
-    interaction->addGuitarBend(bendType);
+    interaction->addGuitarBend(command.type);
+    return muse::make_ok();
 }
 
 muse::Ret NotationActionController::addFretboardDiagram()
@@ -2292,7 +2402,7 @@ muse::Ret NotationActionController::showLocation()
     return muse::make_ok();
 }
 
-muse::Ret NotationActionController::startEditSelectedElement(const muse::rcommand::Params& params)
+muse::Ret NotationActionController::startEditSelectedElement(const ScreenEditElementCommand& command)
 {
     auto interaction = currentNotationInteraction();
     if (!interaction) {
@@ -2332,9 +2442,7 @@ muse::Ret NotationActionController::startEditSelectedElement(const muse::rcomman
     }
 
     if (interaction->textEditingAllowed(element)) {
-        float posX = params.at("pos_x").toFloat();
-        float posY = params.at("pos_y").toFloat();
-        PointF cursorPos = PointF(posX, posY);
+        PointF cursorPos = PointF(command.posX, command.posY);
         interaction->startEditText(element, cursorPos);
     } else {
         interaction->startEditElement(element);
@@ -2508,24 +2616,49 @@ muse::Ret NotationActionController::unrollRepeats()
     return muse::make_ret(Ret::Code::NotImplemented);
 }
 
-void NotationActionController::toggleMmrest()
+muse::Ret NotationActionController::toggleMmrest()
 {
     auto interaction = currentNotationInteraction();
     if (!interaction) {
-        return;
+        return muse::make_ret(Ret::Code::InternalError);
     }
 
     interaction->execute(&mu::engraving::Score::cmdToggleMmrest, TranslatableString("undoableAction", "Toggle multimeasure rests"));
+    return muse::make_ok();
 }
 
-void NotationActionController::toggleHideEmpty()
+muse::Ret NotationActionController::toggleHideEmptyStaves()
 {
     auto interaction = currentNotationInteraction();
     if (!interaction) {
-        return;
+        return muse::make_ret(Ret::Code::InternalError);
     }
 
     interaction->execute(&mu::engraving::Score::cmdToggleHideEmpty, TranslatableString("undoableAction", "Toggle empty staves"));
+    return muse::make_ok();
+}
+
+muse::Ret NotationActionController::toggleAutoplace(const ToggleAutoplaceCommand& command)
+{
+    auto interaction = currentNotationInteraction();
+    if (!interaction) {
+        return muse::make_ret(Ret::Code::InternalError);
+    }
+
+    const bool all = command.scope == AutoplaceScope::All;
+    interaction->toggleAutoplace(all);
+    return muse::make_ok();
+}
+
+muse::Ret NotationActionController::changeVoiceAssignment(const ChangeVoiceAssignmentCommand& command)
+{
+    auto interaction = currentNotationInteraction();
+    if (!interaction) {
+        return muse::make_ret(Ret::Code::InternalError);
+    }
+
+    interaction->changeSelectedElementsVoiceAssignment(command.assignment);
+    return muse::make_ok();
 }
 
 muse::Ret NotationActionController::addFullMeasureRest()
@@ -2877,13 +3010,13 @@ muse::Ret NotationActionController::loadStyle()
             return;
         }
 
-        File f(path.toQString());
+        File f(path);
         if (!f.open(IODevice::ReadOnly) || !mu::engraving::MStyle::isValid(&f)) {
             interactive()->error(muse::trc("notation", "The style file could not be loaded."),
                                  f.errorString());
             return;
         }
-        if (!notationStyle()->loadStyle(path.toQString(), false)) {
+        if (!notationStyle()->loadStyle(path, false)) {
             auto promise = interactive()->warning(
                 muse::trc("notation",
                           "Since this style file is from a different version of MuseScore Studio, your score is not guaranteed to display correctly."),
@@ -2892,7 +3025,7 @@ muse::Ret NotationActionController::loadStyle()
 
             promise.onResolve(this, [this, path](const IInteractive::Result& res) {
                 if (res.isButton(IInteractive::Button::Ok)) {
-                    notationStyle()->loadStyle(path.toQString(), true);
+                    notationStyle()->loadStyle(path, true);
                 }
             });
         }
@@ -2964,7 +3097,7 @@ bool NotationActionController::resolveTextNavigationAvailable(TextNavigationType
         return false;
     }
 
-    static const QList<mu::engraving::ElementType> allowedElementsForTextNavigation {
+    static const std::vector<mu::engraving::ElementType> allowedElementsForTextNavigation {
         mu::engraving::ElementType::LYRICS,
         mu::engraving::ElementType::HARMONY,
         mu::engraving::ElementType::FIGURED_BASS,
@@ -2972,11 +3105,11 @@ bool NotationActionController::resolveTextNavigationAvailable(TextNavigationType
         mu::engraving::ElementType::FINGERING
     };
 
-    static const QList<mu::engraving::ElementType> allowedElementsForBeatsNavigation {
+    static const std::vector<mu::engraving::ElementType> allowedElementsForBeatsNavigation {
         mu::engraving::ElementType::HARMONY
     };
 
-    static const QList<mu::engraving::ElementType> allowedElementsForFractionNavigation {
+    static const std::vector<mu::engraving::ElementType> allowedElementsForFractionNavigation {
         mu::engraving::ElementType::HARMONY,
         mu::engraving::ElementType::FIGURED_BASS
     };
@@ -2986,11 +3119,11 @@ bool NotationActionController::resolveTextNavigationAvailable(TextNavigationType
 
     switch (type) {
     case TextNavigationType::NearNoteOrRest:
-        return allowedElementsForTextNavigation.contains(elementType);
+        return muse::contains(allowedElementsForTextNavigation, elementType);
     case TextNavigationType::NearBeat:
-        return allowedElementsForBeatsNavigation.contains(elementType);
+        return muse::contains(allowedElementsForBeatsNavigation, elementType);
     case TextNavigationType::Fraction:
-        return allowedElementsForFractionNavigation.contains(elementType);
+        return muse::contains(allowedElementsForFractionNavigation, elementType);
     }
 
     return false;
@@ -3543,14 +3676,15 @@ bool NotationActionController::isNotEditingElement() const
 
 void NotationActionController::checkForScoreCorruptions()
 {
-    project::INotationProjectPtr project = projectSession()->project();
-    if (!project) {
+    IMasterNotationPtr masterNotation = currentMasterNotation();
+    if (!masterNotation) {
         return;
     }
 
-    String fileName = io::filename(project->path()).toString();
+    mu::engraving::MasterScore* masterScore = masterNotation->masterScore();
+    String fileName = masterScore->fileInfo()->fileName().toString();
 
-    Ret ret = project->masterNotation()->masterScore()->sanityCheck();
+    Ret ret = masterScore->sanityCheck();
     if (ret) {
         std::string title = muse::mtrc("project", "File “%1” seems not corrupted").arg(fileName).toStdString();
         std::string body = muse::trc("project", "This file does not seem to contain errors.");
@@ -3566,28 +3700,23 @@ void NotationActionController::checkForScoreCorruptions()
     }
 }
 
-void NotationActionController::toggleAutomation()
+muse::Ret NotationActionController::toggleAutomation()
 {
     TRACEFUNC;
 
     IMasterNotationPtr masterNotation = currentMasterNotation();
     if (!masterNotation) {
-        return;
+        return muse::make_ret(Ret::Code::InternalError);
     }
 
     const bool isEnabled = masterNotation->automation()->isAutomationModeEnabled();
     masterNotation->automation()->setAutomationModeEnabled(!isEnabled);
+    return muse::make_ok();
 }
 
-muse::Ret NotationActionController::selectAutomationType(const muse::rcommand::Params& params)
+muse::Ret NotationActionController::selectAutomationType(const SelectAutomationTypeCommand& command)
 {
-    const std::optional<AutomationLane> lane = automationLaneFromString(params.at("type").toString());
-    if (!lane) {
-        return muse::make_ret(Ret::Code::BadArgs);
-    }
-
-    configuration()->setCurrentAutomationLane(*lane);
-
+    configuration()->setCurrentAutomationLane(command.type);
     return muse::make_ok();
 }
 

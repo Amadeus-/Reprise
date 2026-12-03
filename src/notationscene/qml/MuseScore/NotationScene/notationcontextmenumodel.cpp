@@ -156,7 +156,7 @@ MenuItemList NotationContextMenuModel::makeMeasureItems()
     if (projectSession()->currentNotation()->viewMode() == mu::notation::ViewMode::PAGE) {
         items << makeMenu(TranslatableString("notation", "Move measures"), makeMoveMeasureItems());
     }
-    items << makeMenuItem(MAKE_INTO_SYSTEM_COMMAND);
+    items << makeMenuItem(MakeIntoSystemCommand::id);
     items << makeSeparator();
     items << makeMenuItem(OpenMeasurePropertiesCommand::id);
 
@@ -300,7 +300,7 @@ MenuItemList NotationContextMenuModel::makeElementItems()
 
     if (element && element->isEditable()) {
         items << makeSeparator();
-        items << makeMenuItem(EDIT_ELEMENT_COMMAND);
+        items << makeMenuItem(EditElementCommand::id);
     }
 
     items << makeSeparator()
@@ -508,14 +508,13 @@ MenuItemList NotationContextMenuModel::makeAutomationLaneItems()
 
 MenuItem* NotationContextMenuModel::makeAutomationLaneItem(AutomationLane lane, const TranslatableString& title)
 {
-    MenuItem* item = makeMenuItem(SELECT_AUTOMATION_TYPE_COMMAND, title);
+    MenuItem* item = makeMenuItem(SelectAutomationTypeCommand::id, title);
     if (!item) {
         return item;
     }
 
-    rcommand::CommandQuery query(SELECT_AUTOMATION_TYPE_COMMAND);
-    query.addParam("type", Val(std::string(automationLaneToString(lane))));
-    item->setCommandQuery(query);
+    item->setCommandQuery(rcommand::make_query(SelectAutomationTypeCommand::id,
+                                               rcommand::toInputParams(SelectAutomationTypeCommand { lane })));
 
     item->setChecked(notationConfiguration()->currentAutomationLane() == lane);
 

@@ -123,6 +123,9 @@ public:
     MOCK_METHOD(const TextBase*, editedText, (), (const, override));
     MOCK_METHOD(muse::async::Notification, textEditingStarted, (), (const, override));
     MOCK_METHOD(muse::async::Notification, textEditingChanged, (), (const, override));
+    MOCK_METHOD(bool, isTextCursorBlinking, (), (const, override));
+    MOCK_METHOD(void, blinkTextCursor, (), (override));
+    MOCK_METHOD(muse::async::Notification, textCursorBlinkingChanged, (), (const, override));
     MOCK_METHOD(muse::async::Channel<TextBase*>, textEditingEnded, (), (const, override));
 
     MOCK_METHOD(muse::async::Channel<ScoreConfigType>, scoreConfigChanged, (), (const, override));
@@ -215,7 +218,7 @@ public:
 
     MOCK_METHOD(void, addFiguredBass, (), (override));
 
-    MOCK_METHOD(void, addStretch, (qreal), (override));
+    MOCK_METHOD(void, addStretch, (double), (override));
 
     MOCK_METHOD(Measure*, selectedMeasure, (), (const, override));
     MOCK_METHOD(void, addTimeSignature, (Measure*, engraving::staff_idx_t, TimeSignature*), (override));

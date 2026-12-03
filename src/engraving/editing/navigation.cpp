@@ -1104,8 +1104,8 @@ EngravingItem* Score::prevElement()
                         return annotation;
                     }
                 }
-                EngravingItem* el = startSeg->lastElementOfSegment(staffId);
-                if (stEl->isChordRest() || stEl->isNote()) {
+
+                if (stEl && (stEl->isChordRest() || stEl->isNote())) {
                     ChordRest* cr = startSeg->cr(stEl->track());
                     if (cr) {
                         EngravingItem* elCr = cr->lastElementBeforeSegment();
@@ -1113,6 +1113,21 @@ EngravingItem* Score::prevElement()
                             return elCr;
                         }
                     }
+                }
+
+                EngravingItem* el = startSeg->lastElementOfSegment(staffId);
+                // Nothing on this staff at the start (a note held through it): walk back
+                for (Segment* seg = startSeg->prev1MMenabled(); !el && seg; seg = seg->prev1MMenabled()) {
+                    if (Spanner* spanner = seg->lastSpanner(staffId)) {
+                        return spanner->spannerSegments().front();
+                    }
+                    if (EngravingItem* annotation = seg->lastAnnotation(staffId)) {
+                        return annotation;
+                    }
+                    el = seg->lastElementOfSegment(staffId);
+                }
+                if (!el) {
+                    break;
                 }
                 if (el->isChord()) {
                     return toChord(el)->lastElementBeforeSegment();

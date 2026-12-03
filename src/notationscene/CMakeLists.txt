@@ -34,8 +34,9 @@ target_sources(notationscene PRIVATE
     internal/qt/qtclipboard.cpp
     internal/qt/qtclipboard.h
     internal/qt/qtconvert.h
-    internal/qt/qtplatformuisettings.cpp
-    internal/qt/qtplatformuisettings.h
+    internal/notationviewconfiguration.cpp
+    internal/notationviewconfiguration.h
+    internal/wallpaperloader.h
 
     utilities/engravingitempreviewpainter.cpp
     utilities/engravingitempreviewpainter.h

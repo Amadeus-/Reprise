@@ -26,8 +26,8 @@
 
 #include <QtMath>
 
-#include "defer.h"
-#include "log.h"
+#include "global/defer.h"
+#include "global/types/ret.h"
 
 #include "abstractelementpopupmodel.h"
 
@@ -52,6 +52,9 @@
 
 #include "notation/notationcommands.h"
 
+#include "log.h"
+
+using namespace muse;
 using namespace muse::rcommand;
 using namespace mu;
 using namespace mu::notation;
@@ -293,15 +296,16 @@ const INotationInteraction::HitElementContext& NotationViewInputController::hitE
 
 void NotationViewInputController::zoomIn()
 {
-    int maxIndex = m_possibleZoomPercentages.size() > 0 ? m_possibleZoomPercentages.size() - 1 : 0;
-    int currentIndex = std::min(currentZoomIndex() + 1, maxIndex);
+    size_t maxIndex = m_possibleZoomPercentages.size() > 0 ? m_possibleZoomPercentages.size() - 1 : 0;
+    size_t currentIndex = std::min(currentZoomIndex() + 1, maxIndex);
     int zoom = m_possibleZoomPercentages[currentIndex];
     doSetZoom(zoom, findZoomFocusPoint());
 }
 
 void NotationViewInputController::zoomOut()
 {
-    int currentIndex = std::max(currentZoomIndex() - 1, 0);
+    size_t minIndex = currentZoomIndex() > 0 ? currentZoomIndex() - 1 : 0;
+    size_t currentIndex = std::max(minIndex, static_cast<size_t>(0));
     int zoom = m_possibleZoomPercentages[currentIndex];
     doSetZoom(zoom, findZoomFocusPoint());
 }
@@ -423,15 +427,15 @@ void NotationViewInputController::doZoomToTwoPages()
     setScaling(scale, PointF(), false);
 }
 
-int NotationViewInputController::currentZoomIndex() const
+size_t NotationViewInputController::currentZoomIndex() const
 {
-    for (int index = 0; index < m_possibleZoomPercentages.size(); ++index) {
+    for (size_t index = 0; index < m_possibleZoomPercentages.size(); ++index) {
         if (m_possibleZoomPercentages[index] >= currentZoomPercentage()) {
             return index;
         }
     }
 
-    return m_possibleZoomPercentages.isEmpty() ? 0 : m_possibleZoomPercentages.size() - 1;
+    return m_possibleZoomPercentages.empty() ? 0 : m_possibleZoomPercentages.size() - 1;
 }
 
 int NotationViewInputController::currentZoomPercentage() const
@@ -441,8 +445,8 @@ int NotationViewInputController::currentZoomPercentage() const
 
 void NotationViewInputController::setScaling(qreal scaling, const PointF& pos, bool overrideZoomType)
 {
-    qreal minScaling = scalingFromZoomPercentage(m_possibleZoomPercentages.first());
-    qreal maxScaling = scalingFromZoomPercentage(m_possibleZoomPercentages.last());
+    qreal minScaling = scalingFromZoomPercentage(m_possibleZoomPercentages.front());
+    qreal maxScaling = scalingFromZoomPercentage(m_possibleZoomPercentages.back());
     qreal correctedScaling = std::clamp(scaling, minScaling, maxScaling);
 
     m_view->setScaling(correctedScaling, pos, overrideZoomType);
@@ -455,20 +459,20 @@ void NotationViewInputController::setZoom(int zoomPercentage)
 
 void NotationViewInputController::doSetZoom(int zoomPercentage, const PointF& pos)
 {
-    int minZoom = m_possibleZoomPercentages.first();
-    int maxZoom = m_possibleZoomPercentages.last();
+    int minZoom = m_possibleZoomPercentages.front();
+    int maxZoom = m_possibleZoomPercentages.back();
     int correctedZoom = std::clamp(zoomPercentage, minZoom, maxZoom);
 
     qreal scaling = scalingFromZoomPercentage(correctedZoom);
     m_view->setScaling(scaling, pos);
 }
 
-qreal NotationViewInputController::scalingFromZoomPercentage(int zoomPercentage) const
+double NotationViewInputController::scalingFromZoomPercentage(int zoomPercentage) const
 {
     return contextConfiguration()->scalingFromZoomPercentage(zoomPercentage);
 }
 
-int NotationViewInputController::zoomPercentageFromScaling(qreal scaling) const
+int NotationViewInputController::zoomPercentageFromScaling(double scaling) const
 {
     return contextConfiguration()->zoomPercentageFromScaling(scaling);
 }
@@ -1257,10 +1261,10 @@ void NotationViewInputController::handleLeftClickRelease(const PointF& releasePo
     }
 
     if (m_shouldStartEditOnLeftClickRelease) {
-        muse::rcommand::CommandQuery query(SCREEN_EDIT_ELEMENT_COMMAND);
-        query.set("pos_x", muse::Val(m_mouseDownInfo.logicalBeginPoint.x()));
-        query.set("pos_y", muse::Val(m_mouseDownInfo.logicalBeginPoint.y()));
-        commandDispatcher()->dispatch(query);
+        commandDispatcher()->dispatch(ScreenEditElementCommand::id, muse::rcommand::toInputParams(ScreenEditElementCommand {
+            static_cast<float>(m_mouseDownInfo.logicalBeginPoint.x()),
+            static_cast<float>(m_mouseDownInfo.logicalBeginPoint.y()),
+        }));
         m_shouldStartEditOnLeftClickRelease = false;
         return;
     }
@@ -1590,7 +1594,7 @@ std::optional<RectF> NotationViewInputController::textCursorRect() const
 bool NotationViewInputController::isTripleClickPending() const
 {
     const auto elapsed = std::chrono::steady_clock::now() - m_lastDoubleClickTime;
-    return elapsed < std::chrono::milliseconds(platformUiSettings()->doubleClickIntervalMs());
+    return elapsed < std::chrono::milliseconds(notationViewConfiguration()->doubleClickIntervalMs());
 }
 
 void NotationViewInputController::dragEnterEvent(DragDropEvent& event)

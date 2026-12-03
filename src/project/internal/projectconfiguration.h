@@ -28,6 +28,8 @@
 #include "global/iglobalconfiguration.h"
 #include "io/ifilesystem.h"
 #include "notation/inotationconfiguration.h"
+#include "notation/view/inotationviewconfiguration.h"
+#include "cloud/icloudconfiguration.h"
 #include "languages/ilanguagesservice.h"
 
 #include "../iprojectconfiguration.h"
@@ -36,7 +38,8 @@ namespace mu::project {
 class ProjectConfiguration : public IProjectConfiguration, public muse::Contextable
 {
     muse::GlobalInject<muse::IGlobalConfiguration> globalConfiguration;
-    muse::GlobalInject<notation::INotationConfiguration> notationConfiguration;
+    muse::GlobalInject<notation::INotationViewConfiguration> notationViewConfiguration;
+    muse::GlobalInject<muse::cloud::ICloudConfiguration> cloudConfiguration;
     muse::GlobalInject<muse::io::IFileSystem> fileSystem;
     muse::GlobalInject<muse::languages::ILanguagesService> languagesService;
 

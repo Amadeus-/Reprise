@@ -22,10 +22,12 @@
 
 #pragma once
 
+#include <memory>
 #include <vector>
 
 #include "modularity/ioc.h"
 #include "notation/inotationconfiguration.h"
+#include "notation/view/inotationviewconfiguration.h"
 #include "engraving/iengravingconfiguration.h"
 #include "engraving/rendering/iscorerenderer.h"
 
@@ -49,7 +51,7 @@ class Painter;
 namespace mu::notation {
 class ContinuousPanel
 {
-    muse::GlobalInject<INotationConfiguration> notationConfiguration;
+    muse::GlobalInject<INotationViewConfiguration> notationViewConfiguration;
     muse::GlobalInject<engraving::IEngravingConfiguration> engravingConfiguration;
     muse::GlobalInject<engraving::rendering::IScoreRenderer> scoreRender;
 
@@ -64,6 +66,7 @@ public:
         qreal yOffset = 0.;
         qreal scaling = 0.;
         std::function<muse::PointF(const muse::PointF&)> fromLogical;
+        muse::draw::Pixmap wallpaper;
     };
 
     qreal width() const;

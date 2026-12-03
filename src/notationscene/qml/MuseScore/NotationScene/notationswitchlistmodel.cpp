@@ -216,9 +216,9 @@ QVariant NotationSwitchListModel::data(const QModelIndex& index, int role) const
         //! window title (repriseCleanDisplayName -- the same helper the main-window title provider uses). Excerpt/part tabs
         //! keep their raw name: they are not file-backed, so there is nothing to strip.
         if (isMasterNotation(notation)) {
-            return QVariant::fromValue(mu::project::repriseCleanDisplayName(notation->name()));
+            return QVariant::fromValue(mu::project::repriseCleanDisplayName(notation->name().toQString()));
         }
-        return QVariant::fromValue(notation->name());
+        return QVariant::fromValue(notation->name().toQString());
     }
     case RoleNeedSave: {
         bool needSave = context()->project()->isNeedSave() && isMasterNotation(notation);
