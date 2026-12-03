@@ -172,7 +172,7 @@ private:
 
     //! Render a single source page to a QImage at the magnifier resolution (PDF via m_pdfDoc; image via QImageReader
     //! frame-walk). sheetW/sheetH (the native scan dims for this page) cap the render side so it never upscales. Null on error.
-    QImage renderPageImage(int32_t index, int32_t sheetW, int32_t sheetH) const;
+    QImage renderPageImage(int32_t index, int32_t sheetW, int32_t sheetH, int32_t sourcePage) const;
 
     //! Scale (if needed), write <dir>/sheetN_gen.png, and return its { url, width, height, sheetWidth, sheetHeight } entry
     //! (empty map on failure).

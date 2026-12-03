@@ -264,6 +264,10 @@ void ProofingStripModel::prepareLazyPages(const ProofingMap& map)
     {
         const int32_t sheetW = (i < static_cast<int32_t>(map.pages.size())) ? map.pages[i].imageWidth : 0;
         const int32_t sheetH = (i < static_cast<int32_t>(map.pages.size())) ? map.pages[i].imageHeight : 0;
+        //! sourcePage: which page of the loaded source PDF/image this sheet renders from -- the REAL source page, not the
+        //! ordinal i, so a non-page-1 range import (e.g. page 5 only) shows the correct page. Falls back to the ordinal when
+        //! the map carries no sourcePage (defensive; parseProofingMap already defaults an old .repr's sourcePage to the index).
+        const int32_t srcPage = (i < static_cast<int32_t>(map.pages.size())) ? map.pages[i].sourcePage : i;
 
         QVariantMap entry;
         entry["url"] = QString();
@@ -271,6 +275,7 @@ void ProofingStripModel::prepareLazyPages(const ProofingMap& map)
         entry["height"] = 0;
         entry["sheetWidth"] = sheetW;
         entry["sheetHeight"] = sheetH;
+        entry["sourcePage"] = srcPage;
         m_pages.append(entry);
     }
 
@@ -298,11 +303,16 @@ bool ProofingStripModel::ensurePageRendered(int32_t index)
         return false;
     }
 
-    const QVariantMap filled = savePageEntry(img, index, entry.value("sheetWidth").toInt(), entry.value("sheetHeight").toInt());
+    QVariantMap filled = savePageEntry(img, index, entry.value("sheetWidth").toInt(), entry.value("sheetHeight").toInt());
     if (filled.isEmpty())
     {
         return false;
     }
+
+    //! savePageEntry rebuilds the entry from scratch (url + render dims + sheet dims) and does NOT carry the placeholder's
+    //! sourcePage -- carry it across so the band header keeps showing the REAL source page after a page renders (else it
+    //! falls back to the ordinal, reading "Page 1" for a page-5-only import).
+    filled["sourcePage"] = entry.value("sourcePage");
 
     m_pages[index] = filled;
 
@@ -323,6 +333,19 @@ QImage ProofingStripModel::renderPageImage(int32_t index) const
         return QImage();
     }
 
+    //! Render the REAL source page this sheet maps to (sourcePage), not the ordinal index, so a non-page-1 range import
+    //! shows the correct page of the source PDF/image. Looked up from the placeholder filled in prepareLazyPages; falls
+    //! back to the ordinal when absent.
+    int32_t srcPage = index;
+    if (index < static_cast<int32_t>(m_pages.size()))
+    {
+        const QVariant v = m_pages.at(index).toMap().value("sourcePage");
+        if (v.isValid())
+        {
+            srcPage = v.toInt();
+        }
+    }
+
     if (m_sourceIsPdf)
     {
         if (!m_pdfDoc)
@@ -330,7 +353,7 @@ QImage ProofingStripModel::renderPageImage(int32_t index) const
             return QImage();
         }
 
-        const QSizeF pts = m_pdfDoc->pagePointSize(index);
+        const QSizeF pts = m_pdfDoc->pagePointSize(srcPage);
         if (pts.width() <= 0.0 || pts.height() <= 0.0)
         {
             return QImage();
@@ -347,20 +370,20 @@ QImage ProofingStripModel::renderPageImage(int32_t index) const
         }
 
         QPdfDocumentRenderOptions options;
-        const QImage rendered = m_pdfDoc->render(index, QSize(std::max<int32_t>(1, w), std::max<int32_t>(1, h)), options);
+        const QImage rendered = m_pdfDoc->render(srcPage, QSize(std::max<int32_t>(1, w), std::max<int32_t>(1, h)), options);
         if (rendered.isNull())
         {
-            LOGW() << "Reprise: proofing band: PDF page " << index << " rendered empty";
+            LOGW() << "Reprise: proofing band: PDF page " << srcPage << " rendered empty";
         }
 
         return rendered;
     }
 
-    //! Image source: re-open the reader and walk to frame `index` (single-frame files return frame 0). imageCount() first
+    //! Image source: re-open the reader and walk to the source frame (single-frame files return frame 0). imageCount() first
     //! primes qtiff's directory count so jumpToNextImage() walks a multi-frame TIFF (the multi-frame TIFF idiom).
     QImageReader reader(m_sourcePath);
     (void)reader.imageCount();
-    for (int32_t i = 0; i < index; ++i)
+    for (int32_t i = 0; i < srcPage; ++i)
     {
         if (!reader.jumpToNextImage())
         {
@@ -371,7 +394,7 @@ QImage ProofingStripModel::renderPageImage(int32_t index) const
     const QImage frame = reader.read();
     if (frame.isNull())
     {
-        LOGW() << "Reprise: proofing band: image frame " << index << " could not be read from " << m_sourcePath;
+        LOGW() << "Reprise: proofing band: image frame " << srcPage << " could not be read from " << m_sourcePath;
     }
 
     return frame;

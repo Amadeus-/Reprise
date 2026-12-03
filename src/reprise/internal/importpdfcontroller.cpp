@@ -1404,6 +1404,7 @@ muse::RetVal<GetProofingMapCommand::Output> ImportPdfController::getProofingMap(
     {
         QJsonObject obj;
         obj["index"] = p.index;
+        obj["sourcePage"] = p.sourcePage;
         obj["w"] = p.imageWidth;
         obj["h"] = p.imageHeight;
         obj["dpi"] = p.dpi;

@@ -73,6 +73,7 @@ ByteArray serializeProofingMap(const ProofingMap& map)
     {
         JsonObject o;
         o.set("index", p.index);
+        o.set("sourcePage", p.sourcePage);
         o.set("imageWidth", p.imageWidth);
         o.set("imageHeight", p.imageHeight);
         o.set("dpi", p.dpi);
@@ -136,6 +137,11 @@ bool parseProofingMap(const ByteArray& bytes, ProofingMap& out)
         const JsonObject o = pages.at(i).toObject();
         ProofingPageInfo p;
         p.index = o.value("index").toInt();
+        //! sourcePage (0.19.8+): the real source page to render for this sheet. ABSENT in a pre-0.19.8 bundle -> default to
+        //! the page index, which is exactly the old behaviour (the ordinal WAS the rendered page), so old .repr files stay
+        //! valid. Guarded with isNumber() so a missing muse-JSON key is tolerated (no release-mode null-value use).
+        const JsonValue srcPageVal = o.value("sourcePage");
+        p.sourcePage = srcPageVal.isNumber() ? static_cast<int32_t>(srcPageVal.toInt()) : p.index;
         p.imageWidth = o.value("imageWidth").toInt();
         p.imageHeight = o.value("imageHeight").toInt();
         p.dpi = o.value("dpi").toInt();

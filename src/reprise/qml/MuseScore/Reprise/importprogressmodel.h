@@ -153,8 +153,14 @@ private:
     //! Append one streamed Audiveris output line to the recognition log (capped).
     void appendLog(const QString& line);
 
-    //! Build the "pages 1-3"/"all pages" sub-line label from the free-form page range.
-    QString formatPagesLabel(const QString& pages) const;
+    //! Build the sub-line page label from the free-form page range, reflecting the REAL selected source page(s): one page ->
+    //! "Page: N", a contiguous range -> "Pages: A-B", all pages -> "Pages: 1-N" (N = totalPages; "All pages" if unknown), a
+    //! sparse list -> "Pages: a, b, c". totalPages is the source's page count (sourcePageCount), needed only for the all case.
+    QString formatPagesLabel(const QString& pages, int totalPages) const;
+
+    //! Count the pages in the source scan (PDF via QPdfDocument; multi-frame image/TIFF via QImageReader) so the "all pages"
+    //! label can read "Pages: 1-N". Best-effort: 0 when the source cannot be opened (the label then falls back to "All pages").
+    int sourcePageCount(const QString& path) const;
 
     //! Once the imported score is open, fill the Done line with the real measure + page counts.
     void updateDoneLine();

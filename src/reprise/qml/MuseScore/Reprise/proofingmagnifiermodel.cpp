@@ -280,6 +280,10 @@ void ProofingMagnifierModel::prepareLazyPages(const ProofingMap& map)
     {
         const int32_t sheetW = (i < static_cast<int32_t>(map.pages.size())) ? map.pages[i].imageWidth : 0;
         const int32_t sheetH = (i < static_cast<int32_t>(map.pages.size())) ? map.pages[i].imageHeight : 0;
+        //! sourcePage: which page of the loaded source PDF/image this sheet renders from -- the REAL source page, not the
+        //! ordinal i, so a non-page-1 range import magnifies the correct page. Falls back to the ordinal when absent
+        //! (parseProofingMap already defaults an old .repr's sourcePage to the index).
+        const int32_t srcPage = (i < static_cast<int32_t>(map.pages.size())) ? map.pages[i].sourcePage : i;
 
         QVariantMap entry;
         entry["url"] = QString();
@@ -287,6 +291,7 @@ void ProofingMagnifierModel::prepareLazyPages(const ProofingMap& map)
         entry["height"] = 0;
         entry["sheetWidth"] = sheetW;
         entry["sheetHeight"] = sheetH;
+        entry["sourcePage"] = srcPage;
         m_pages.append(entry);
     }
 
@@ -310,18 +315,25 @@ bool ProofingMagnifierModel::ensurePageRendered(int32_t index)
 
     const int32_t sheetW = entry.value("sheetWidth").toInt();
     const int32_t sheetH = entry.value("sheetHeight").toInt();
+    //! Render the REAL source page (sourcePage), not the ordinal index, so a non-page-1 range import magnifies the right
+    //! page of the source PDF/image. Falls back to the ordinal when the placeholder carries none.
+    const int32_t srcPage = entry.value("sourcePage").isValid() ? entry.value("sourcePage").toInt() : index;
 
-    const QImage img = renderPageImage(index, sheetW, sheetH);
+    const QImage img = renderPageImage(index, sheetW, sheetH, srcPage);
     if (img.isNull())
     {
         return false;
     }
 
-    const QVariantMap filled = savePageEntry(img, index, sheetW, sheetH);
+    QVariantMap filled = savePageEntry(img, index, sheetW, sheetH);
     if (filled.isEmpty())
     {
         return false;
     }
+
+    //! savePageEntry rebuilds the entry and drops the placeholder's sourcePage -- carry it across so a later re-render still
+    //! targets the real source page (consistency with the band; the magnifier has no page-number header to misreport).
+    filled["sourcePage"] = entry.value("sourcePage");
 
     m_pages[index] = filled;
 
@@ -333,12 +345,15 @@ bool ProofingMagnifierModel::ensurePageRendered(int32_t index)
     return true;
 }
 
-QImage ProofingMagnifierModel::renderPageImage(int32_t index, int32_t sheetW, int32_t sheetH) const
+QImage ProofingMagnifierModel::renderPageImage(int32_t index, int32_t sheetW, int32_t sheetH, int32_t sourcePage) const
 {
     if (index < 0 || index >= m_pageCount)
     {
         return QImage();
     }
+
+    //! sourcePage is the real page of the loaded source to render (index is only the ordinal placeholder slot / guard key).
+    const int32_t srcPage = sourcePage >= 0 ? sourcePage : index;
 
     if (m_sourceIsPdf)
     {
@@ -347,7 +362,7 @@ QImage ProofingMagnifierModel::renderPageImage(int32_t index, int32_t sheetW, in
             return QImage();
         }
 
-        const QSizeF pts = m_pdfDoc->pagePointSize(index);
+        const QSizeF pts = m_pdfDoc->pagePointSize(srcPage);
         if (pts.width() <= 0.0 || pts.height() <= 0.0)
         {
             return QImage();
@@ -371,20 +386,20 @@ QImage ProofingMagnifierModel::renderPageImage(int32_t index, int32_t sheetW, in
         }
 
         QPdfDocumentRenderOptions options;
-        const QImage rendered = m_pdfDoc->render(index, QSize(std::max<int32_t>(1, w), std::max<int32_t>(1, h)), options);
+        const QImage rendered = m_pdfDoc->render(srcPage, QSize(std::max<int32_t>(1, w), std::max<int32_t>(1, h)), options);
         if (rendered.isNull())
         {
-            LOGW() << "Reprise: proofing magnifier: PDF page " << index << " rendered empty";
+            LOGW() << "Reprise: proofing magnifier: PDF page " << srcPage << " rendered empty";
         }
 
         return rendered;
     }
 
-    //! Image source: re-open the reader and walk to frame `index` (single-frame files return frame 0). imageCount() first
+    //! Image source: re-open the reader and walk to the source frame (single-frame files return frame 0). imageCount() first
     //! primes qtiff's directory count so jumpToNextImage() walks a multi-frame TIFF (the multi-frame TIFF idiom).
     QImageReader reader(m_sourcePath);
     (void)reader.imageCount();
-    for (int32_t i = 0; i < index; ++i)
+    for (int32_t i = 0; i < srcPage; ++i)
     {
         if (!reader.jumpToNextImage())
         {
@@ -395,7 +410,7 @@ QImage ProofingMagnifierModel::renderPageImage(int32_t index, int32_t sheetW, in
     const QImage frame = reader.read();
     if (frame.isNull())
     {
-        LOGW() << "Reprise: proofing magnifier: image frame " << index << " could not be read from " << m_sourcePath;
+        LOGW() << "Reprise: proofing magnifier: image frame " << srcPage << " could not be read from " << m_sourcePath;
     }
 
     return frame;

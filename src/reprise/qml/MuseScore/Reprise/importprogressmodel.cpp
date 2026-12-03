@@ -22,13 +22,18 @@
 
 #include "importprogressmodel.h"
 
+#include <cstdint>
+#include <set>
 #include <vector>
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImageReader>
+#include <QStringList>
 #include <QTimer>
 #include <QUrl>
+#include <QtPdf/QPdfDocument>
 
 #include "global/translation.h"
 #include "global/log.h"
@@ -171,7 +176,7 @@ void ImportProgressModel::load(const QString& pdfPath, const QString& pages, int
     m_sourcePath = pdfPath;
     m_pages = pages;
     m_dpi = dpi;
-    m_pagesLabel = formatPagesLabel(pages);
+    m_pagesLabel = formatPagesLabel(pages, sourcePageCount(pdfPath));
     //! Retain the recognition options for the .repr manifest's import-provenance block (auto-save-on-import).
     m_recognizeText = recognizeText;
     m_language = language.trimmed().isEmpty() ? QString("eng") : language.trimmed();
@@ -241,7 +246,14 @@ void ImportProgressModel::startRecognition(const QString& inputPath)
     //! image import inputPath == m_sourcePath, so inputWasDeskewed is correctly false.
     m_runner->setRetryContext(io::path_t(m_sourcePath), inputPath != m_sourcePath);
 
-    const bool started = m_runner->start(io::path_t(inputPath), m_pages, m_dpi, options);
+    //! PART A fix: a DESKEWED selected-pages PDF already contains ONLY the selected pages, renumbered 1..n -- so passing the
+    //! ORIGINAL page numbers via '-sheets' (e.g. "5" on a now-1-page render) would select a sheet that no longer exists and
+    //! recognise the wrong page / nothing. Feed Audiveris 'all' for a deskewed input (process every page it holds, which ARE
+    //! the selected pages); the original input keeps the real page selection. Same deskew test as setRetryContext above.
+    const bool inputIsDeskewed = (inputPath != m_sourcePath);
+    const QString recognitionPages = inputIsDeskewed ? QString("all") : m_pages;
+
+    const bool started = m_runner->start(io::path_t(inputPath), recognitionPages, m_dpi, options);
     if (!started)
     {
         //! FIX 2: route to the dedicated error window (deferred, so the popup finishes constructing first).
@@ -442,19 +454,114 @@ void ImportProgressModel::onRunnerRetrying()
     emit retryNoticeChanged();
 }
 
-QString ImportProgressModel::formatPagesLabel(const QString& pages) const
+QString ImportProgressModel::formatPagesLabel(const QString& pages, int totalPages) const
 {
     const QString trimmed = pages.trimmed();
+
+    //! ALL pages -> "Pages: 1-N" once the source page count is known; a plain "All pages" when it could not be read.
     if (trimmed.isEmpty() || trimmed.compare("all", Qt::CaseInsensitive) == 0)
     {
-        return muse::qtrc("reprise", "all pages");
+        if (totalPages > 0)
+        {
+            return muse::qtrc("reprise", "Pages: 1-%1").arg(totalPages);
+        }
+
+        return muse::qtrc("reprise", "All pages");
     }
 
-    //! Display hyphenated ranges with an en-dash ("1-3" -> "1<U+2013>3"); comma lists are left as-is.
-    QString display = trimmed;
-    display.replace('-', QChar(0x2013));
+    //! Parse the selection into a sorted, unique set of 1-based page numbers so the label reflects the REAL selected source
+    //! page(s) -- singular "Page: N" for one, "Pages: A-B" for a contiguous run, a comma list otherwise -- not a 0-based ordinal.
+    std::set<int32_t> pageSet;
+    const QStringList tokens = trimmed.split(',', Qt::SkipEmptyParts);
+    for (const QString& rawToken : tokens)
+    {
+        const QString token = rawToken.trimmed();
+        if (token.isEmpty())
+        {
+            continue;
+        }
 
-    return muse::qtrc("reprise", "pages %1").arg(display);
+        const int32_t dash = token.indexOf('-');
+        if (dash > 0)
+        {
+            bool okLo = false;
+            bool okHi = false;
+            const int32_t lo = token.left(dash).trimmed().toInt(&okLo);
+            const int32_t hi = token.mid(dash + 1).trimmed().toInt(&okHi);
+            if (okLo && okHi && lo >= 1 && hi >= lo)
+            {
+                for (int32_t n = lo; n <= hi; ++n)
+                {
+                    pageSet.insert(n);
+                }
+            }
+        }
+        else
+        {
+            bool ok = false;
+            const int32_t n = token.toInt(&ok);
+            if (ok && n >= 1)
+            {
+                pageSet.insert(n);
+            }
+        }
+    }
+
+    //! Unparseable selection -> show it verbatim with the plural label (never crash on a hand-typed range).
+    if (pageSet.empty())
+    {
+        return muse::qtrc("reprise", "Pages: %1").arg(trimmed);
+    }
+
+    if (pageSet.size() == 1)
+    {
+        return muse::qtrc("reprise", "Page: %1").arg(*pageSet.begin());
+    }
+
+    const int32_t lo = *pageSet.begin();
+    const int32_t hi = *pageSet.rbegin();
+    //! A contiguous ascending run -> "Pages: A-B"; a sparse set -> an explicit "Pages: a, b, c" list.
+    if (static_cast<int32_t>(pageSet.size()) == (hi - lo + 1))
+    {
+        return muse::qtrc("reprise", "Pages: %1-%2").arg(lo).arg(hi);
+    }
+
+    QStringList parts;
+    for (int32_t p : pageSet)
+    {
+        parts << QString::number(p);
+    }
+
+    return muse::qtrc("reprise", "Pages: %1").arg(parts.join(", "));
+}
+
+int ImportProgressModel::sourcePageCount(const QString& path) const
+{
+    if (path.isEmpty())
+    {
+        return 0;
+    }
+
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    if (suffix == "pdf")
+    {
+        QPdfDocument doc;
+        if (doc.load(path) == QPdfDocument::Error::None && doc.status() == QPdfDocument::Status::Ready)
+        {
+            const int n = doc.pageCount();
+
+            return n > 0 ? n : 0;
+        }
+
+        return 0;
+    }
+
+    //! Image (incl. multi-frame TIFF): imageCount() primes qtiff's directory count and returns the frame count (1 for a
+    //! plain single-frame image). 0 reported -> treat a real file as a single page.
+    QImageReader reader(path);
+    const int n = reader.imageCount();
+
+    return n > 0 ? n : 1;
 }
 
 void ImportProgressModel::updateDoneLine()
@@ -575,7 +682,13 @@ void ImportProgressModel::openImported(const QString& outputPath)
             //! m_sourcePath only if it is somehow empty. (The .repr save path below is PART 2 and still uses m_sourcePath.)
             const QString scanPath = m_runner->consumedInputPath().toQString();
             const QString proofingSource = scanPath.isEmpty() ? m_sourcePath : scanPath;
-            const ProofingMap pmap = ProofingMapBuilder::buildFromOmr(omrPath, proofingSource, m_dpi, outputPath);
+            //! PART A fix: a DESKEWED selected-pages render holds ONLY the selected pages (renumbered 0..n-1), the ORIGINAL
+            //! holds every page -- so buildFromOmr must know which, to set each sheet's sourcePage (render ordinal vs real
+            //! sheet#-1). The deskew case is exactly consumedInputPath != the original m_sourcePath (same test as the .repr
+            //! dual-storage + setRetryContext below).
+            const bool sourceIsDeskewedSubset = (!scanPath.isEmpty() && scanPath != m_sourcePath);
+            const ProofingMap pmap = ProofingMapBuilder::buildFromOmr(omrPath, proofingSource, m_dpi, outputPath,
+                                                                      sourceIsDeskewedSubset);
             if (pmap.valid)
             {
                 proofingMapService()->setMap(pmap);

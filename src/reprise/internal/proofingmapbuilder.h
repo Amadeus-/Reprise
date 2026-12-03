@@ -45,8 +45,12 @@ public:
     //! matching each pitched MusicXML note to its Audiveris <head> pixel box (Phase B1; see buildNoteBoxes). Returns a
     //! map with valid=false on ANY failure of the measure-rect parse (unreadable .omr, no sheets); the note-box build is
     //! independently best-effort (an empty notes vector on failure) and never affects valid. Capture never blocks import.
+    //! sourceIsDeskewedSubset = the sourcePath PDF is a DESKEWED render containing ONLY the selected pages (renumbered
+    //! 0..n-1), NOT the original full scan -- set when consumedInputPath != the original. It decides each page's
+    //! ProofingPageInfo::sourcePage: the ordinal i for a deskewed subset, else the real Audiveris sheet#-1 (so the band
+    //! renders the correct page of the original PDF on a non-page-1 range import). The map-lookup index stays the ordinal.
     static ProofingMap buildFromOmr(const QString& omrPath, const QString& sourcePath, int32_t dpi,
-                                    const QString& rawMusicXmlPath = QString());
+                                    const QString& rawMusicXmlPath = QString(), bool sourceIsDeskewedSubset = false);
 
     //! Build ProofingMap::notes: one head box per recognised note, keyed by a runtime-computable identity. The .omr
     //! supplies per-<head> pixel bounds + the chord/voice/measure structure; the pre-strip Audiveris MusicXML supplies

@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.19.8] — 2026-12-03
+
+### Fixed
+- **The proofing band and the "Recognizing sheet music" window now show the real page number.** When you imported specific pages of a multi-page PDF (for example page 5, or pages 6-8), the proofing band and magnifier showed the wrong page (page 1, or pages 1-3) and the progress window read "pages 1" regardless. Reprise now tracks each page's real source-page number, so the band header, the magnifier, and the progress label all show the actual page(s) - "Page: 5", "Pages: 6-8", or "Pages: 1-10" - and the correct page is remembered when you reopen a saved project.
+
 ## [0.19.7] — 2026-12-02
 
 ### Fixed

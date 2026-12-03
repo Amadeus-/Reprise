@@ -103,15 +103,20 @@ Rectangle {
             }
 
             StyledTextLabel {
-                //! "Page X of N" while a page is shown, plus the followed measure once a measure is selected.
+                //! "Page N" (the REAL source page the band is showing), plus the followed measure once one is selected.
                 text: {
-                    let n = bandModel.pages.length
+                    let pages = bandModel.pages
+                    let n = pages.length
                     if (n <= 0) {
                         return ""
                     }
 
-                    let pageNo = (bandModel.currentPageIndex >= 0 ? bandModel.currentPageIndex : 0) + 1
-                    let base = qsTrc("reprise", "Page %1 of %2").arg(pageNo).arg(n)
+                    let idx = bandModel.currentPageIndex >= 0 ? bandModel.currentPageIndex : 0
+                    let entry = (idx >= 0 && idx < n) ? pages[idx] : null
+                    //! Show the REAL source page (sourcePage, 0-based) + 1, NOT the band ordinal, so a non-page-1 range import
+                    //! reads e.g. "Page 5" instead of "Page 1". Falls back to the ordinal when an (older) entry has no sourcePage.
+                    let realPage = (entry && entry.sourcePage !== undefined) ? (entry.sourcePage + 1) : (idx + 1)
+                    let base = qsTrc("reprise", "Page %1").arg(realPage)
                     if (bandModel.hasCurrent) {
                         base += qsTrc("reprise", " · measure %1").arg(bandModel.currentMeasure + 1)
                     }

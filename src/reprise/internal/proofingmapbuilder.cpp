@@ -785,7 +785,7 @@ void parseRawMusicXml(const ByteArray& bytes, std::vector<MxlNote>& notes, std::
 }
 
 ProofingMap ProofingMapBuilder::buildFromOmr(const QString& omrPath, const QString& sourcePath, int32_t dpi,
-                                             const QString& rawMusicXmlPath)
+                                             const QString& rawMusicXmlPath, bool sourceIsDeskewedSubset)
 {
     ProofingMap map;
     map.sourcePath = sourcePath.toStdString();
@@ -845,6 +845,13 @@ ProofingMap ProofingMapBuilder::buildFromOmr(const QString& omrPath, const QStri
 
         ProofingPageInfo page;
         parseSheet(bytes, static_cast<int32_t>(i), dpi, page, map.measures, nextGlobalIndex);
+
+        //! sourcePage = which page of map.sourcePath's PDF/image to RENDER for this sheet. parseSheet set page.index = i
+        //! (the ordinal, kept as the map-lookup key). For a DESKEWED selected-pages PDF the render holds ONLY the selected
+        //! pages at 0..n-1 (Audiveris was fed 'all'), so render the ordinal i. For the ORIGINAL full PDF Audiveris was given
+        //! -sheets with the REAL page numbers and the .omr carries the real sheet number (sheets[i].number, 1-based), so
+        //! render sheet#-1 -- fixing a non-page-1 range import that otherwise rendered the leading pages (page 5 -> page 1).
+        page.sourcePage = sourceIsDeskewedSubset ? static_cast<int32_t>(i) : std::max(0, sheets[i].number - 1);
         map.pages.push_back(page);
     }
 
@@ -1021,8 +1028,8 @@ void ProofingMapBuilder::logMap(const ProofingMap& map)
 
     for (const ProofingPageInfo& p : map.pages)
     {
-        LOGI() << "proofing-map: page=" << p.index << " image=" << p.imageWidth << "x" << p.imageHeight
-               << " dpi=" << p.dpi;
+        LOGI() << "proofing-map: page=" << p.index << " sourcePage=" << p.sourcePage << " image=" << p.imageWidth << "x"
+               << p.imageHeight << " dpi=" << p.dpi;
     }
 
     for (const ProofingMeasureRect& m : map.measures)

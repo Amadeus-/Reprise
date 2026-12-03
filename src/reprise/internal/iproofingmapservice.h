@@ -34,7 +34,11 @@ namespace mu::reprise {
 //! (the space every measure rect is expressed in), and the DPI the sheet was rasterised / recognised at.
 struct ProofingPageInfo
 {
-    int32_t index = 0;          //! 0-based sheet index (sheet #1 -> 0)
+    int32_t index = 0;          //! 0-based ORDINAL sheet index (recognised sheet 1 -> 0); the map-lookup key for the rects
+    int32_t sourcePage = 0;     //! 0-based page in map.sourcePath's PDF/image to RENDER for this sheet. On a non-page-1
+                                //! range import the ordinal != the real page, so this carries the real one: = Audiveris
+                                //! sheet#-1 for the ORIGINAL full PDF; = index (ordinal) for a DESKEWED selected-pages PDF
+                                //! (which already holds only the selected pages at 0..n-1). Old .repr: defaults to index.
     int32_t imageWidth = 0;     //! sheet-image width in pixels (Audiveris <picture width>)
     int32_t imageHeight = 0;    //! sheet-image height in pixels (Audiveris <picture height>)
     int32_t dpi = 0;            //! the import/raster DPI (0 when unknown)
