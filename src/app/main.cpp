@@ -203,6 +203,16 @@ int main(int argc, char** argv)
     opt->runMode = IApplication::RunMode::GuiApp;
 #endif
 
+    //! Reprise dev test mode: a headless capture instance shows NO top-level window on screen -- the main window is hidden
+    //! (REPRISE_TEST_MODE, acted on in startupwindowmodel.cpp), the splash is suppressed (guiapp.cpp showSplash) and the fork
+    //! dialogs are parked off any physical screen the instant they open (in their QML). With nothing ever visibly shown, Qt's default
+    //! quit-on-last-window-closed would terminate the instance shortly after startup, so it is disabled here to keep the
+    //! instance alive for an MCP/capture session to drive (the controlling session shuts it down explicitly). Guarded by the
+    //! same env var, so a normal launch keeps Qt's standard quit-on-last-window-closed behaviour.
+    if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE")) {
+        QGuiApplication::setQuitOnLastWindowClosed(false);
+    }
+
     // ====================================================
     // Setup application
     // ====================================================

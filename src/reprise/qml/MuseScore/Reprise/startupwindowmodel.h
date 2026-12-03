@@ -23,6 +23,7 @@
 #pragma once
 
 #include <QObject>
+#include <QQuickWindow>
 #include <qqmlintegration.h>
 
 #include "modularity/ioc.h"
@@ -56,6 +57,12 @@ public:
     //! window geometry was persisted (first launch), show the main window maximized; otherwise leave the restored geometry
     //! alone. Safe to call on every pageLoaded -- it no-ops after the first decision.
     Q_INVOKABLE void maximizeOnFirstLaunchIfNeeded();
+
+    //! Reprise dev test mode PRE-SHOW suppression. Called from the platform Main.qml Component.onCompleted immediately AFTER
+    //! window.init() (DockWindow::restoreGeometry), while the main window is still hidden and BEFORE muse maps it with its
+    //! single setVisible(true). In REPRISE_TEST_MODE it clears any restored maximized/fullscreen state and parks the window
+    //! off every physical screen, so muse's first show never maps a visible frame -- the launch-flash fix. No-op otherwise.
+    Q_INVOKABLE void hideForTestModeBeforeShow(QQuickWindow* window);
 
 private:
     bool m_handled = false;

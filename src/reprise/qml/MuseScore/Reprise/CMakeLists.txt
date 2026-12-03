@@ -40,6 +40,8 @@ qt_add_qml_module(reprise_qml
         problemmeasurehighlightmodel.h
         startupwindowmodel.cpp
         startupwindowmodel.h
+        reprisetestmode.cpp
+        reprisetestmode.h
     QML_FILES
         ImportPdfOptionsDialog.qml
         ImportProgressDialog.qml

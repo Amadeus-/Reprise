@@ -26,9 +26,17 @@ import QtQuick.Window
 import Muse.Ui
 import Muse.UiComponents
 import MuseScore.AppShell
+import MuseScore.Reprise
 
 AppWindow {
     id: root
+
+    //! Reprise dev test mode: clears the just-restored maximized state + parks the window off-screen BEFORE muse's first
+    //! setVisible(true), so a headless --test capture instance never flashes the main window on screen (no-op otherwise).
+    //! REPRISE DIVERGENCE (src\appshell).
+    StartupWindowModel {
+        id: startupWindowGuard
+    }
 
     function toggleMaximized() {
         if (root.visibility === Window.Maximized) {
@@ -46,6 +54,9 @@ AppWindow {
 
     Component.onCompleted: {
         window.init()
+
+        //! Reprise test mode only: suppress the window BEFORE muse maps it (see startupWindowGuard above).
+        startupWindowGuard.hideForTestModeBeforeShow(root)
     }
 
     AppTitleBar {

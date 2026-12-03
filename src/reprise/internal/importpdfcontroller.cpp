@@ -26,17 +26,22 @@
 #include <set>
 
 #include <QByteArray>
+#include <QtGlobal>
 #include <QEventLoop>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QImage>
 #include <QImageReader>
+#include <QScreen>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaObject>
 #include <QPointer>
+#include <QQuickItem>
+#include <QQuickView>
 #include <QQuickWindow>
 #include <QSize>
 #include <QString>
@@ -70,6 +75,7 @@
 #include "project/projectcommands.h"
 
 #include "pdfresolutiondetector.h"
+#include "capturecontentvisibleguard.h"
 
 using namespace mu;
 using namespace mu::reprise;
@@ -1607,6 +1613,18 @@ void ImportPdfController::showRecognitionError()
 
     closeProgressPopup();
 
+    //! REPRISE_TEST_MODE (--test / headless capture): never pop the "Recognition failed" window on the user's screen. It is a
+    //! purely informational dialog with no view-model to drive the import, and the same failure was already recorded in the
+    //! progress-tracker snapshot (readable via reprise.get-import-errors), so a headless caller loses nothing. Log it here
+    //! instead of showing it. No muse\ edit -- this is the reprise-own open site. REPRISE DIVERGENCE (src\reprise).
+    if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE"))
+    {
+        LOGW() << "Reprise (test mode): recognition failed, error window suppressed. message=" << QString::fromStdString(snap.error)
+               << " details=" << QString::fromStdString(snap.details) << " logFile=" << QString::fromStdString(snap.logFilePath);
+
+        return;
+    }
+
     UriQuery query("musescore://reprise/importpdf/error");
     query.addParam("message", Val(snap.error));
     query.addParam("details", Val(snap.details));
@@ -1815,10 +1833,16 @@ muse::RetVal<CaptureImportDialogCommand::Output> ImportPdfController::captureImp
         return RV::make_ok(out);
     }
 
-    //! A couple more pumps so the first frame is fully rendered before the grab.
-    spin(120);
+    //! Content is hidden by default in test mode; show it for the grab only (guard restores on scope exit).
+    QImage img;
+    {
+        CaptureContentVisibleGuard contentGuard(dlg);
 
-    QImage img = dlg->grabWindow();
+        //! A couple more pumps so the first frame is fully rendered before the grab.
+        spin(120);
+
+        img = dlg->grabWindow();
+    }
 
     //! Close the dialog and FULLY settle it before returning -- the core of the second-call-crash fix. Closing the
     //! grabbed QQuickWindow directly (forceCloseAndSettle) pops it off the interactive stack and drains its deferred
@@ -2015,10 +2039,16 @@ muse::RetVal<CaptureConfirmDialogCommand::Output> ImportPdfController::captureCo
         return RV::make_ok(out);
     }
 
-    //! A few more pumps so the tab content is fully laid out before the grab.
-    spin(200);
+    //! Content is hidden by default in test mode; show it for the grab only (guard restores on scope exit).
+    QImage img;
+    {
+        CaptureContentVisibleGuard contentGuard(dlg);
 
-    QImage img = dlg->grabWindow();
+        //! A few more pumps so the tab content is fully laid out before the grab.
+        spin(200);
+
+        img = dlg->grabWindow();
+    }
 
     forceCloseAndSettle(query, dlg);
 
@@ -2113,7 +2143,23 @@ muse::RetVal<ListDialogsCommand::Output> ImportPdfController::listDialogs() cons
         }
 
         out.topWindowTitle = tw->title().toStdString();
-        out.topWindowVisible = tw->isVisible();
+        //! "Visible" here means ACTUALLY visible to a user on screen, not merely logically shown: the window must be shown,
+        //! non-transparent (opacity > 0), AND its geometry must land on a real screen. In REPRISE_TEST_MODE the fork dialogs
+        //! are parked off any physical screen (and the main window is hidden), so they report NOT visible even though they stay
+        //! logically shown + exposed for the software-backend capture grab (see RepriseTestMode + the dialogs' offscreen-on-open
+        //! Connections). So this field is the authoritative "is anything on screen" check for a headless verify; in a normal
+        //! run the window is centred + opaque, so it is unchanged.
+        bool topOnScreen = false;
+        const QRect topGeom = tw->geometry();
+        for (const QScreen* scr : QGuiApplication::screens())
+        {
+            if (scr && scr->geometry().intersects(topGeom))
+            {
+                topOnScreen = true;
+                break;
+            }
+        }
+        out.topWindowVisible = tw->isVisible() && tw->opacity() > 0.0 && topOnScreen;
 
         QWindow* mw = mainWindow() ? mainWindow()->qWindow() : nullptr;
         out.topIsMainWindow = (tw == mw);

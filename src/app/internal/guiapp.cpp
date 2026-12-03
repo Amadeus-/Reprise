@@ -1,6 +1,7 @@
 #include "guiapp.h"
 
 #include <QCoreApplication>
+#include <QtGlobal>
 
 #include "modularity/ioc.h"
 #include "appshell/internal/istartupscenario.h"
@@ -59,6 +60,14 @@ MuseScoreGuiApp::SplashConfig MuseScoreGuiApp::splashConfig(const std::shared_pt
 void MuseScoreGuiApp::showSplash()
 {
 #ifdef MUE_ENABLE_SPLASHSCREEN
+    //! Reprise dev test mode (--test / --headless-capture, signalled via REPRISE_TEST_MODE in src\app\main.cpp): never create
+    //! or show the splash -- a headless MCP capture instance must put NOTHING on screen. The main window is hidden in
+    //! startupwindowmodel.cpp and the fork dialogs render fully transparent; the splash is the one remaining top-level window,
+    //! so it is suppressed at its source here (reprise-own src\app; muse stays pristine). REPRISE DIVERGENCE (src\app).
+    if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE")) {
+        return;
+    }
+
     SplashConfig cfg = splashConfig(m_appOptions);
     if (cfg.type == SplashScreen::Default) {
         m_splashScreen = new SplashScreen(SplashScreen::Default);
@@ -70,6 +79,12 @@ void MuseScoreGuiApp::showSplash()
 void MuseScoreGuiApp::showContextSplash(const muse::modularity::ContextPtr& ctxId)
 {
  #ifdef MUE_ENABLE_SPLASHSCREEN
+    //! Reprise dev test mode: same splash suppression as showSplash() -- a per-context (new-instance / open-file) splash must
+    //! not flash on screen during a headless capture session either.
+    if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE")) {
+        return;
+    }
+
     SplashConfig cfg = splashConfig(contextData(ctxId).options);
     if (cfg.type == SplashScreen::ForNewInstance) {
         m_splashScreen = new SplashScreen(cfg.type, cfg.forNewScore, cfg.openingFileName);

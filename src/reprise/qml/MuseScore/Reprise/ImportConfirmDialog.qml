@@ -82,6 +82,12 @@ StyledDialogView {
     frameless: true
     closeOnEscape: true
 
+    //! REPRISE_TEST_MODE: open with NO focus activation -- WindowView::showView() (windowview.cpp) then sets
+    //! Qt::WindowDoesNotAcceptFocus BEFORE the first show and skips its post-show forceActiveFocus(), so a headless --test
+    //! instance never raises this dialog or steals the user's foreground. Default (activate as normal) outside test mode.
+    //! REPRISE DIVERGENCE (src\reprise).
+    openPolicies: repriseTest.active ? WindowView.NoActivateFocus : WindowView.Default
+
     //! The view-model: reads the detected basics off the now-current, just-opened score on load(), and holds the user's EDITED
     //! values via two-way-bound properties. applyAndContinue()/cancel() release the modal guard + close (score-apply = inc 4).
     ImportConfirmModel {
@@ -101,6 +107,24 @@ StyledDialogView {
     }
 
     Component.onCompleted: {
+        //! REPRISE_TEST_MODE (headless MCP capture): render this top-level fork window FULLY TRANSPARENT (window opacity 0) so
+        //! it NEVER appears on screen or flashes during a capture session, yet stays logically shown + exposed so the software-
+        //! backend QQuickWindow grab (capture-confirm-dialog) still renders it. Opacity is set BEFORE the first show
+        //! (WindowView::showView never touches it) -> zero visible frame; an offscreen move would be overwritten by showView's
+        //! setGeometry, and setVisible(false) would fail the capture path's isVisible() && isExposed() wait. Mirrors the hidden
+        //! main window (startupwindowmodel.cpp) for the window class that hook does not cover. REPRISE DIVERGENCE (src\reprise).
+        if (repriseTest.active && root.window) {
+            root.window.opacity = 0
+            root.window.x = -32000
+            root.window.y = -32000
+
+            //! Frameless/per-pixel-alpha: window opacity is a no-op, so hide the content item outright (never paints a frame).
+            //! The capture-confirm-dialog grab re-enables it for the grab only (importpdfcontroller.cpp).
+            if (root.contentItem) {
+                root.contentItem.visible = false
+            }
+        }
+
         confirmModel.load()
         //! Seed the model's mirror from the (possibly initialTab-driven) display tab, so confirm-get-state reads the right
         //! tab even before any switch.
@@ -110,6 +134,33 @@ StyledDialogView {
     //! Reused only for its Copy-to-clipboard helper on the skipped-pages banner (QtQuick has no clipboard binding).
     ImportErrorModel {
         id: copyModel
+    }
+
+    //! Headless-capture window-suppression flag (see reprisetestmode.h + the Component.onCompleted above).
+    RepriseTestMode {
+        id: repriseTest
+    }
+
+    //! REPRISE_TEST_MODE: pin this dialog's window off any physical screen for its whole life. WindowView::showView()
+    //! (windowview.cpp doOpen) sets the centred geometry and shows the window on the SAME synchronous call stack, emitting
+    //! opened() only AFTER the show -- so moving it offscreen in onOpened alone lands too late (a one-frame centre flash).
+    //! Clamping on the window's OWN x/y change instead fires the instant showView's setGeometry moves it on-screen and yanks
+    //! it straight back to -32000, so it is never left centred. The CONTENT stays visible (unlike the progress popup): this
+    //! dialog MUST render for the software-backend grab (capture-confirm-dialog) and stay drivable (confirm-set-field /
+    //! get-state / dismiss). Pinned for the process lifetime (test mode is constant). REPRISE DIVERGENCE (src\reprise).
+    Connections {
+        target: root.window
+        enabled: repriseTest.active
+        function onXChanged() {
+            if (root.window.x !== -32000) {
+                root.window.x = -32000
+            }
+        }
+        function onYChanged() {
+            if (root.window.y !== -32000) {
+                root.window.y = -32000
+            }
+        }
     }
 
     //! A4 (R2 real fix): the muse nav framework binds Tab to "next PANEL" (arrow keys move between controls WITHIN one panel),

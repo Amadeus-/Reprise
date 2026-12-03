@@ -118,6 +118,58 @@ StyledDialogView {
 
     modal: true
 
+    //! REPRISE_TEST_MODE: open with NO focus activation -- WindowView::showView() (windowview.cpp) then sets
+    //! Qt::WindowDoesNotAcceptFocus BEFORE the first show and skips its post-show forceActiveFocus(), so a headless --test
+    //! instance never raises this dialog or steals the user's foreground. Default (activate as normal) outside test mode.
+    //! REPRISE DIVERGENCE (src\reprise).
+    openPolicies: repriseTest.active ? WindowView.NoActivateFocus : WindowView.Default
+
+    //! Headless-capture window-suppression flag (see reprisetestmode.h + the Component.onCompleted below).
+    RepriseTestMode {
+        id: repriseTest
+    }
+
+    //! REPRISE_TEST_MODE: pin this dialog's window off any physical screen for its whole life. WindowView::showView()
+    //! (windowview.cpp doOpen) sets the centred geometry and shows the window on the SAME synchronous call stack, emitting
+    //! opened() only AFTER the show -- so moving it offscreen in onOpened alone lands too late (a one-frame centre flash).
+    //! Clamping on the window's OWN x/y change instead fires the instant showView's setGeometry moves it on-screen and yanks
+    //! it straight back to -32000, so it is never left centred. The CONTENT stays visible: this dialog MUST render for the
+    //! software-backend grab (capture-import-dialog). Pinned for the process lifetime (test mode is constant). REPRISE
+    //! DIVERGENCE (src\reprise).
+    Connections {
+        target: root.window
+        enabled: repriseTest.active
+        function onXChanged() {
+            if (root.window.x !== -32000) {
+                root.window.x = -32000
+            }
+        }
+        function onYChanged() {
+            if (root.window.y !== -32000) {
+                root.window.y = -32000
+            }
+        }
+    }
+
+    Component.onCompleted: {
+        //! REPRISE_TEST_MODE (headless MCP capture): keep this top-level fork window off the user's screen while it stays
+        //! logically shown + exposed so the software-backend QQuickWindow grab (capture-import-dialog) still renders it. The
+        //! offscreen park (reinforced by the x/y clamp above) is what guarantees it is never seen; opacity 0 is a harmless belt.
+        //! Mirrors the hidden main window (startupwindowmodel.cpp) for the window class that hook does not cover. REPRISE
+        //! DIVERGENCE (src\reprise).
+        if (repriseTest.active && root.window) {
+            root.window.opacity = 0
+            root.window.x = -32000
+            root.window.y = -32000
+
+            //! Frameless/per-pixel-alpha: window opacity is a no-op, so hide the content item outright (never paints a frame).
+            //! The capture-import-dialog grab re-enables it for the grab only (importpdfcontroller.cpp).
+            if (root.contentItem) {
+                root.contentItem.visible = false
+            }
+        }
+    }
+
     //! The quality tier the control is currently on. Seeded by snapping the incoming "tier" (defensive: a stored
     //! free-form scanResolution like 350 must map to the nearest tier, never be assumed to already be 200/300/400).
     property int selectedTier: root.snapTier(root.tier)

@@ -79,6 +79,12 @@ StyledDialogView {
     //! A run is only ended by Cancel / Close / the header X -- never by a stray Escape that would orphan Audiveris.
     closeOnEscape: false
 
+    //! REPRISE_TEST_MODE: open with NO focus activation -- WindowView::showView() (windowview.cpp) then sets
+    //! Qt::WindowDoesNotAcceptFocus BEFORE the first show and skips its post-show forceActiveFocus(), so a headless --test
+    //! instance never raises this popup or steals the user's foreground. Default (activate as normal) outside test mode.
+    //! REPRISE DIVERGENCE (src\reprise).
+    openPolicies: repriseTest.active ? WindowView.NoActivateFocus : WindowView.Default
+
     ImportProgressModel {
         id: progressModel
 
@@ -94,7 +100,50 @@ StyledDialogView {
         id: clipboard
     }
 
+    //! Headless-capture window-suppression flag (see reprisetestmode.h + the Component.onCompleted below).
+    RepriseTestMode {
+        id: repriseTest
+    }
+
+    //! REPRISE_TEST_MODE: pin this popup's window off any physical screen for its whole life. WindowView::showView()
+    //! (windowview.cpp doOpen) sets the centred geometry and shows the window on the SAME synchronous call stack, emitting
+    //! opened() only AFTER the show -- so moving it offscreen in onOpened alone lands too late (a one-frame centre flash,
+    //! which was the bug). Clamping on the window's OWN x/y change instead fires the instant showView's setGeometry moves it
+    //! on-screen and yanks it straight back to -32000, so it is never left centred. (Content is also hidden outright in
+    //! Component.onCompleted -- this popup is never captured -- so not even that instant paints anything.) Pinned for the
+    //! process lifetime (test mode is constant). REPRISE DIVERGENCE (src\reprise).
+    Connections {
+        target: root.window
+        enabled: repriseTest.active
+        function onXChanged() {
+            if (root.window.x !== -32000) {
+                root.window.x = -32000
+            }
+        }
+        function onYChanged() {
+            if (root.window.y !== -32000) {
+                root.window.y = -32000
+            }
+        }
+    }
+
     Component.onCompleted: {
+        //! REPRISE_TEST_MODE (headless MCP capture / --test): this popup must put NOTHING on the user's screen, yet it still
+        //! hosts ImportProgressModel -- the SOLE driver of the whole recognition + import (ImportProgressModel::load below) --
+        //! so the window can be neither skipped nor setVisible(false)'d (isOpened()==isVisible(), which the close/settle path
+        //! relies on). Instead: hide the content item outright so not a single frame is ever painted (this popup has no capture
+        //! tool, so blank is fine), and park the window off-screen (the x/y clamp above keeps it there). Opacity 0 is kept as a
+        //! harmless belt. Mirrors the hidden main window (startupwindowmodel.cpp). REPRISE DIVERGENCE (src\reprise).
+        if (repriseTest.active && root.window) {
+            root.window.opacity = 0
+            root.window.x = -32000
+            root.window.y = -32000
+
+            if (root.contentItem) {
+                root.contentItem.visible = false
+            }
+        }
+
         //! Hand the view-model this popup's own window, so the app-lifetime controller can close + settle it safely on
         //! the success auto-close path (avoids a bare root.hide() racing the project-open churn -> onClose double-call).
         progressModel.registerPopupWindow(root.window)

@@ -35,6 +35,7 @@ target_sources(reprise PRIVATE
     internal/importpdfcontroller.h
     internal/screenshotcontroller.cpp
     internal/screenshotcontroller.h
+    internal/capturecontentvisibleguard.h
     internal/iimportprogresstracker.h
     internal/importprogresstracker.h
     internal/mcpcuration.h

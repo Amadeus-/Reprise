@@ -23,6 +23,7 @@
 #include "startupwindowmodel.h"
 
 #include <QWindow>
+#include <QQuickWindow>
 
 #include "log.h"
 
@@ -49,11 +50,12 @@ void StartupWindowModel::maximizeOnFirstLaunchIfNeeded()
 
     //! Reprise dev test mode (the --test / --headless-capture flag, signalled via REPRISE_TEST_MODE in src\app\main.cpp): make the
     //! main window NON-DISRUPTIVE -- parked off any physical screen, no-activate, and then fully hidden -- so an MCP/capture session
-    //! never pops a window over the user's work or steals focus. By this FIRST onPageLoaded the window has already been shown once
-    //! upstream (muse GuiApplication::loadMainWindow, which stays PRISTINE), so KDDockWidgets has already read its size + device-pixel
-    //! ratio; here we only move it off-screen + hide it. The on-demand fork dialogs open their OWN windows (shown), and under the
-    //! software Quick backend the flag also sets, those dialog windows still rasterize + grab while the Windows session is locked. This
-    //! lives in reprise-owned src\ precisely so muse\ is never edited for it. REPRISE DIVERGENCE (src\appshell + src\reprise).
+    //! never pops a window over the user's work or steals focus. This is now the BELT: hideForTestModeBeforeShow() (called from the
+    //! platform Main.qml right after window.init()) already cleared the maximized state + parked the window off-screen BEFORE muse's
+    //! single setVisible(true), so nothing ever maps on-screen (the launch-flash fix). By this FIRST onPageLoaded that show has run,
+    //! so here we re-assert off-screen + no-activate and fully hide the window. The on-demand fork dialogs open their OWN windows
+    //! (shown), and under the software Quick backend the flag also sets, those dialog windows still rasterize + grab while the Windows
+    //! session is locked. This lives in reprise-owned src\ precisely so muse\ is never edited for it. REPRISE DIVERGENCE (src\appshell + src\reprise).
     if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE"))
     {
         if (window)
@@ -85,6 +87,38 @@ void StartupWindowModel::maximizeOnFirstLaunchIfNeeded()
     }
 
     window->showMaximized();
+
+    return;
+}
+
+void StartupWindowModel::hideForTestModeBeforeShow(QQuickWindow* window)
+{
+    //! Reprise dev test mode PRE-SHOW suppression (the --test / --headless-capture flag, REPRISE_TEST_MODE, set in src\app\main.cpp).
+    //! Runs from the platform Main.qml's Component.onCompleted immediately AFTER window.init() -- i.e. after DockWindow::init ->
+    //! restoreGeometry has restored the user's persisted layout (which, for a window last closed maximized, puts the window into a
+    //! MAXIMIZED state/geometry) onto the main ApplicationWindow while it is still visible:false (the AppWindow.qml default) and NOT
+    //! yet mapped. muse GuiApplication::loadMainWindow then maps it with a single window->setVisible(true) (guiapplication.cpp ~:206,
+    //! kept PRISTINE; its own comment confirms it is that explicit show -- not the restore -- that first puts the window on screen).
+    //! WITHOUT this, that first show paints a full-screen blank-white MAXIMIZED frame for one compositor frame before the too-late
+    //! onPageLoaded hide runs: the on-screen launch flash. HERE, while the window is still hidden, we clear the restored
+    //! maximized/fullscreen state (so the pending show is windowed and therefore honours an explicit position) and park the window far
+    //! off every physical screen, plus drop focus acceptance. A frameless window ignores window opacity, so OFFSCREEN + NON-MAXIMIZED
+    //! -- not opacity -- is what guarantees muse's show maps nothing visible. The onPageLoaded belt above then fully hides it. muse\ is
+    //! never touched. REPRISE DIVERGENCE (src\appshell Main.qml + src\reprise).
+    if (!qEnvironmentVariableIsSet("REPRISE_TEST_MODE"))
+    {
+        return;
+    }
+
+    if (!window)
+    {
+        LOGW() << "REPRISE_TEST_MODE: no main window to suppress before first show";
+        return;
+    }
+
+    window->setFlag(Qt::WindowDoesNotAcceptFocus, true);
+    window->setWindowStates(Qt::WindowNoState);
+    window->setPosition(-32000, -32000);
 
     return;
 }

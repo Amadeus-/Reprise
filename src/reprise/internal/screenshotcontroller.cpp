@@ -39,6 +39,8 @@
 
 #include "reprise/reprisecommands.h"
 
+#include "capturecontentvisibleguard.h"
+
 using namespace mu;
 using namespace mu::reprise;
 using namespace muse;
@@ -207,13 +209,54 @@ muse::RetVal<CaptureScreenshotCommand::Output> ScreenshotController::capture(con
             return RV::make_ok(out);
         }
 
-        //! A couple more pumps so the first frame is fully rendered before the grab.
-        spin(120);
+        //! In test mode the fork dialog's root content item is hidden by default (so no painted frame ever appears on the
+        //! user's screen); an auto-shown Confirm dialog therefore grabs fully transparent. The guard re-shows the CONTENT on
+        //! the still-offscreen window for the grab only and restores it on scope exit, mirroring ImportPdfController. The
+        //! grab path is identical outside test mode (the content is already visible, so the guard is a no-op there).
+        QImage img;
+        {
+            CaptureContentVisibleGuard contentGuard(dlg);
 
-        QImage img = dlg->grabWindow();
+            //! A couple more pumps so the re-shown content is fully rendered before the grab.
+            spin(120);
+
+            img = dlg->grabWindow();
+        }
+
         if (img.isNull())
         {
             out.error = "grab failed (dialog window not renderable?)";
+            return RV::make_ok(out);
+        }
+
+        //! Belt: a content-hidden grab yields a VALID but fully-transparent image, which isNull() does NOT catch. Scan for
+        //! any non-transparent pixel so a future blank fails loudly instead of silently saving an empty PNG.
+        auto isFullyTransparent = [](const QImage& im) -> bool
+        {
+            if (!im.hasAlphaChannel())
+            {
+                return false;
+            }
+
+            const QImage argb = im.convertToFormat(QImage::Format_ARGB32);
+            for (int32_t y = 0; y < argb.height(); ++y)
+            {
+                const QRgb* line = reinterpret_cast<const QRgb*>(argb.constScanLine(y));
+                for (int32_t x = 0; x < argb.width(); ++x)
+                {
+                    if (qAlpha(line[x]) != 0)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        };
+
+        if (isFullyTransparent(img))
+        {
+            out.error = "grab produced a fully-transparent (blank) dialog image";
             return RV::make_ok(out);
         }
 
