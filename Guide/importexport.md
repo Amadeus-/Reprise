@@ -1,6 +1,6 @@
 # MuseScore — Import / Export
 
-> **What this file is.** Scope: `src\importexport\*` — every NON-native file format (MusicXML, MIDI, Guitar Pro, MEI, MNX, Capella, BWW, BB, Overture, MuseData, TablEdit) plus the export-only modules (audio, images, lyrics, video), and the project-layer **reader/writer registry** that plugs them into open/save/export. The NATIVE `.mscz`/`.mscx`/`.mscs` read-write is NOT here — see `file-format-and-rw.md`. Source-verified against the live tree on 2026-11-08. **If this contradicts the live source, the source wins.** Start at `00-core.md`. Cites are `path:line` relative to `C:\Dev\+MuseScore+`.
+> **What this file is.** Scope: `src\importexport\*` — every NON-native file format (MusicXML, MIDI, Guitar Pro, MEI, MNX, Capella, BWW, BB, Overture, MuseData, TablEdit) plus the export-only modules (audio, images, lyrics, video), and the project-layer **reader/writer registry** that plugs them into open/save/export. The NATIVE `.mscz`/`.mscx`/`.mscs` read-write is NOT here — see `file-format-and-rw.md`. Source-verified against the live tree on 2026-11-08. **If this contradicts the live source, the source wins.** Start at `00-core.md`. Cites are `path:line` relative to `C:\Dev\+Reprise+`.
 >
 > **Depth status: ✅ (round 3, 2026-11-08)** — framework, inventory, and per-format internals for every format are source-traced (§8.1-§8.13): MusicXML (both passes + exporter writers + element-to-DOM table), MIDI (every import stage + export), Guitar Pro (GP1-5 readers, GP6/7 DOM builders, bend/dive, PowerTab), MEI, MNX and the long tail (Capella, OVE, BB, BWW, MuseData, TablEdit) plus SVG/video internals. **Round 4 (2026-11-08) closed every leaf body previously left at outline level** (the "round-4" paragraphs at the end of §8.8-§8.12); §10 now records that nothing substantive is outstanding.
 
@@ -338,7 +338,7 @@ opers.data()->tracks = convertMidi(score, opers.midiFile(name));
 
 ## 8. Per-format internals (deep pass 2, source-traced 2026-11-08)
 
-Added on top of §1-§7. All cites `path:line` relative to `C:\Dev\+MuseScore+\src\importexport\` unless noted. TRACED = read end-to-end; "outline" = function list + key bodies only.
+Added on top of §1-§7. All cites `path:line` relative to `C:\Dev\+Reprise+\src\importexport\` unless noted. TRACED = read end-to-end; "outline" = function list + key bodies only.
 
 ### 8.1 MusicXML internals (TRACED: pass-1 voice allocation, pass-2 `measure`/`note`/`barline`/`direction`/`lyric`/`slur`, tuplet state machine; exporter `calcDivisions`/track walk/`writeElement`/`writeStaffDetails`)
 

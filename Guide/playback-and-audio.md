@@ -1,6 +1,6 @@
 # MuseScore — Playback & Audio
 
-> **What this file is.** Deep pass (2026-11-08) over `src\playback` (app orchestration), `src\engraving\playback` (score -> MPE events), and the Muse audio framework `muse\framework\audio` (`main\` proxy side, `engine\` real engine, `driver\`, `common\`). Source-verified; cites are `path:line` relative to `C:\Dev\+MuseScore+`. VST / MuseSampler / MIDI / MPE internals live in `midi-vst-musesampler.md` (not duplicated here). **If this contradicts the live source, the source wins.** Start at `00-core.md`.
+> **What this file is.** Deep pass (2026-11-08) over `src\playback` (app orchestration), `src\engraving\playback` (score -> MPE events), and the Muse audio framework `muse\framework\audio` (`main\` proxy side, `engine\` real engine, `driver\`, `common\`). Source-verified; cites are `path:line` relative to `C:\Dev\+Reprise+`. VST / MuseSampler / MIDI / MPE internals live in `midi-vst-musesampler.md` (not duplicated here). **If this contradicts the live source, the source wins.** Start at `00-core.md`.
 
 ## 0. 60-second orientation
 

@@ -15,7 +15,7 @@ REM    "+Run (dev)+.bat" score.mscz          no token -> chooser, arg passes thr
 REM ============================================================
 setlocal
 set "QT_KIT=C:\Dev\Qt\6.11.2\msvc2022_64"
-set "MSROOT=C:\Dev\+MuseScore+"
+set "MSROOT=C:\Dev\+Reprise+"
 
 REM --- Consume an optional leading config token (release|debug|relwithdebinfo);
 REM     anything else is treated as a MuseScore arg. The build scripts pass the

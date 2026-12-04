@@ -40,12 +40,12 @@ REM (no PATH dependency); for /f avoids set /p's ~1KB length cap.
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "($env:PATH -split ';' | Where-Object { $_ -and ($_ -notmatch 'msys64') }) -join ';'" > "%TEMP%\reprise_clean_path.txt"
 for /f "usebackq delims=" %%p in ("%TEMP%\reprise_clean_path.txt") do set "PATH=%%p"
 
-cd /d "C:\Dev\+MuseScore+"
+cd /d "C:\Dev\+Reprise+"
 
 if "%~1"=="" (
-  call "C:\Dev\+MuseScore+\ninja_build.bat" -t release
+  call "C:\Dev\+Reprise+\ninja_build.bat" -t release
 ) else (
-  call "C:\Dev\+MuseScore+\ninja_build.bat" %*
+  call "C:\Dev\+Reprise+\ninja_build.bat" %*
 )
 set "RC=%errorlevel%"
 echo.

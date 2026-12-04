@@ -1,6 +1,6 @@
 # MuseScore — Contributing & Conventions
 
-> **What this file is.** Scope: how to contribute to MuseScore (workflow, PR template), the **code style** actually enforced (uncrustify), the **AI policy** (`AI_POLICY.md`, incl. the `Assisted-by:` trailer), commit/PR conventions, the Code of Conduct, and the fork↔upstream relationship. Every claim below was read from the live repo files at `C:\Dev\+MuseScore+` on 2026-11-08. **If this contradicts the live source, the source wins.** Start at `00-core.md`.
+> **What this file is.** Scope: how to contribute to MuseScore (workflow, PR template), the **code style** actually enforced (uncrustify), the **AI policy** (`AI_POLICY.md`, incl. the `Assisted-by:` trailer), commit/PR conventions, the Code of Conduct, and the fork↔upstream relationship. Every claim below was read from the live repo files at `C:\Dev\+Reprise+` on 2026-11-08. **If this contradicts the live source, the source wins.** Start at `00-core.md`.
 
 ## 0. 60-second orientation
 

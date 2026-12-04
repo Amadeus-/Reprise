@@ -1,6 +1,6 @@
 # MuseScore — MIDI, VST, MuseSampler & MPE
 
-> **What this file is.** Deep pass (2026-11-08) over `muse\framework\mpe`, `midi`, `midiremote`, `vst`, `musesampler` (plus the `FluidSequencer` as the reference MPE consumer). **Live source wins** over this Guide. Start at `00-core.md`. The overall audio pipeline (engine, mixer, `ISynthResolver`, tracks, threads) is owned by `playback-and-audio.md`; the engraving to MPE conversion (`src\engraving\playback`) is owned by that file / `engraving-dom.md`. This file owns the **MPE event model, MIDI model + ports + remote, the VST3 host, and the MuseSampler binding**. Cites are relative to `C:\Dev\+MuseScore+`.
+> **What this file is.** Deep pass (2026-11-08) over `muse\framework\mpe`, `midi`, `midiremote`, `vst`, `musesampler` (plus the `FluidSequencer` as the reference MPE consumer). **Live source wins** over this Guide. Start at `00-core.md`. The overall audio pipeline (engine, mixer, `ISynthResolver`, tracks, threads) is owned by `playback-and-audio.md`; the engraving to MPE conversion (`src\engraving\playback`) is owned by that file / `engraving-dom.md`. This file owns the **MPE event model, MIDI model + ports + remote, the VST3 host, and the MuseSampler binding**. Cites are relative to `C:\Dev\+Reprise+`.
 
 ## 0. 60-second orientation
 

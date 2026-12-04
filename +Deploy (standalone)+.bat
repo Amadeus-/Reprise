@@ -75,9 +75,9 @@ if not defined BTDIR (
   set "BTNAME=Release"
 )
 
-set "BR=C:\Dev\+MuseScore+\%BTDIR%"
+set "BR=C:\Dev\+Reprise+\%BTDIR%"
 set "D=%BR%\_deps"
-set "TESSSRC=C:\Dev\+MuseScore+\deploy-assets\tessdata"
+set "TESSSRC=C:\Dev\+Reprise+\deploy-assets\tessdata"
 
 echo === Deploying %BTNAME% from %BR% ===
 

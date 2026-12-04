@@ -1,6 +1,6 @@
 # MuseScore — UI: Qt Quick/QML, MVVM, theming, navigation, docking
 
-> **What this file is.** How the MuseScore 5.0 `main` UI is built: the Qt Quick/QML view layer, the C++ view-model (MVVM) pattern, the per-window `UiEngine` + IoC context, theming, the keyboard-**Navigation** accessibility tree, how C++ opens QML dialogs/pages (`interactive`), the `uicomponents` control library, and the KDDockWidgets docking (`dockwindow`). Authored from the live source in `C:\Dev\+MuseScore+` (cites are relative to it; `muse\…` = framework submodule). **Source is authoritative — if this contradicts the code, the code wins; fix the Guide.** Start at `00-core.md`; DI mechanics are in `architecture-and-ioc.md`; startup/main window in `app-shell-and-startup.md`.
+> **What this file is.** How the MuseScore 5.0 `main` UI is built: the Qt Quick/QML view layer, the C++ view-model (MVVM) pattern, the per-window `UiEngine` + IoC context, theming, the keyboard-**Navigation** accessibility tree, how C++ opens QML dialogs/pages (`interactive`), the `uicomponents` control library, and the KDDockWidgets docking (`dockwindow`). Authored from the live source in `C:\Dev\+Reprise+` (cites are relative to it; `muse\…` = framework submodule). **Source is authoritative — if this contradicts the code, the code wins; fix the Guide.** Start at `00-core.md`; DI mechanics are in `architecture-and-ioc.md`; startup/main window in `app-shell-and-startup.md`.
 
 ## 0. 60-second orientation
 

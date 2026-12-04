@@ -2,7 +2,7 @@
 
 > **What this file is.** Scope: the on-disk format (`.mscz` zip container, `.mscx` folder, `.mscs` single-XML test container, and the `.mscx` score XML inside), `src\engraving\rw` (versioned readers + the one writer), `src\engraving\infrastructure\mscreader/mscwriter` (the container I/O), and `src\project` (the load → migrate → in-memory → save lifecycle). Deep pass 1 (container/ladder/lifecycle) and deep pass 2 (per-element XML tags, §8) source-verified 2026-11-08 against the 5.0 `main` tree. **Status: ✅ complete for mechanism + category coverage; residual long-tail listed in §8.3.** **Live source wins** — re-verify line numbers before editing. Start at `00-core.md`. Element *semantics* live in `engraving-dom.md`; the style file in `style-system.md`.
 >
-> All cites are relative to `C:\Dev\+MuseScore+`.
+> All cites are relative to `C:\Dev\+Reprise+`.
 
 ## 0. 60-second orientation
 

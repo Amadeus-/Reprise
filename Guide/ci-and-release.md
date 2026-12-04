@@ -2,7 +2,7 @@
 
 > **What this file is.** Scope: `.github\workflows\*` (22 workflows), `buildscripts\` (CI scripts, packaging, version stamping), `version.cmake` / `SetupConfigure.cmake` (version + build mode), Transifex translations (`.tx`, `tools\translations`), and crash reporting (Crashpad → Sentry; `muse\framework\diagnostics`, `muse_deps`). Source-verified deep pass (2026-11-08) from the workflow YAML and scripts on disk. **Live source wins** — workflow YAML and scripts churn fast (Qt version, runner images, action majors). Start at `00-core.md`.
 >
-> Paths are relative to `C:\Dev\+MuseScore+`. **Two script trees exist:** repo-local `buildscripts\ci\...` (app-specific wrappers; most delegate or duplicate) and the framework's `muse\buildscripts\ci\...` (shared; the workflows call into it for checksum, ccache, sentry, release tooling, S3, codestyle, coverage). Always check both when tracing a step.
+> Paths are relative to `C:\Dev\+Reprise+`. **Two script trees exist:** repo-local `buildscripts\ci\...` (app-specific wrappers; most delegate or duplicate) and the framework's `muse\buildscripts\ci\...` (shared; the workflows call into it for checksum, ccache, sentry, release tooling, S3, codestyle, coverage). Always check both when tracing a step.
 
 ## 0. 60-second orientation
 

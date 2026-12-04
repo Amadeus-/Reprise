@@ -32,7 +32,7 @@ REM       FAILURE or decline, SKIP the push (a git-clean but uncompilable
 REM       merge must not reach origin/reprise-main) and print a manual-push note.
 REM ============================================================
 setlocal
-cd /d "C:\Dev\+MuseScore+"
+cd /d "C:\Dev\+Reprise+"
 
 echo === 1/5 Fetching upstream (musescore/MuseScore) ===
 git fetch upstream
@@ -103,7 +103,7 @@ if not defined BTTOKEN (
   set "BTTOKEN=release"
 )
 echo.
-call "C:\Dev\+MuseScore+\+Build (release)+.bat" -t %BTTOKEN%
+call "C:\Dev\+Reprise+\+Build (release)+.bat" -t %BTTOKEN%
 if errorlevel 1 goto :buildfailed
 echo.
 echo === Build OK - reprise-main is build-verified. ===

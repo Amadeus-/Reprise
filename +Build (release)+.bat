@@ -46,7 +46,7 @@ REM dependency); for /f avoids set /p's ~1KB length cap.
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "($env:PATH -split ';' | Where-Object { $_ -and ($_ -notmatch 'msys64') }) -join ';'" > "%TEMP%\reprise_clean_path.txt"
 for /f "usebackq delims=" %%p in ("%TEMP%\reprise_clean_path.txt") do set "PATH=%%p"
 
-cd /d "C:\Dev\+MuseScore+"
+cd /d "C:\Dev\+Reprise+"
 
 REM Args on the command line (e.g. -t debug) are passed through verbatim and
 REM skip the chooser. With no args, prompt for the build type.
@@ -67,7 +67,7 @@ if not defined BTTOKEN (
 )
 echo.
 echo === Building %BTTOKEN% ===
-call "C:\Dev\+MuseScore+\ninja_build.bat" -t %BTTOKEN%
+call "C:\Dev\+Reprise+\ninja_build.bat" -t %BTTOKEN%
 goto :afterbuild
 
 :passthrough
@@ -75,7 +75,7 @@ REM Clear BTTOKEN BEFORE the call so the call is the last statement before the
 REM errorlevel check (a successful "set" would otherwise reset errorlevel to 0
 REM and mask a build failure).
 set "BTTOKEN="
-call "C:\Dev\+MuseScore+\ninja_build.bat" %*
+call "C:\Dev\+Reprise+\ninja_build.bat" %*
 
 :afterbuild
 if errorlevel 1 (
@@ -93,14 +93,14 @@ set /p "DODEPLOY=Deploy now (make the exe double-clickable)? [Y/n]: "
 if "%DODEPLOY%"=="" set "DODEPLOY=Y"
 if /i not "%DODEPLOY%"=="Y" goto :nodeploy
 echo.
-call "C:\Dev\+MuseScore+\+Deploy (standalone)+.bat" %BTTOKEN%
+call "C:\Dev\+Reprise+\+Deploy (standalone)+.bat" %BTTOKEN%
 :nodeploy
 
 echo.
 set /p "DORUN=Launch Reprise now? [y/N]: "
 if /i not "%DORUN%"=="Y" goto :norun
 echo.
-call "C:\Dev\+MuseScore+\+Run (dev)+.bat" %BTTOKEN%
+call "C:\Dev\+Reprise+\+Run (dev)+.bat" %BTTOKEN%
 REM Build was verified OK at :afterbuild, so force a clean 0 here: the deploy/launch
 REM prompts use "set /p", which leaves errorlevel 1 when the user just presses ENTER
 REM (no input). Falling through to "goto :eof" would RETURN that 1 on a GREEN build and

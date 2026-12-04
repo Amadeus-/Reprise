@@ -1,6 +1,6 @@
 # MuseScore — Architecture & IoC (module system + DI)
 
-> **What this file is.** Scope: the modular architecture, the IoC/DI container (`muse\framework\global\modularity` + the vendored `kors_modularity`), the `IModuleSetup`/`IContextSetup` lifecycle and **who drives it** (`BaseApplication`), the per-window **context** model, the app's module list (`appfactory.cpp`), the CMake module machinery (`muse_create_module`, `MUSE_MODULE_*` / `MUE_BUILD_*`, stubs), and the ADR map. Source-verified deep pass on the MuseScore 5.0 `main` tree. **Live source wins** over this Guide — re-Read/Grep before editing. Start at `00-core.md`. Cites are relative to `C:\Dev\+MuseScore+`; `kors\` = `muse\framework\global\thirdparty\kors_modularity\modularity\`.
+> **What this file is.** Scope: the modular architecture, the IoC/DI container (`muse\framework\global\modularity` + the vendored `kors_modularity`), the `IModuleSetup`/`IContextSetup` lifecycle and **who drives it** (`BaseApplication`), the per-window **context** model, the app's module list (`appfactory.cpp`), the CMake module machinery (`muse_create_module`, `MUSE_MODULE_*` / `MUE_BUILD_*`, stubs), and the ADR map. Source-verified deep pass on the MuseScore 5.0 `main` tree. **Live source wins** over this Guide — re-Read/Grep before editing. Start at `00-core.md`. Cites are relative to `C:\Dev\+Reprise+`; `kors\` = `muse\framework\global\thirdparty\kors_modularity\modularity\`.
 
 ## 0. 60-second orientation
 

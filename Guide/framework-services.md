@@ -1,6 +1,6 @@
 # MuseScore — Framework Services
 
-> **What this file is.** The cross-cutting Muse framework services: the `global` foundation (async primitives, settings, logging, io, serialization, core value types), the **command/dispatch triad** (`actions` + `rcommand` + `shortcuts`/`shortcuts_v2`), and a table of the smaller service modules (`workspace`, `cloud`, `network`, `update`, `languages`, `rcontrol`, …). Source-verified against the MuseScore 5.0 `main` tree at `C:\Dev\+MuseScore+` (framework = `muse\framework\`). **If this file contradicts the live source, the source wins** — re-Read before asserting. Start at `00-core.md`. Module/IoC/lifecycle mechanics are in `architecture-and-ioc.md` and are **not** repeated here.
+> **What this file is.** The cross-cutting Muse framework services: the `global` foundation (async primitives, settings, logging, io, serialization, core value types), the **command/dispatch triad** (`actions` + `rcommand` + `shortcuts`/`shortcuts_v2`), and a table of the smaller service modules (`workspace`, `cloud`, `network`, `update`, `languages`, `rcontrol`, …). Source-verified against the MuseScore 5.0 `main` tree at `C:\Dev\+Reprise+` (framework = `muse\framework\`). **If this file contradicts the live source, the source wins** — re-Read before asserting. Start at `00-core.md`. Module/IoC/lifecycle mechanics are in `architecture-and-ioc.md` and are **not** repeated here.
 
 ## 0. 60-second orientation
 

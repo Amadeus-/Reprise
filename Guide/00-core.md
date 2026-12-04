@@ -1,9 +1,9 @@
 # MuseScore — Guide CORE / Index
 
-> **What this file is.** The entry point and connective tissue for the MuseScore developer Guide — a point-in-time synthesis of how the **MuseScore 5.0 (`main`) source at `C:\Dev\+MuseScore+`** is built, so an AI assistant (or a human) can fix bugs, add features, write plugins, and answer questions about the whole codebase. **Read this file first every session, then load ONLY the topic file(s) the task needs** (the map in §3). This is connective tissue, not a content dump.
+> **What this file is.** The entry point and connective tissue for the MuseScore developer Guide — a point-in-time synthesis of how the **MuseScore 5.0 (`main`) source at `C:\Dev\+Reprise+`** is built, so an AI assistant (or a human) can fix bugs, add features, write plugins, and answer questions about the whole codebase. **Read this file first every session, then load ONLY the topic file(s) the task needs** (the map in §3). This is connective tissue, not a content dump.
 >
 > **Authoritative-source precedence (high → low):**
-> 1. **The live source tree** `C:\Dev\+MuseScore+` (and its submodules `muse\` + `muse_deps\`) — ground truth. **Re-Read/Grep before asserting current contents or editing.** If a Guide file contradicts the live code, **the live code wins** — re-verify and fix the Guide.
+> 1. **The live source tree** `C:\Dev\+Reprise+` (and its submodules `muse\` + `muse_deps\`) — ground truth. **Re-Read/Grep before asserting current contents or editing.** If a Guide file contradicts the live code, **the live code wins** — re-verify and fix the Guide.
 > 2. In-repo docs: the ADRs (`muse\docs\adr\`), per-module `README.md`s, `CONTRIBUTING.md`, `AI_POLICY.md`, `src\engraving\rw\README.md`, `Doxyfile.plugins`.
 > 3. Upstream online docs (handbook, developer handbook, plugin API reference) — secondary; versions drift.
 > 4. This Guide — a synthesis; always re-verify fragile detail (class layouts, file paths, line numbers) against (1).
@@ -66,7 +66,7 @@
 ## 5. Conventions used across this Guide
 
 - **Markers:** ⛔ = never/hazard · ⭐ = key fact · `UNCLEAR — needs verification` = not yet source-confirmed · STUB = orientation only, deep pass pending.
-- **Cites:** `path\to\file.cpp:NN` relative to `C:\Dev\+MuseScore+`. Submodule paths start `muse\` or `muse_deps\`.
+- **Cites:** `path\to\file.cpp:NN` relative to `C:\Dev\+Reprise+`. Submodule paths start `muse\` or `muse_deps\`.
 - **Code style (when WRITING/EDITING MuseScore source):** the user's global style rules apply to code authored for this fork (Allman braces, fixed-width integer types, etc.). Note that **upstream MuseScore uses its own `.clang-format`/uncrustify style** which conflicts; see `contributing-and-conventions.md` for how to reconcile per-change (match surrounding file for upstream-bound edits; user style for author-private code). Flag — don't silently pick.
 - **Flag bugs, don't silently "fix":** if a deep pass spots a real bug in MuseScore source, record it in that file's gotchas and surface it — do not change source outside the task.
 

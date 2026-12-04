@@ -1,6 +1,6 @@
 # MuseScore — Command Line (`mscore` / MuseScore CLI)
 
-> **What this file is.** Scope: every command-line option of the MuseScore 5.0 `main` binary, the converter module (`src\converter`) that implements single-file and batch (`-j`) conversion, the console-mode dispatch, and headless considerations. Everything is traced from source at `C:\Dev\+MuseScore+`. **If this contradicts the live source, the source wins.** Start at `00-core.md`; the GUI-relevant subset of the CLI and the `ConsoleApp` plumbing are also in `app-shell-and-startup.md` (§3.3, §4) — this file does not repeat them in depth.
+> **What this file is.** Scope: every command-line option of the MuseScore 5.0 `main` binary, the converter module (`src\converter`) that implements single-file and batch (`-j`) conversion, the console-mode dispatch, and headless considerations. Everything is traced from source at `C:\Dev\+Reprise+`. **If this contradicts the live source, the source wins.** Start at `00-core.md`; the GUI-relevant subset of the CLI and the `ConsoleApp` plumbing are also in `app-shell-and-startup.md` (§3.3, §4) — this file does not repeat them in depth.
 
 ## 0. 60-second orientation
 
