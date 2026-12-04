@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.19.12] — 2026-12-03
+
+### Fixed
+- **Tools ▸ "Edit import details…" is now available immediately after an import.** It was staying grayed out until the imported file was closed and reopened; it now enables as soon as the import is saved, so you can re-open the import-details dialog right away.
+
 ## [0.19.11] — 2026-12-03
 
 ### Changed

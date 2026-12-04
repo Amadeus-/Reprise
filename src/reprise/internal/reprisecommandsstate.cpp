@@ -59,9 +59,25 @@ void RepriseCommandsState::init()
     //! 0.19.9: the Edit-import-details command is enabled ONLY on a .repr scan, so re-send its state whenever the current
     //! project changes (open / close / switch), to grey/un-grey the Tools menu item live. Same projectChanged signal the
     //! autosaver observes. All on the UI thread.
+    //! 0.19.12: a fresh import first OPENS the stripped temp .xml (projectChanged fires -> state recomputed DISABLED, suffix
+    //! != repr) and only THEN save-as's it to the .repr -- NotationProject::setPath fires pathChanged, NOT projectChanged --
+    //! so the stale DISABLED state used to persist and the Tools item stayed greyed until a close/reopen. Fix: ALSO re-send
+    //! the state on the CURRENT project's pathChanged, re-connecting it each time the project object changes, so the item
+    //! enables the instant the scan is saved as .repr. The onNotify(this, ...) receiver is this (Asyncable), so connections
+    //! auto-disconnect when a project is destroyed; projectChanged fires once per project object, so there is no duplicate
+    //! connection on the same object (mirrors projectsession.cpp's own per-setProject pathChanged hookup).
     projectSession()->projectChanged().onNotify(this, [this]()
     {
         m_commandStateChanged.send(REPRISE_EDIT_IMPORT_DETAILS_COMMAND, commandState(REPRISE_EDIT_IMPORT_DETAILS_COMMAND));
+
+        const mu::project::INotationProjectPtr project = projectSession() ? projectSession()->project() : nullptr;
+        if (project)
+        {
+            project->pathChanged().onNotify(this, [this]()
+            {
+                m_commandStateChanged.send(REPRISE_EDIT_IMPORT_DETAILS_COMMAND, commandState(REPRISE_EDIT_IMPORT_DETAILS_COMMAND));
+            });
+        }
     });
 
     return;
