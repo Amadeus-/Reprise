@@ -29,6 +29,7 @@
 
 #include "appfactory.h"
 #include "internal/commandlineparser.h"
+#include "internal/testmodewindowsuppressor.h"
 #include "global/iapplication.h"
 
 #include "muse_framework_config.h"
@@ -212,6 +213,13 @@ int main(int argc, char** argv)
     if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE")) {
         QGuiApplication::setQuitOnLastWindowClosed(false);
     }
+
+    //! Reprise dev test mode: install the GLOBAL top-level-window suppressor (no-op unless REPRISE_TEST_MODE is set). It auto-handles
+    //! EVERY non-main top-level window (About, Preferences, fork dialogs, and any future un-gated window) with one application-global
+    //! event filter -- parked off-screen, no-activate, content-hidden -- so nothing ever pops on the user's screen during a headless
+    //! MCP capture session. This replaces the need to gate each new window by hand; the existing per-window gates stay as a safety net.
+    //! Reprise-own (src\app); muse\ is never edited. REPRISE DIVERGENCE (src\app).
+    TestModeWindowSuppressor::installIfTestMode(qapp);
 
     // ====================================================
     // Setup application

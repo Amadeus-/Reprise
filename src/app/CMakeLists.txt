@@ -223,6 +223,10 @@ set(APP_SRC
 
     internal/guiapp.cpp
     internal/guiapp.h
+
+    # Reprise dev test mode: global top-level-window suppressor (REPRISE_TEST_MODE). Reprise-own; muse\ untouched.
+    internal/testmodewindowsuppressor.cpp
+    internal/testmodewindowsuppressor.h
 )
 
 if (MUE_ENABLE_CONSOLEAPP)
