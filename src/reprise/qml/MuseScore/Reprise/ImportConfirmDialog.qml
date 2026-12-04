@@ -126,6 +126,9 @@ StyledDialogView {
         }
 
         confirmModel.load()
+        //! REPRISE 0.19.10: pick the pickup dropdown entry that matches the just-seeded pickupBeats (an exotic value -> "Other..."
+        //! with the free-text pre-filled). Runs once per dialog open, after load() -> never stomps a live user selection.
+        root.pickupNoteIndex = root.pickupIndexFor(confirmModel.pickupBeats)
         //! Seed the model's mirror from the (possibly initialTab-driven) display tab, so confirm-get-state reads the right
         //! tab even before any switch.
         confirmModel.currentTab = root.currentTab
@@ -231,6 +234,56 @@ StyledDialogView {
     }
     //! The currently-selected note option (guarded against an out-of-range index).
     readonly property var curNote: noteOptions[Math.max(0, Math.min(confirmModel.tempoNoteIndex, noteOptions.length - 1))]
+
+    //! REPRISE 0.19.10 pickup picker. Index-aligned with noteOptions (0..5): each note value maps to its duration as an N/D
+    //! fraction written straight to confirmModel.pickupBeats (fed unchanged to parseTimeSigStr -> adjustToLen). A 7th dropdown
+    //! entry "Other..." (index 6 = noteOptions.length) reveals the kept free-text field for exotic/compound pickups (e.g. 5/8).
+    readonly property var pickupFractionTable: ["1/4", "3/8", "1/8", "3/16", "1/2", "3/4"]
+
+    //! Pickup dropdown model: the 6 note values (same names as noteOptions) + a trailing "Other..." escape hatch.
+    readonly property var pickupNoteModel: {
+        var out = []
+        for (var i = 0; i < noteOptions.length; ++i) {
+            out.push({ "text": noteOptions[i].name, "value": i })
+        }
+        out.push({ "text": qsTrc("reprise", "Other…"), "value": noteOptions.length })
+        return out
+    }
+
+    //! QML-ONLY selection state (NOT a model property): which pickup entry is shown. 0..5 drive pickupBeats + show the glyph;
+    //! noteOptions.length (6, "Other...") reveals the free-text field and leaves pickupBeats for the user to edit.
+    property int pickupNoteIndex: 0
+
+    //! Parse an "N/D" (or plain) fraction string to a decimal; NaN if unparseable.
+    function pickupParseFrac(s) {
+        if (!s) {
+            return NaN
+        }
+        var parts = String(s).split("/")
+        if (parts.length === 2) {
+            var n = parseFloat(parts[0])
+            var d = parseFloat(parts[1])
+            if (d !== 0 && !isNaN(n) && !isNaN(d)) {
+                return n / d
+            }
+        }
+        var v = parseFloat(s)
+        return isNaN(v) ? NaN : v
+    }
+
+    //! Map a pickupBeats string to a dropdown index: the matching note value (0..5) by numeric equality (so "2/8" matches
+    //! "1/4"), else noteOptions.length ("Other..."). Called at load from pickupBeats; never re-run over a live user choice.
+    function pickupIndexFor(beats) {
+        var target = root.pickupParseFrac(beats)
+        if (!isNaN(target)) {
+            for (var i = 0; i < pickupFractionTable.length; ++i) {
+                if (Math.abs(root.pickupParseFrac(pickupFractionTable[i]) - target) < 1e-6) {
+                    return i
+                }
+            }
+        }
+        return noteOptions.length
+    }
 
     //! The skipped-pages banner lines, derived from the newline-joined report. Empty on a clean import (banner hidden).
     readonly property var skippedLines: confirmModel.skippedReport.length > 0 ? confirmModel.skippedReport.split("\n") : []
@@ -788,10 +841,72 @@ StyledDialogView {
                                 Item { Layout.fillWidth: true }
                             }
 
+                            //! REPRISE 0.19.10: pickup length as a note-GLYPH + note-value dropdown (the Metronome control's look,
+                            //! WITHOUT a BPM box), plus an "Other..." entry that reveals the kept free-text field for exotic pickups.
+                            RowLayout {
+                                width: parent.width
+                                spacing: 10
+                                visible: confirmModel.pickup
+
+                                StyledTextLabel {
+                                    Layout.preferredWidth: 150
+                                    Layout.alignment: Qt.AlignVCenter
+                                    text: qsTrc("reprise", "Pickup length")
+                                    color: root.inkMuted
+                                    font: ui.theme.bodyFont
+                                    horizontalAlignment: Text.AlignLeft
+                                }
+
+                                //! Live glyph of the selected note value; hidden for "Other..." (a custom fraction has no single glyph).
+                                Row {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    spacing: 1
+                                    visible: root.pickupNoteIndex < root.noteOptions.length
+
+                                    StyledIconLabel {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        iconCode: root.noteOptions[Math.max(0, Math.min(root.pickupNoteIndex, root.noteOptions.length - 1))].icon
+                                        color: root.inkStep
+                                        font.pixelSize: 22
+                                    }
+
+                                    StyledTextLabel {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        visible: root.noteOptions[Math.max(0, Math.min(root.pickupNoteIndex, root.noteOptions.length - 1))].dotted
+                                        text: "."
+                                        color: root.inkStep
+                                        font.pixelSize: 22
+                                        font.bold: true
+                                    }
+                                }
+
+                                StyledDropdown {
+                                    id: pickupNoteDropdown
+                                    Layout.preferredWidth: 140
+                                    Layout.alignment: Qt.AlignVCenter
+
+                                    model: root.pickupNoteModel
+                                    currentIndex: root.pickupNoteIndex
+
+                                    onActivated: function(index, value) {
+                                        root.pickupNoteIndex = value
+                                        //! A real note value -> write its fraction to the model (feeds adjustToLen). "Other..." leaves
+                                        //! pickupBeats untouched so the revealed free-text field keeps the current value to edit.
+                                        if (value < root.pickupFractionTable.length) {
+                                            confirmModel.pickupBeats = root.pickupFractionTable[value]
+                                        }
+                                    }
+                                }
+
+                                Item { Layout.fillWidth: true }
+                            }
+
+                            //! The kept free-text escape hatch, shown ONLY for the "Other..." entry; still two-way bound to
+                            //! pickupBeats so an exotic/compound fraction (e.g. "5/8") round-trips to adjustToLen unchanged.
                             ConfirmField {
                                 width: parent.width
-                                visible: confirmModel.pickup
-                                label: qsTrc("reprise", "Pickup length (beats)")
+                                visible: confirmModel.pickup && root.pickupNoteIndex === root.noteOptions.length
+                                label: qsTrc("reprise", "Pickup length (N / D)")
                                 value: confirmModel.pickupBeats
                                 placeholder: "1/4"
                                 onEdited: confirmModel.pickupBeats = text

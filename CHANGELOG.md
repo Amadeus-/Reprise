@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.19.10] — 2026-12-03
+
+### Changed
+- **The pickup length in the "Confirm import details" dialog is now a note-value dropdown.** Instead of typing a fraction, you pick the pickup length from a dropdown of note values (Quarter, Dotted quarter, Eighth, Dotted eighth, Half, Dotted half) shown with a note glyph. For an unusual pickup, choose "Other…" to reveal a free-text field and enter any length as a fraction (for example 5/8).
+
 ## [0.19.9] — 2026-12-03
 
 ### Added
