@@ -968,6 +968,499 @@ static void convertDynamicLyrics(XmlNode* scoreRoot)
 
     return;
 }
+
+//! ==== Reprise 0.19.13: infer a dropped leading (compound) time signature ====
+//! Audiveris sometimes fails to read a two-numeral meter (e.g. the OHN cello 12/8) and emits the opening of the piece
+//! with NO <time>, so MuseScore's importer silently defaults it to 4/4. The stripper is the one stage that still sees
+//! "no <time>" as a fact -- after import every measure carries a TimeSig and real-vs-defaulted is unrecoverable. This
+//! pass bounds the LEADING run of measures that precede the FIRST-ever <time> in the first part, measures the first
+//! SOUNDING bar, and -- only when the beaming / dotted-beat signals unambiguously say compound -- injects exactly one
+//! <time> into the first measure's <attributes>. It NEVER touches an explicit- or inherited-time bar and only ever ADDS
+//! a meter where there provably was none, so it is idempotent and a correct import is never clobbered. Any doubt
+//! (conflicting beam groups, nothing to judge by, a non-clean eighth sum, an uncorroborated single bar, or a
+//! non-standard compound numerator) -> emit nothing and let MuseScore's 4/4 default stand. Full design:
+//! handoffs\Reprise-MeterInference-Design.md; operates purely on the parsed MusicXML tree, no engraving dependency.
+
+//! First child ELEMENT with the given name (nullptr if none); text children are skipped.
+static const XmlNode* childElement(const XmlNode* n, const QString& name)
+{
+    for (const std::unique_ptr<XmlNode>& k : n->kids)
+    {
+        if (k->kind == XmlNode::Element && k->name == name)
+        {
+            return k.get();
+        }
+    }
+
+    return nullptr;
+}
+
+//! Integer value of a named child's text (dflt when absent or unparseable). Used for <duration>/<divisions>.
+static int64_t childInt(const XmlNode* n, const QString& name, int64_t dflt)
+{
+    const XmlNode* c = childElement(n, name);
+    if (!c)
+    {
+        return dflt;
+    }
+
+    bool ok = false;
+    const int64_t v = innerText(c).trimmed().toLongLong(&ok);
+
+    return ok ? v : dflt;
+}
+
+//! A measure "sounds" if it carries any pitched note or any TYPED rest (a <rest> that is not measure="yes"). A bar whose
+//! only content is whole-measure rests (the Audiveris multirest fillers) does NOT sound and is skipped when hunting the
+//! first real bar -- its placeholder <duration> is MuseScore's default-4/4 whole-measure value, not real rhythm.
+static bool measureSounds(const XmlNode* measure)
+{
+    for (const std::unique_ptr<XmlNode>& k : measure->kids)
+    {
+        if (k->kind != XmlNode::Element || k->name != "note")
+        {
+            continue;
+        }
+
+        const XmlNode* rest = childElement(k.get(), "rest");
+        if (!rest)
+        {
+            return true;                                // a pitched / unpitched note -> real content
+        }
+
+        if (attrValue(rest, "measure") != "yes")
+        {
+            return true;                                // a typed rest (quarter / eighth / dotted) -> real content
+        }
+    }
+
+    return false;
+}
+
+//! Running-tick length of a measure (voice independent): advance on each non-chord note and <forward>, rewind on
+//! <backup>, and return the furthest tick reached -- the true bar length however many voices share the bar.
+static int64_t measureTicks(const XmlNode* measure)
+{
+    int64_t pos = 0;
+    int64_t maxPos = 0;
+    for (const std::unique_ptr<XmlNode>& k : measure->kids)
+    {
+        if (k->kind != XmlNode::Element)
+        {
+            continue;
+        }
+
+        if (k->name == "note")
+        {
+            if (childElement(k.get(), "chord"))
+            {
+                continue;                               // chord tone -> simultaneous with the principal, no advance
+            }
+
+            pos += childInt(k.get(), "duration", 0);
+            if (pos > maxPos)
+            {
+                maxPos = pos;
+            }
+        }
+        else if (k->name == "backup")
+        {
+            pos -= childInt(k.get(), "duration", 0);
+            if (pos < 0)
+            {
+                pos = 0;
+            }
+        }
+        else if (k->name == "forward")
+        {
+            pos += childInt(k.get(), "duration", 0);
+            if (pos > maxPos)
+            {
+                maxPos = pos;
+            }
+        }
+    }
+
+    return maxPos;
+}
+
+//! Scan a measure's primary beam groups (number="1"). For each completed begin..end run, classify its note count: a
+//! multiple of three signals COMPOUND (eighths beamed as a dotted-quarter beat); four or eight signals DUPLE (a plainly
+//! simple beat/half-bar). A group of two is NEUTRAL -- it is the norm in simple meters but ALSO occurs in compound when
+//! a beat begins with an eighth rest (OHN m.5 beams rest+2 | 3 | 3 | 3), so it must never on its own veto compound.
+static void scanBeamGroups(const XmlNode* measure, bool& outCompound, bool& outDuple)
+{
+    int64_t group = 0;
+    for (const std::unique_ptr<XmlNode>& k : measure->kids)
+    {
+        if (k->kind != XmlNode::Element || k->name != "note")
+        {
+            continue;
+        }
+
+        const XmlNode* beam = nullptr;
+        for (const std::unique_ptr<XmlNode>& nk : k->kids)
+        {
+            if (nk->kind == XmlNode::Element && nk->name == "beam" && attrValue(nk.get(), "number") == "1")
+            {
+                beam = nk.get();
+                break;
+            }
+        }
+
+        if (!beam)
+        {
+            continue;
+        }
+
+        const QString state = innerText(beam).trimmed();
+        if (state == "begin")
+        {
+            group = 1;
+        }
+        else if (state == "continue")
+        {
+            if (group > 0)
+            {
+                group += 1;
+            }
+        }
+        else if (state == "end")
+        {
+            if (group > 0)
+            {
+                group += 1;
+                if (group % 3 == 0)
+                {
+                    outCompound = true;                 // 3 / 6 / 9 beamed eighths -> dotted-quarter beat(s)
+                }
+                else if (group == 4 || group == 8)
+                {
+                    outDuple = true;                    // 4 / 8 beamed eighths -> unmistakably a simple meter
+                }
+                                                        // group == 2 (or other) -> neutral: no vote either way
+
+                group = 0;
+            }
+        }
+    }
+
+    return;
+}
+
+//! True when every non-chord note/rest in the bar lands on a dotted-quarter boundary (its <duration> is a positive
+//! multiple of dottedUnit) and the bar holds at least two such beats -- the bar is tiled by dotted-quarter beats, the
+//! hallmark of a compound meter even when nothing is beamed (OHN m.4 is three dotted rests: 12 + 6 + 6 at Q=4).
+static bool barIsDottedTiled(const XmlNode* measure, int64_t dottedUnit)
+{
+    if (dottedUnit <= 0)
+    {
+        return false;
+    }
+
+    int64_t beats = 0;
+    for (const std::unique_ptr<XmlNode>& k : measure->kids)
+    {
+        if (k->kind != XmlNode::Element || k->name != "note")
+        {
+            continue;
+        }
+
+        if (childElement(k.get(), "chord"))
+        {
+            continue;
+        }
+
+        const int64_t dur = childInt(k.get(), "duration", 0);
+        if (dur <= 0 || (dur % dottedUnit) != 0)
+        {
+            return false;
+        }
+
+        beats += dur / dottedUnit;
+    }
+
+    return beats >= 2;
+}
+
+//! Build <time><beats>N</beats><beat-type>D</beat-type></time>, pretty-printed to the attributes indent so the output
+//! keeps the source's formatting.
+static std::unique_ptr<XmlNode> makeTimeSig(int64_t beats, int64_t beatType, const QString& childIndent)
+{
+    std::unique_ptr<XmlNode> time = makeElement("time");
+
+    std::unique_ptr<XmlNode> beatsEl = makeElement("beats");
+    beatsEl->kids.push_back(makeText(QString::number(beats)));
+
+    std::unique_ptr<XmlNode> beatTypeEl = makeElement("beat-type");
+    beatTypeEl->kids.push_back(makeText(QString::number(beatType)));
+
+    const QString grandIndent = childIndent + QStringLiteral("  ");
+    time->kids.push_back(makeText(grandIndent));
+    time->kids.push_back(std::move(beatsEl));
+    time->kids.push_back(makeText(grandIndent));
+    time->kids.push_back(std::move(beatTypeEl));
+    time->kids.push_back(makeText(childIndent));
+
+    return time;
+}
+
+//! Splice an inferred <time> into the measure's <attributes>, ordered after the last <key> (else after <divisions>, else
+//! as the first attributes child) and before <clef>, per the MusicXML attributes schema. Creates <attributes> if the
+//! measure has none. Mirrors the surrounding indentation by reusing an existing separator text node where present.
+static void injectTimeIntoMeasure(XmlNode* measure, int64_t beats, int64_t beatType)
+{
+    XmlNode* attrs = nullptr;
+    for (const std::unique_ptr<XmlNode>& k : measure->kids)
+    {
+        if (k->kind == XmlNode::Element && k->name == "attributes")
+        {
+            attrs = k.get();
+            break;
+        }
+    }
+
+    //! Sample the indentation from the first newline-bearing text node of the attributes block (fallback: 6 spaces).
+    QString childIndent = QStringLiteral("\n      ");
+    if (attrs)
+    {
+        for (const std::unique_ptr<XmlNode>& k : attrs->kids)
+        {
+            if (k->kind == XmlNode::Text && k->text.contains('\n'))
+            {
+                childIndent = k->text;
+                break;
+            }
+        }
+    }
+
+    std::unique_ptr<XmlNode> time = makeTimeSig(beats, beatType, childIndent);
+
+    if (!attrs)
+    {
+        //! No <attributes> at all (rare for a header measure): create one carrying just the inferred <time>, placed as
+        //! the measure's first element child so it precedes any note.
+        std::unique_ptr<XmlNode> newAttrs = makeElement("attributes");
+        newAttrs->kids.push_back(makeText(childIndent + QStringLiteral("  ")));
+        newAttrs->kids.push_back(std::move(time));
+        newAttrs->kids.push_back(makeText(childIndent));
+
+        size_t firstElem = measure->kids.size();
+        for (size_t i = 0; i < measure->kids.size(); ++i)
+        {
+            if (measure->kids[i]->kind == XmlNode::Element)
+            {
+                firstElem = i;
+                break;
+            }
+        }
+
+        std::vector<std::unique_ptr<XmlNode> > ins;
+        ins.push_back(std::move(newAttrs));
+        ins.push_back(makeText(childIndent));
+        measure->kids.insert(measure->kids.begin() + firstElem,
+                             std::make_move_iterator(ins.begin()), std::make_move_iterator(ins.end()));
+
+        return;
+    }
+
+    std::vector<std::unique_ptr<XmlNode> >& ak = attrs->kids;
+
+    //! Anchor = index of the last <key> (else last <divisions>, else -1 -> insert before the first element child).
+    int64_t anchor = -1;
+    for (size_t i = 0; i < ak.size(); ++i)
+    {
+        if (ak[i]->kind == XmlNode::Element && ak[i]->name == "key")
+        {
+            anchor = static_cast<int64_t>(i);
+        }
+    }
+
+    if (anchor < 0)
+    {
+        for (size_t i = 0; i < ak.size(); ++i)
+        {
+            if (ak[i]->kind == XmlNode::Element && ak[i]->name == "divisions")
+            {
+                anchor = static_cast<int64_t>(i);
+            }
+        }
+    }
+
+    if (anchor < 0)
+    {
+        //! No key and no divisions: insert before the first element child, trailing a separator so it keeps its indent.
+        size_t firstElem = ak.size();
+        for (size_t i = 0; i < ak.size(); ++i)
+        {
+            if (ak[i]->kind == XmlNode::Element)
+            {
+                firstElem = i;
+                break;
+            }
+        }
+
+        std::vector<std::unique_ptr<XmlNode> > ins;
+        ins.push_back(std::move(time));
+        ins.push_back(makeText(childIndent));
+        ak.insert(ak.begin() + firstElem, std::make_move_iterator(ins.begin()), std::make_move_iterator(ins.end()));
+
+        return;
+    }
+
+    //! Insert after the anchor element, reusing its trailing separator (if any) so <time> is indented and the following
+    //! element (the clef) keeps its own indent via a fresh copy of that separator.
+    size_t insPos = static_cast<size_t>(anchor) + 1;
+    QString sep = childIndent;
+    if (insPos < ak.size() && ak[insPos]->kind == XmlNode::Text)
+    {
+        sep = ak[insPos]->text;
+        insPos += 1;
+    }
+
+    std::vector<std::unique_ptr<XmlNode> > ins;
+    ins.push_back(std::move(time));
+    ins.push_back(makeText(sep));
+    ak.insert(ak.begin() + insPos, std::make_move_iterator(ins.begin()), std::make_move_iterator(ins.end()));
+
+    return;
+}
+
+//! Infer and inject a dropped leading time signature (see the block comment above). No-op unless the first part opens
+//! with a run of measures preceding its first-ever <time> and that run's first sounding bars read unambiguously as a
+//! standard compound meter (6/8, 9/8, 12/8).
+static void inferLeadingTimeSignature(XmlNode* scoreRoot)
+{
+    //! First <part>.
+    XmlNode* firstPart = nullptr;
+    for (const std::unique_ptr<XmlNode>& k : scoreRoot->kids)
+    {
+        if (k->kind == XmlNode::Element && k->name == "part")
+        {
+            firstPart = k.get();
+            break;
+        }
+    }
+
+    if (!firstPart)
+    {
+        return;
+    }
+
+    //! Walk the part's measures once: carry <divisions>, bound the leading un-metered run (stop at the first-ever
+    //! <time>), and collect the sounding bars within that run together with the divisions active at each.
+    XmlNode* firstMeasure = nullptr;
+    int64_t activeDivisions = 0;
+    std::vector<std::pair<XmlNode*, int64_t> > soundingBars;      // (measure, divisions active at that bar)
+
+    for (const std::unique_ptr<XmlNode>& k : firstPart->kids)
+    {
+        if (k->kind != XmlNode::Element || k->name != "measure")
+        {
+            continue;
+        }
+
+        if (!firstMeasure)
+        {
+            firstMeasure = k.get();
+        }
+
+        const XmlNode* attrs = childElement(k.get(), "attributes");
+        if (attrs)
+        {
+            const int64_t d = childInt(attrs, "divisions", 0);
+            if (d > 0)
+            {
+                activeDivisions = d;
+            }
+
+            if (childElement(attrs, "time"))
+            {
+                break;                                  // first-ever <time> -> the leading run ends here (exclusive)
+            }
+        }
+
+        if (measureSounds(k.get()))
+        {
+            soundingBars.emplace_back(k.get(), activeDivisions);
+        }
+    }
+
+    if (!firstMeasure)
+    {
+        return;
+    }
+
+    //! Need at least two sounding bars in the leading run to corroborate the bar length (guards a lone pickup bar).
+    if (soundingBars.size() < 2)
+    {
+        return;
+    }
+
+    //! First sounding bar: derive the eighth count, requiring an even divisions and a clean eighth multiple.
+    const int64_t q0 = soundingBars[0].second;
+    if (q0 <= 0 || (q0 % 2) != 0)
+    {
+        return;
+    }
+
+    const int64_t eighthUnit0 = q0 / 2;
+    const int64_t t0 = measureTicks(soundingBars[0].first);
+    if (eighthUnit0 <= 0 || t0 <= 0 || (t0 % eighthUnit0) != 0)
+    {
+        return;
+    }
+
+    const int64_t eighths0 = t0 / eighthUnit0;
+
+    //! Corroborate against the second sounding bar, expressed in eighths with ITS own divisions.
+    const int64_t q1 = soundingBars[1].second;
+    if (q1 <= 0 || (q1 % 2) != 0)
+    {
+        return;
+    }
+
+    const int64_t eighthUnit1 = q1 / 2;
+    const int64_t t1 = measureTicks(soundingBars[1].first);
+    if (eighthUnit1 <= 0 || t1 <= 0 || (t1 % eighthUnit1) != 0 || (t1 / eighthUnit1) != eighths0)
+    {
+        return;
+    }
+
+    //! Gather compound vs duple beam signals across the first two sounding bars.
+    bool sawCompound = false;
+    bool sawDuple = false;
+    scanBeamGroups(soundingBars[0].first, sawCompound, sawDuple);
+    scanBeamGroups(soundingBars[1].first, sawCompound, sawDuple);
+
+    const int64_t dottedUnit0 = 3 * q0 / 2;             // dotted-quarter tick span at the first bar's divisions
+    const bool dottedTiled = barIsDottedTiled(soundingBars[0].first, dottedUnit0);
+
+    //! Conflict (both three-eighth groups and four/eight-eighth groups) -> ambiguous -> do nothing.
+    if (sawCompound && sawDuple)
+    {
+        return;
+    }
+
+    //! Compound iff a three-eighth beam group was seen, or nothing duple contradicts and the first bar is dotted-tiled.
+    const bool compound = sawCompound || (!sawDuple && dottedTiled);
+    if (!compound)
+    {
+        return;                                         // simple / unknown: MuseScore's 4/4 default already covers it
+    }
+
+    //! Standard compound numerators only (6/8, 9/8, 12/8); anything else is too uncertain to assert.
+    if (eighths0 != 6 && eighths0 != 9 && eighths0 != 12)
+    {
+        return;
+    }
+
+    injectTimeIntoMeasure(firstMeasure, eighths0, 8);
+
+    LOGI() << "Reprise meter inference: injected " << eighths0 << "/8 into the leading un-metered run";
+
+    return;
+}
 }
 
 QByteArray ScanGeometryStripper::stripBytes(const QByteArray& xml)
@@ -1277,6 +1770,11 @@ QByteArray ScanGeometryStripper::stripBytes(const QByteArray& xml)
     //! Reprise 0.18.8: convert OCR'd dynamic "lyrics" (e.g. "mf" mis-filed as a sung syllable) into first-class dynamics so
     //! the dynamic is preserved instead of becoming lyric text (see convertDynamicLyrics above). Runs before stripGeometry.
     convertDynamicLyrics(scoreRoot);
+
+    //! Reprise 0.19.13: recover a dropped leading (compound) time signature Audiveris failed to recognize (e.g. a 12/8
+    //! opening), so MuseScore does not silently default it to 4/4. Additive and conservative; runs while the tree is
+    //! still complete, before stripGeometry (see inferLeadingTimeSignature above).
+    inferLeadingTimeSignature(scoreRoot);
 
     //! Now strip the scan geometry (position/bezier attrs, measure width, print breaks, layout blocks, empty
     //! print/defaults). Every <credit> has already been dropped above, so none survives into the output.

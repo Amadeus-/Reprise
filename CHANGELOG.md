@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.19.13] — 2026-12-03
+
+### Fixed
+- **A dropped compound time signature (such as 12/8) is now restored on import.** When the recognizer can't read a two-numeral meter it leaves the opening of the piece with no time signature, so it previously defaulted to 4/4. Reprise now infers a compound meter from the first full bar's note grouping and fills it in, while leaving any time signatures the recognizer did detect untouched. (This restores the meter and barlines only — the note grouping within a bar may still need a manual touch.)
+
 ## [0.19.12] — 2026-12-03
 
 ### Fixed
