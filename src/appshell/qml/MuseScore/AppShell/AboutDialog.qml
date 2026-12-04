@@ -52,8 +52,13 @@ StyledDialogView {
             id: logo
             Layout.alignment: Qt.AlignHCenter
 
-            source: "resources/mu_logo.svg"
-            sourceSize: Qt.size(100, 100)
+            source: "resources/titlebar-mark.svg"
+            sourceSize: Qt.size(200, 200)
+            Layout.preferredWidth: 100
+            Layout.preferredHeight: 100
+            fillMode: Image.PreserveAspectFit
+            smooth: true
+            mipmap: true
 
             MouseArea {
                 anchors.fill: parent
@@ -113,30 +118,60 @@ StyledDialogView {
         StyledTextLabel {
             Layout.fillWidth: true
             text: {
-                let museScoreUrl = aboutModel.museScoreUrl()
+                let repriseUrl = "https://github.com/Amadeus-/Reprise"
 
-                //: %1 will be a link to the MuseScore website
-                let line1 = qsTrc("appshell/about", "Visit %1 for new versions and more information.")
-                            .arg(`<a href="${museScoreUrl.url}">${museScoreUrl.displayName}</a>`)
-
-                let line2 = qsTrc("appshell/about", "Get <a href=\"%1\">help</a> with the program or <a href=\"%2\">contribute</a> to its development.")
-                            .arg(aboutModel.museScoreForumUrl().url)
-                            .arg(aboutModel.museScoreContributionUrl().url)
-
-                return line1 + "<br>" + line2
+                //: %1 will be a link to the Reprise GitHub repository
+                return qsTrc("appshell/about", "Visit %1 for new versions and more information.")
+                       .arg(`<a href="${repriseUrl}">github.com/Amadeus-/Reprise</a>`)
             }
             wrapMode: Text.WordWrap
-            maximumLineCount: 3
+            maximumLineCount: 2
         }
 
-        StyledTextLabel {
+        Column {
+            spacing: 4
             Layout.fillWidth: true
 
-            text: qsTrc("appshell/about", "For privacy information, see our <a href=\"%1\">privacy policy</a>.")
-                  .arg(aboutModel.museScorePrivacyPolicyUrl().url)
+            StyledTextLabel {
+                width: parent.width
+                horizontalAlignment: Text.AlignLeft
+                text: qsTrc("appshell/about", "Components")
+                font: ui.theme.bodyBoldFont
+            }
 
-            wrapMode: Text.WordWrap
-            maximumLineCount: 3
+            StyledTextLabel {
+                width: parent.width
+                horizontalAlignment: Text.AlignLeft
+                text: qsTrc("appshell/about", "Reprise %1").arg(aboutModel.repriseVersion())
+            }
+
+            StyledTextLabel {
+                width: parent.width
+                horizontalAlignment: Text.AlignLeft
+                text: qsTrc("appshell/about", "Qt %1").arg(aboutModel.qtVersion())
+            }
+
+            StyledTextLabel {
+                width: parent.width
+                horizontalAlignment: Text.AlignLeft
+                text: qsTrc("appshell/about", "Built on MuseScore Studio 5.0")
+            }
+
+            StyledTextLabel {
+                width: parent.width
+                horizontalAlignment: Text.AlignLeft
+                text: aboutModel.audiverisVersion.length > 0
+                      ? qsTrc("appshell/about", "Audiveris %1").arg(aboutModel.audiverisVersion)
+                      : (aboutModel.audiverisProbed
+                         ? qsTrc("appshell/about", "Audiveris: version unavailable")
+                         : qsTrc("appshell/about", "Audiveris: checking..."))
+            }
+
+            StyledTextLabel {
+                width: parent.width
+                horizontalAlignment: Text.AlignLeft
+                text: qsTrc("appshell/about", "Tesseract: bundled with Audiveris")
+            }
         }
 
         StyledTextLabel {

@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.19.11] — 2026-12-03
+
+### Changed
+- **The Help ▸ About dialog now shows Reprise branding and the bundled component versions.** About now uses the Reprise logo and links to the Reprise project, and lists the versions Reprise is built on: Reprise itself, Qt, the MuseScore Studio base, and the Audiveris optical-music-recognition engine (with Tesseract bundled inside it).
+
 ## [0.19.10] — 2026-12-03
 
 ### Changed

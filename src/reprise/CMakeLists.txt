@@ -57,6 +57,9 @@ target_sources(reprise PRIVATE
     internal/proofingviewstateservice.h
     internal/iproofingviewcontrol.h
     internal/proofingviewcontrol.h
+    internal/iaudiverisinfo.h
+    internal/audiverisinfoservice.cpp
+    internal/audiverisinfoservice.h
     internal/proofingmapbuilder.cpp
     internal/proofingmapbuilder.h
     internal/badtimingcheck.cpp

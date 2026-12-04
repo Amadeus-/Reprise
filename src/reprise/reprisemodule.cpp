@@ -45,6 +45,8 @@
 #include "internal/proofingviewstateservice.h"
 #include "internal/iproofingviewcontrol.h"
 #include "internal/proofingviewcontrol.h"
+#include "internal/iaudiverisinfo.h"
+#include "internal/audiverisinfoservice.h"
 #include "internal/mcpcuration.h"
 
 using namespace mu::reprise;
@@ -102,6 +104,12 @@ void RepriseModule::registerExports()
     //! Exported globally so both the QML-instantiated models and the ImportPdfController reach it via GlobalInject.
     m_proofingViewControl = std::make_shared<ProofingViewControl>();
     globalIoc()->registerExport<IProofingViewControl>(mname, m_proofingViewControl);
+
+    //! NOTE: Async Audiveris-version probe for the Help > About "Components" block. Exported globally so the appshell
+    //! AboutModel (a different module) can read the cached engine version via GlobalInject and kick the non-blocking
+    //! probe on dialog open. App-lifetime so the version, once probed, is cached for the whole session.
+    m_audiverisInfoService = std::make_shared<AudiverisInfoService>();
+    globalIoc()->registerExport<IAudiverisInfo>(mname, m_audiverisInfoService);
 }
 
 void RepriseModule::resolveImports()

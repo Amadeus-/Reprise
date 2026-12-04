@@ -30,12 +30,19 @@
 
 using namespace mu::appshell;
 
-//! NOTE: Should match value in projectpropertiesmodel.cpp
-static const QString GITHUB_REVISION_URL("https://github.com/musescore/MuseScore/commit/");
+//! Reprise's own GitHub repository: the baked revision is a Reprise commit, so the Revision hyperlink + the clipboard
+//! string must resolve there, not upstream MuseScore.
+static const QString GITHUB_REVISION_URL("https://github.com/Amadeus-/Reprise/commit/");
 
 AboutModel::AboutModel(QObject* parent)
     : QObject(parent), muse::Contextable(muse::iocCtxForQmlObject(this))
 {
+    //! Relay the Reprise Audiveris-version service's async result into a Qt NOTIFY so the About "Components" block
+    //! updates the moment the probe returns, then kick the (non-blocking, idempotent) probe for this open.
+    audiverisInfo()->versionChanged().onNotify(this, [this]() {
+        emit audiverisVersionChanged();
+    });
+    audiverisInfo()->requestVersionProbe();
 }
 
 QString AboutModel::museScoreVersion() const
@@ -44,6 +51,12 @@ QString AboutModel::museScoreVersion() const
     return application()->unstable()
            ? muse::qtrc("appshell/about", "Unstable prerelease for %1").arg(version)
            : version;
+}
+
+QString AboutModel::repriseVersion() const
+{
+    //! application()->version() is the bare version (no suffix); fullVersion() is the one that carries the suffix.
+    return application()->version().toString();
 }
 
 QString AboutModel::museScoreRevisionLink() const
@@ -109,6 +122,22 @@ QVariantMap AboutModel::musicXMLLicenseDeedUrl() const
 {
     QUrl musicXMLLicenseDeedUrl(QString::fromStdString(configuration()->musicXMLLicenseDeedUrl()));
     return makeUrl(musicXMLLicenseDeedUrl);
+}
+
+QString AboutModel::qtVersion() const
+{
+    //! The Qt version Reprise is actually running on (runtime), for the About "Components" block.
+    return QString::fromLatin1(qVersion());
+}
+
+QString AboutModel::audiverisVersion() const
+{
+    return QString::fromStdString(audiverisInfo()->cachedVersion());
+}
+
+bool AboutModel::audiverisProbed() const
+{
+    return audiverisInfo()->probed();
 }
 
 void AboutModel::copyRevisionToClipboard() const
