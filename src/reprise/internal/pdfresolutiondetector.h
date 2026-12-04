@@ -23,6 +23,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 #include "global/io/path.h"
 
@@ -66,4 +67,22 @@ struct PdfPageCountResult
 //! incremental saves left stale duplicate page objects); a compressed object stream (/ObjStm) or any unresolvable
 //! chain link then returns confident == false. See PdfPageCountResult for the full confidence contract.
 PdfPageCountResult detectPdfPageCount(const muse::io::path_t& pdfPath);
+
+//! Result of probing a PDF for read-blocking encryption. encrypted == true ONLY when QtPdf (PDFium) could not open the
+//! file BECAUSE a user password is required (QPdfDocument::Error::IncorrectPassword) or the file uses an encryption /
+//! security scheme QtPdf cannot handle (QPdfDocument::Error::UnsupportedSecurityScheme). An owner-password-only PDF
+//! that PDFium opens with the empty user password loads cleanly (Error::None) and is NOT flagged -- it imports normally.
+//! Any OTHER load failure (file not found, invalid format) also leaves encrypted == false, so this probe never turns a
+//! merely-corrupt or missing file into a spurious "password-protected" message -- those fall through to the existing
+//! page-count / resolution handling. detail carries the specific QtPdf error name for the log (never shown to the user).
+struct PdfEncryptionResult
+{
+    bool encrypted = false;
+    std::string detail;
+};
+
+//! Probe a PDF for read-blocking encryption via a synchronous QPdfDocument::load() of the local file. See
+//! PdfEncryptionResult for the exact contract: encrypted is set ONLY for IncorrectPassword / UnsupportedSecurityScheme,
+//! so a readable (incl. owner-password-only) PDF, and any non-encryption load failure, return encrypted == false.
+PdfEncryptionResult detectPdfEncryption(const muse::io::path_t& pdfPath);
 }

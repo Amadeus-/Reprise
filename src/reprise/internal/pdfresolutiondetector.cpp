@@ -480,3 +480,29 @@ PdfPageCountResult mu::reprise::detectPdfPageCount(const muse::io::path_t& pdfPa
 
     return result;
 }
+
+PdfEncryptionResult mu::reprise::detectPdfEncryption(const muse::io::path_t& pdfPath)
+{
+    PdfEncryptionResult result;   // encrypted = false
+
+    //! load() of a LOCAL file is synchronous: QtPdf (PDFium) opens the document and the returned Error is final the
+    //! moment load() returns, so no event-loop pumping is needed even though QPdfDocument is a QObject. PDFium opens an
+    //! owner-password-only PDF with the empty user password (Error::None), so only a REQUIRED user password
+    //! (IncorrectPassword) or a security scheme PDFium cannot handle (UnsupportedSecurityScheme) is a read-blocking
+    //! encryption -- those two, and only those two, flag it. Every other outcome (None, FileNotFound, InvalidFileFormat,
+    //! ...) leaves encrypted == false so a corrupt or missing file is never mislabelled "password-protected".
+    QPdfDocument doc;
+    const QPdfDocument::Error err = doc.load(pdfPath.toQString());
+    if (err == QPdfDocument::Error::IncorrectPassword)
+    {
+        result.encrypted = true;
+        result.detail = "IncorrectPassword";
+    }
+    else if (err == QPdfDocument::Error::UnsupportedSecurityScheme)
+    {
+        result.encrypted = true;
+        result.detail = "UnsupportedSecurityScheme";
+    }
+
+    return result;
+}

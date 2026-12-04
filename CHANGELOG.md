@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.19.15] — 2026-12-04
+
+### Changed
+- **Password-protected (encrypted) PDFs are now declined up front with a clear message.** If you try to import a PDF that needs a password to open, Reprise detects it immediately and tells you in plain language that the PDF is protected and how to fix it (remove the password by re-saving or printing to a new PDF, then import again), instead of letting recognition run and fail with a confusing error. (Unlocking a protected PDF from within Reprise is planned for a future update.)
+
 ## [0.19.14] — 2026-12-04
 
 ### Fixed

@@ -841,6 +841,18 @@ muse::Ret ImportPdfController::importPdf(const muse::rcommand::Params& params)
             return make_ret(Ret::Code::UnknownError, "Scan not found: " + givenPath);
         }
 
+        //! Encrypted-PDF pre-flight: reject a password-protected / encrypted PDF up front with a clear message, so a
+        //! headless/MCP caller never gets a cryptic Audiveris recognition failure instead. Mirror it into the progress
+        //! tracker so reprise.get-import-errors surfaces it -- this early return never reaches the popup view-model that
+        //! normally records failures.
+        const muse::Ret encRet = preflightPdfEncryption(pdfPath);
+        if (!encRet)
+        {
+            importProgressTracker()->reportStarted(pdfPath.toStdString());
+            importProgressTracker()->reportFinished(false, encRet.text(), std::string());
+            return encRet;
+        }
+
         //! Oversized-image pre-flight (image inputs only). Block up front so the MCP/API caller gets a clean error
         //! rather than a raw Audiveris exit code. Also mirror it into the progress tracker so reprise.get-import-errors
         //! surfaces it, since this early return never reaches the popup view-model that normally reports failures.
@@ -938,6 +950,16 @@ muse::Ret ImportPdfController::importPdf(const muse::rcommand::Params& params)
 
     //! Remember the folder on a real pick / pre-chosen scan (never on cancel), independent of MuseScore's File > Open folder.
     rememberImportPdfDir(pdfPath);
+
+    //! Encrypted-PDF pre-flight (interactive): reject a password-protected / encrypted PDF up front with a clear dialog,
+    //! before any resolution detect / options dialog / Audiveris run, so the user never sees a cryptic recognition failure.
+    const muse::Ret encRet = preflightPdfEncryption(pdfPath);
+    if (!encRet)
+    {
+        interactive()->warning(muse::trc("reprise", "Password-protected PDF"), encRet.text(),
+                               { interactive()->buttonData(IInteractive::Button::Ok) });
+        return make_ret(Ret::Code::Cancel);
+    }
 
     //! Auto-detect the PDF's native image resolution BEFORE the dialog opens so we can pre-select a matching quality
     //! tier. A clean detection pre-selects its snapped tier and flags the "Matched to your scan" badge; a miss (a
@@ -1193,6 +1215,33 @@ muse::Ret ImportPdfController::preflightImageSize(const muse::io::path_t& path) 
     }
 
     return make_ok();
+}
+
+muse::Ret ImportPdfController::preflightPdfEncryption(const muse::io::path_t& path) const
+{
+    //! Only a PDF carries a security handler; image inputs (png/jpg/tif/...) never do.
+    if (io::suffix(path) != "pdf")
+    {
+        return make_ok();
+    }
+
+    const PdfEncryptionResult enc = detectPdfEncryption(path);
+    if (!enc.encrypted)
+    {
+        return make_ok();
+    }
+
+    LOGW() << "Reprise: PDF import blocked -- password-protected / encrypted (" << enc.detail << "): " << path.toQString();
+
+    //! Plain-English reject. Phase-1 is detect + message ONLY: Reprise cannot read an encrypted PDF yet, so the user is
+    //! told to remove the password themselves (an in-app password prompt is a future enhancement, deliberately not
+    //! implied here). "can't read it yet" leaves that door open without promising it.
+    const QString message = muse::qtrc("reprise",
+                                       "This PDF is password-protected (encrypted), so Reprise can't read it yet. "
+                                       "Please remove the password -- open the PDF in a viewer and re-save it, or print "
+                                       "it to a new PDF without protection -- then import it again.");
+
+    return make_ret(Ret::Code::NotSupported, message.toStdString());
 }
 
 ImportPdfController::ImageInfo ImportPdfController::inspectImage(const muse::io::path_t& path, bool isImage) const

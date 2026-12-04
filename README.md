@@ -11,7 +11,7 @@ or image of sheet music, runs optical music recognition (OMR) with
 workflow to correct the result and export clean **MusicXML** — or hand the score
 onward to MuseScore to finish.
 
-> **Pre-release (0.19.14) — work in progress.** Reprise is early software under
+> **Pre-release (0.19.15) — work in progress.** Reprise is early software under
 > active development. Expect rough edges and changing behavior.
 
 See [`CHANGELOG.md`](CHANGELOG.md) for the version history.
@@ -125,6 +125,11 @@ compatibility.
   time signature, and the score then falls back to a default meter. When that happens, many measures can be flagged
   in the **Timing problems** panel even though the music itself is fine; setting the correct time signature in the
   score resolves both the meter and those flags. This is a limitation of the recognition engine.
+- **Password-protected (encrypted) PDFs can't be imported yet.** If a PDF needs a password to open, Reprise
+  detects this up front and declines it with a clear message, rather than failing partway through recognition. To
+  import such a score, remove the protection first — open the PDF in a viewer and re-save it, or print it to a new
+  PDF without a password — then import that unprotected copy. (Unlocking a protected PDF from within Reprise is
+  planned for a future update.)
 
 ## License
 

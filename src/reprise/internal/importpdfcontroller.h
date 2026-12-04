@@ -104,6 +104,13 @@ private:
     //! can block the run up front instead of letting Audiveris abort mid-run with a raw non-zero exit code.
     muse::Ret preflightImageSize(const muse::io::path_t& path) const;
 
+    //! Pre-flight a PDF input for read-blocking encryption (image inputs are skipped -- they carry no security handler).
+    //! A password-protected / encrypted PDF is detected UP FRONT via QPdfDocument::load() (see detectPdfEncryption) and
+    //! rejected with a clear, plain-English Ret message, so neither the interactive user nor a headless/MCP caller is
+    //! ever handed the cryptic Audiveris recognition failure a later rasterization attempt would produce. Returns an OK
+    //! Ret for a non-PDF, a readable PDF, or any non-encryption load failure (those fall through to normal handling).
+    muse::Ret preflightPdfEncryption(const muse::io::path_t& path) const;
+
     //! Everything the intake dialog needs to decide what to show, computed ONCE in C++ so the decision is a single
     //! source of truth that is also logged (see inspectImage). pageCount is the reliable multi-frame count for an image
     //! (QImageReader::imageCount() under-reports some TIFFs) or the PDF page count (0 == unknown). width/height are the
