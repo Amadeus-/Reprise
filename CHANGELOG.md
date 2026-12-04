@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.19.14] — 2026-12-04
+
+### Fixed
+- **Opening an older or damaged Reprise project is now more robust.** A project file whose internal data was truncated, hand-edited, or written by an older build could have a missing or malformed section (for example the proofing coordinate map). Reprise now tolerates these gracefully — it falls back to sensible defaults and still opens the project — instead of failing to open it. (No change to how a normal, current project opens.)
+
 ## [0.19.13] — 2026-12-03
 
 ### Fixed

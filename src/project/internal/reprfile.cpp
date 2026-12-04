@@ -131,7 +131,17 @@ bool parseProofingMap(const ByteArray& bytes, ProofingMap& out)
     out = ProofingMap();
     out.measureCount = root.value("measureCount").toInt();
 
-    const JsonArray pages = root.value("pages").toArray();
+    //! Guard each optional array (pages/measures/notes). serializeProofingMap ALWAYS writes all three, so a well-formed
+    //! current map loads identically; but a hand-edited / truncated / foreign proofingmap.json may omit one or set it to a
+    //! non-array. Calling .toArray().size() on the null JsonValue a MISSING muse-JSON key returns is a RELEASE-mode null-deref
+    //! (picojson get<array>() hands back *null_ptr, JsonArray::size() then reads [null+8] -> SIGSEGV; the DEBUG assert is
+    //! compiled out). isArray() reads only the picojson type tag, so it is safe on null; a non-array degrades to an empty loop.
+    const JsonValue pagesVal = root.value("pages");
+    if (!pagesVal.isArray() && root.contains("pages"))
+    {
+        LOGW() << "Reprise: proofingmap.json 'pages' is present but not an array; treating as empty.";
+    }
+    const JsonArray pages = pagesVal.isArray() ? pagesVal.toArray() : JsonArray();
     for (size_t i = 0; i < pages.size(); ++i)
     {
         const JsonObject o = pages.at(i).toObject();
@@ -148,7 +158,12 @@ bool parseProofingMap(const ByteArray& bytes, ProofingMap& out)
         out.pages.push_back(p);
     }
 
-    const JsonArray measures = root.value("measures").toArray();
+    const JsonValue measuresVal = root.value("measures");
+    if (!measuresVal.isArray() && root.contains("measures"))
+    {
+        LOGW() << "Reprise: proofingmap.json 'measures' is present but not an array; treating as empty.";
+    }
+    const JsonArray measures = measuresVal.isArray() ? measuresVal.toArray() : JsonArray();
     for (size_t i = 0; i < measures.size(); ++i)
     {
         const JsonObject o = measures.at(i).toObject();
@@ -162,7 +177,12 @@ bool parseProofingMap(const ByteArray& bytes, ProofingMap& out)
         out.measures.push_back(m);
     }
 
-    const JsonArray notes = root.value("notes").toArray();
+    const JsonValue notesVal = root.value("notes");
+    if (!notesVal.isArray() && root.contains("notes"))
+    {
+        LOGW() << "Reprise: proofingmap.json 'notes' is present but not an array; treating as empty.";
+    }
+    const JsonArray notes = notesVal.isArray() ? notesVal.toArray() : JsonArray();
     for (size_t i = 0; i < notes.size(); ++i)
     {
         const JsonObject o = notes.at(i).toObject();
@@ -514,10 +534,22 @@ Ret readRepr(const path_t& path, ReprBundle& out)
     out.originalFileName = origObj.value("fileName").toStdString();
     out.originalSuffix = origObj.value("suffix").toStdString();
 
+    //! import is OPTIONAL and must be an object. contains() separates the normal "absent" case (a plain import, silent) from a
+    //! present-but-wrong-typed value (hand-edited / foreign); a non-object is dropped so garbage never rides into importJson
+    //! (which is re-emitted verbatim on the next save). toObject() itself is null-safe here, but the type check keeps the
+    //! round-tripped value well-formed, matching the "wrong type -> default + warning" contract.
     if (manifest.contains("import"))
     {
-        out.importJson = byteArrayToStdString(JsonDocument(manifest.value("import").toObject())
-                                              .toJson(JsonDocument::Format::Compact));
+        const JsonValue importVal = manifest.value("import");
+        if (importVal.isObject())
+        {
+            out.importJson = byteArrayToStdString(JsonDocument(importVal.toObject())
+                                                  .toJson(JsonDocument::Format::Compact));
+        }
+        else
+        {
+            LOGW() << "Reprise: .repr manifest 'import' is present but not an object; ignoring.";
+        }
     }
 
     out.scoreMscz = zip.fileData(REPR_ENTRY_SCORE);
@@ -558,23 +590,34 @@ Ret readRepr(const path_t& path, ReprBundle& out)
     //! Optional (0.16.5+) proofing-scan.<ext> -- the deskewed render. Read the manifest proofingScan object first (its
     //! suffix + the per-page skew angles), then extract the entry. Mirror the original's manifest-preferred-then-glob
     //! fallback so a bundle whose manifest lost the suffix still restores the render. Absence is tolerated (legacy bundles).
+    //! proofingScan is OPTIONAL and must be an object. contains() separates the normal "absent" case (a non-deskewed bundle)
+    //! from a present-but-wrong-typed value; a non-object is ignored here and the proofing-scan.<ext> entry (if any) is still
+    //! recovered by the glob fallback below, so the scan is never lost to a damaged manifest field.
     if (manifest.contains("proofingScan"))
     {
-        const JsonObject psObj = manifest.value("proofingScan").toObject();
-        out.proofingScanSuffix = psObj.value("suffix").toStdString();
-
-        //! skewAnglesDeg is OPTIONAL: assembleRepr emits it only when the angle vector is non-empty, so a deskewed bundle
-        //! saved with no recorded angles has no such key. JsonObject::value() then returns a null JsonValue, and calling
-        //! .toArray().size() on a non-array value dereferences a null picojson array pointer -> SIGSEGV. Guard with isArray()
-        //! so a missing/non-array key is tolerated (leaves skewAnglesDeg empty), matching the "absence tolerated" contract.
-        const JsonValue anglesVal = psObj.value("skewAnglesDeg");
-        if (anglesVal.isArray())
+        const JsonValue psVal = manifest.value("proofingScan");
+        if (psVal.isObject())
         {
-            const JsonArray angles = anglesVal.toArray();
-            for (size_t i = 0; i < angles.size(); ++i)
+            const JsonObject psObj = psVal.toObject();
+            out.proofingScanSuffix = psObj.value("suffix").toStdString();
+
+            //! skewAnglesDeg is OPTIONAL: assembleRepr emits it only when the angle vector is non-empty, so a deskewed bundle
+            //! saved with no recorded angles has no such key. JsonObject::value() then returns a null JsonValue, and calling
+            //! .toArray().size() on a non-array value dereferences a null picojson array pointer -> SIGSEGV. Guard with isArray()
+            //! so a missing/non-array key is tolerated (leaves skewAnglesDeg empty), matching the "absence tolerated" contract.
+            const JsonValue anglesVal = psObj.value("skewAnglesDeg");
+            if (anglesVal.isArray())
             {
-                out.skewAnglesDeg.push_back(angles.at(i).toDouble());
+                const JsonArray angles = anglesVal.toArray();
+                for (size_t i = 0; i < angles.size(); ++i)
+                {
+                    out.skewAnglesDeg.push_back(angles.at(i).toDouble());
+                }
             }
+        }
+        else
+        {
+            LOGW() << "Reprise: .repr manifest 'proofingScan' is present but not an object; ignoring (scan recovered by entry scan).";
         }
     }
 
