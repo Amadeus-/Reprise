@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.19.16] — 2026-12-05
+
+### Fixed
+- **A restored compound time signature (such as 12/8) no longer breaks the opening rests.** When Reprise fills in a compound meter the recognizer dropped (added in 0.19.13), the piece's opening empty bars were still sized for the old 4/4 default — so the opening multi-measure rest split into separate one-bar rests and the first bar was wrongly flagged as a pickup, with "too few beats" warnings. Reprise now resizes those leading full-measure rests to the restored meter, so the opening multi-measure rest stays a single group and no false pickup or "too few beats" warnings appear. (Only the dropped-meter case is affected; scores whose meter the recognizer read correctly are unchanged.)
+
 ## [0.19.15] — 2026-12-04
 
 ### Changed

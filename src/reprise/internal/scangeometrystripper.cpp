@@ -1326,6 +1326,61 @@ static void injectTimeIntoMeasure(XmlNode* measure, int64_t beats, int64_t beatT
     return;
 }
 
+//! The single <rest measure="yes"> note of a PURE full-measure-rest bar, else nullptr. A pure bar has exactly one <note>
+//! child and that note is a whole-measure rest (the Audiveris multirest filler). Such a bar carries no real rhythm -- its
+//! placeholder <duration> is MuseScore's default whole-measure value -- so it is the only kind of leading-run bar whose
+//! duration may be safely reconciled to an inferred meter.
+static XmlNode* pureMeasureRestNote(XmlNode* measure)
+{
+    int64_t noteCount = 0;
+    XmlNode* measureRestNote = nullptr;
+    for (const std::unique_ptr<XmlNode>& k : measure->kids)
+    {
+        if (k->kind != XmlNode::Element || k->name != "note")
+        {
+            continue;
+        }
+
+        ++noteCount;
+        const XmlNode* rest = childElement(k.get(), "rest");
+        if (rest && attrValue(rest, "measure") == "yes")
+        {
+            measureRestNote = k.get();
+        }
+    }
+
+    return noteCount == 1 ? measureRestNote : nullptr;
+}
+
+//! Set the integer text of a named child element (rewriting its first text node, creating one if the element has none).
+//! No-op when the named child element is absent. Used to rewrite a measure-rest's <duration>.
+static void setChildInt(XmlNode* n, const QString& name, int64_t value)
+{
+    for (const std::unique_ptr<XmlNode>& k : n->kids)
+    {
+        if (k->kind != XmlNode::Element || k->name != name)
+        {
+            continue;
+        }
+
+        for (const std::unique_ptr<XmlNode>& t : k->kids)
+        {
+            if (t->kind == XmlNode::Text)
+            {
+                t->text = QString::number(value);
+
+                return;
+            }
+        }
+
+        k->kids.push_back(makeText(QString::number(value)));
+
+        return;
+    }
+
+    return;
+}
+
 //! Infer and inject a dropped leading time signature (see the block comment above). No-op unless the first part opens
 //! with a run of measures preceding its first-ever <time> and that run's first sounding bars read unambiguously as a
 //! standard compound meter (6/8, 9/8, 12/8).
@@ -1348,10 +1403,14 @@ static void inferLeadingTimeSignature(XmlNode* scoreRoot)
     }
 
     //! Walk the part's measures once: carry <divisions>, bound the leading un-metered run (stop at the first-ever
-    //! <time>), and collect the sounding bars within that run together with the divisions active at each.
+    //! <time>), collect the sounding bars within that run together with the divisions active at each, and remember the pure
+    //! full-measure-rest fillers that PRECEDE the first sounding bar (the Audiveris multirest), so their placeholder duration
+    //! can be reconciled to the meter if one is inferred.
     XmlNode* firstMeasure = nullptr;
     int64_t activeDivisions = 0;
+    bool beforeFirstSounding = true;
     std::vector<std::pair<XmlNode*, int64_t> > soundingBars;      // (measure, divisions active at that bar)
+    std::vector<std::pair<XmlNode*, int64_t> > leadingRests;      // (measure-rest note, divisions active) before 1st sounding bar
 
     for (const std::unique_ptr<XmlNode>& k : firstPart->kids)
     {
@@ -1383,6 +1442,15 @@ static void inferLeadingTimeSignature(XmlNode* scoreRoot)
         if (measureSounds(k.get()))
         {
             soundingBars.emplace_back(k.get(), activeDivisions);
+            beforeFirstSounding = false;
+        }
+        else if (beforeFirstSounding)
+        {
+            XmlNode* restNote = pureMeasureRestNote(k.get());
+            if (restNote)
+            {
+                leadingRests.emplace_back(restNote, activeDivisions);
+            }
         }
     }
 
@@ -1457,7 +1525,26 @@ static void inferLeadingTimeSignature(XmlNode* scoreRoot)
 
     injectTimeIntoMeasure(firstMeasure, eighths0, 8);
 
-    LOGI() << "Reprise meter inference: injected " << eighths0 << "/8 into the leading un-metered run";
+    //! Reconcile the leading full-measure-rest fillers (the Audiveris multirest) to the inferred bar length. Audiveris emitted
+    //! them with MuseScore's default 4/4 whole-measure duration; left unchanged, each is "too few beats" in the new compound
+    //! bar, which splits the opening multi-measure rest into singletons and makes the first bar read as a pickup. Rewrite ONLY
+    //! the <rest measure="yes"> duration -- the <measure-style><multiple-rest> count is untouched, so the group stays one. Each
+    //! bar's full length is eighths0 eighth-units at ITS OWN active divisions (a filler with odd divisions is left as-is).
+    int64_t reconciled = 0;
+    for (const std::pair<XmlNode*, int64_t>& rest : leadingRests)
+    {
+        const int64_t divs = rest.second;
+        if (divs <= 0 || (divs % 2) != 0)
+        {
+            continue;
+        }
+
+        setChildInt(rest.first, "duration", eighths0 * (divs / 2));
+        ++reconciled;
+    }
+
+    LOGI() << "Reprise meter inference: injected " << eighths0 << "/8 into the leading un-metered run and reconciled "
+           << reconciled << " leading full-measure rest filler(s)";
 
     return;
 }
