@@ -27,6 +27,7 @@ import QtQuick.Layouts
 import Muse.Ui
 import Muse.UiComponents
 import MuseScore.Playback
+import MuseScore.Reprise
 
 Item {
     id: root
@@ -251,6 +252,30 @@ Item {
             onHandleMenuItem: function(itemId) {
                 model.handleMenuItem(itemId)
             }
+        }
+
+        // Reprise (0.19.17): re-open the "Confirm import details" dialog on the current scan. Visible only on a .repr
+        // scan (the model mirrors the Tools-menu command's enable rule); clicking fires the same command the menu item does.
+        SeparatorLine { orientation: Qt.Vertical; visible: editImportDetailsButton.visible }
+
+        RepriseEditImportDetailsModel { id: editImportDetailsModel; Component.onCompleted: init() }
+
+        FlatButton {
+            id: editImportDetailsButton
+            Layout.alignment: Qt.AlignVCenter
+            Layout.preferredHeight: 28
+
+            text: qsTrc("notation", "Edit import details…")
+            icon: IconCode.EDIT
+            orientation: Qt.Horizontal
+            transparent: true
+            enabled: !root.viewOnly
+            visible: editImportDetailsModel.available
+
+            navigation.panel: navPanel
+            navigation.order: hiddenControlsMenuButton.navigation.order + 1
+
+            onClicked: editImportDetailsModel.edit()
         }
     }
 }

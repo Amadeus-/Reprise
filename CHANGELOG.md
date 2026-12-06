@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.19.17] — 2026-12-05
+
+### Added
+- **Re-open the import-details dialog from the bottom status bar.** An **Edit import details** button (with a pencil icon) now sits in the status bar at the bottom of the window, next to the workspace, concert-pitch and page-view controls. It appears only while a scanned project is open and re-opens the "Confirm import details" dialog for the current scan — the same action as Tools ▸ "Edit import details…", now one click away.
+
 ## [0.19.16] — 2026-12-05
 
 ### Fixed

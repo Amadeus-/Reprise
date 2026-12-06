@@ -30,6 +30,8 @@ qt_add_qml_module(reprise_qml
         importerrormodel.h
         importconfirmmodel.cpp
         importconfirmmodel.h
+        repriseeditimportdetailsmodel.cpp
+        repriseeditimportdetailsmodel.h
         proofingstripmodel.cpp
         proofingstripmodel.h
         proofingmagnifiermodel.cpp

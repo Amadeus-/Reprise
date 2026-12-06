@@ -11,7 +11,7 @@ or image of sheet music, runs optical music recognition (OMR) with
 workflow to correct the result and export clean **MusicXML** — or hand the score
 onward to MuseScore to finish.
 
-> **Pre-release (0.19.16) — work in progress.** Reprise is early software under
+> **Pre-release (0.19.17) — work in progress.** Reprise is early software under
 > active development. Expect rough edges and changing behavior.
 
 See [`CHANGELOG.md`](CHANGELOG.md) for the version history.
@@ -58,7 +58,8 @@ compatibility.
   note-value + BPM metronome), a **pickup** toggle, and — on its Uncommon/Rare tabs — Subtitle, Arranger, Lyricist,
   Translator and Copyright. **Save and Continue** writes just the fields you changed to the score in a single undo step
   (a changed time signature re-bars the opening; the tempo's metronome drives playback) and remembers what you
-  confirmed inside the project; a blank field stays blank. It replaces the old import-finished notice.
+  confirmed inside the project; a blank field stays blank. It replaces the old import-finished notice. You can re-open this
+  dialog any time while a scan is open — from the **Edit import details** button in the bottom status bar, or **Tools ▸ Edit import details**.
 - **Tilted scans are straightened automatically** — Reprise measures each page's rotation and straightens a skewed
   page before recognition, which sharply improves results on crooked scans; already-straight pages are left
   untouched. Your original scan is preserved alongside the straightened one inside your Reprise project (`.repr`),
