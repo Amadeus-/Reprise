@@ -60,6 +60,11 @@ target_sources(reprise PRIVATE
     internal/iaudiverisinfo.h
     internal/audiverisinfoservice.cpp
     internal/audiverisinfoservice.h
+    internal/ifeedbacksubmitservice.h
+    internal/feedbacksubmitservice.cpp
+    internal/feedbacksubmitservice.h
+    internal/feedbackcontroller.cpp
+    internal/feedbackcontroller.h
     internal/proofingmapbuilder.cpp
     internal/proofingmapbuilder.h
     internal/badtimingcheck.cpp

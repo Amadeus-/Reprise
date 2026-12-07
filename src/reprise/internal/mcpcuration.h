@@ -63,6 +63,11 @@ inline const std::set<std::string>& mcpAllowlistPaths()
         "reprise/import-pdf",
         // 0.19.9 Tools action: re-open the "Confirm import details" dialog on the current .repr scan (drivable headlessly)
         "reprise/edit-import-details",
+        // 0.20.0 Help-menu actions: open the Feedback dialog in bug / suggestion mode (drivable headlessly)
+        "reprise/report-bug",
+        "reprise/send-feedback",
+        // 0.20.0 dev-only (--test gated): submit a canned feedback report through the live submit service
+        "reprise/feedback-test-submit",
         // dev screenshot tool (captures the GUI window or current score to a PNG)
         "reprise/capture-screenshot",
         // dev tool: open the Import-Scan intake dialog for a file and capture it to a PNG

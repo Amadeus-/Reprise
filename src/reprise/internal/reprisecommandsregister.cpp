@@ -61,6 +61,25 @@ static const std::vector<CommandInfo> s_commandInfos = {
         Decoration(IconCode::Code::EDIT)
     },
 
+    //! NOTE (0.20.0) Help-menu actions: open the Feedback dialog in bug / suggestion mode. Bare Commands (no input, no
+    //! structured output) -- the handler opens the feedback URI with a `mode` param. Always enabled; allowlisted for MCP.
+    //! Each carries the MnemonicString title + a one-line description its Help menu item shows, with a sensible glyph.
+    CommandInfo{
+        REPRISE_REPORT_BUG_COMMAND,
+        TranslatableString("reprise", "Report a bug"),
+        TranslatableString("reprise", "Report a problem in Reprise and attach your recent log"),
+        InputSchema({}),
+        Decoration(IconCode::Code::QUESTION)
+    },
+
+    CommandInfo{
+        REPRISE_SEND_FEEDBACK_COMMAND,
+        TranslatableString("reprise", "Send feedback…"),
+        TranslatableString("reprise", "Send a suggestion or feedback about Reprise"),
+        InputSchema({}),
+        Decoration(IconCode::Code::FEEDBACK)
+    },
+
     // Reprise read-only MCP/API queries
     makeCommandInfo<GetImportProgressCommand>(),
     makeCommandInfo<GetImportErrorsCommand>(),
@@ -108,6 +127,9 @@ static const std::vector<CommandInfo> s_commandInfos = {
 
     // Reprise dev MCP/API tool: collapse/expand or ignore/restore a bad-timing navigator record by list row (0.18.0 two-line)
     makeCommandInfo<ProofingDebugNavigatorCommand>(),
+
+    // Reprise 0.20.0 dev-only MCP/API hook (--test gated): submit a canned feedback report through the live submit service
+    makeCommandInfo<FeedbackTestSubmitCommand>(),
 };
 
 std::string RepriseCommandsRegister::moduleName() const

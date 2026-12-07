@@ -37,6 +37,14 @@ inline static const muse::rcommand::Command REPRISE_IMPORT_PDF_COMMAND("command:
 //! when the current project is a .repr scan (the enable rule in reprisecommandsstate.cpp), so it greys out on any other doc.
 inline static const muse::rcommand::Command REPRISE_EDIT_IMPORT_DETAILS_COMMAND("command://reprise/edit-import-details");
 
+//! NOTE Reprise 0.20.0 Feedback Client (Phase 1) Help-menu actions: open the one reprise-owned Feedback dialog in BUG mode
+//! ("Report a bug") or SUGGESTION mode ("Send feedback"). Bare Commands (like REPRISE_EDIT_IMPORT_DETAILS_COMMAND): each takes
+//! no input and returns no structured output -- the handler just opens "musescore://reprise/feedback" with a `mode` query param
+//! (bug vs suggestion). Always enabled (the reprisecommandsstate default). Allowlisted for MCP (mcpcuration.h) so the --test
+//! harness can dispatch them headlessly; each carries the title its Help menu item shows.
+inline static const muse::rcommand::Command REPRISE_REPORT_BUG_COMMAND("command://reprise/report-bug");
+inline static const muse::rcommand::Command REPRISE_SEND_FEEDBACK_COMMAND("command://reprise/send-feedback");
+
 //! The scan file types Reprise's interactive OMR import accepts (PDF + the raster image formats Audiveris can read). The
 //! argument is a lower-cased suffix with no leading dot (io::suffix form). Kept here so every entry point tests the SAME
 //! set: the File > Open dispatch (OpenProjectScenario), the app-shell drag-and-drop handler, and the New-Scan picker.
@@ -900,6 +908,67 @@ struct DismissDialogCommand {
     static const inline auto output = std::tuple {
         muse::rcommand::Field{ "ok", &O::ok, "Whether a live Confirm dialog was found and dismissed" },
         muse::rcommand::Field{ "applied", &O::applied, "Whether the apply path (applyAndContinue -> save) ran (true only when apply was requested)" },
+        muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
+    };
+};
+
+//! NOTE Reprise 0.20.0 dev-only MCP/API hook (gated to REPRISE_TEST_MODE): submit a feedback report END-TO-END through the
+//! LIVE IFeedbackSubmitService with the given canned field values, so a headless --test run can exercise the real multipart
+//! round-trip (and the pre-send DIAG) against the feedback endpoint WITHOUT the native file picker + on-screen dialog (those
+//! are the user's check). This is NOT a user-facing action: the handler REFUSES (ok=false) unless REPRISE_TEST_MODE is set.
+//! It builds a FeedbackSubmission from the args, captures ts at "open" `openedMsAgo` milliseconds in the past (so the server's
+//! >=3s-since-open guard passes without a real wait), lets the service fill the auto-context (appVersion/userAgent/log tail),
+//! and returns the parsed issueId plus the field-by-field DIAG. Allowlisted (mcpcuration.h) so the harness can dispatch it.
+struct FeedbackTestSubmitCommand {
+    static const inline auto id = muse::rcommand::Command("command://reprise/feedback-test-submit");
+    static const inline auto title = muse::MnemonicString("reprise", "Feedback test submit");
+    static const inline auto description
+        = muse::TranslatableString("reprise", "Dev-only: submit a canned feedback report through the live submit service (--test gated)");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+
+    std::string type;          // "bug" (default when empty) | "suggestion"
+    std::string subject;
+    std::string descriptionText;   // the wire field is "description"; the member is renamed to avoid the static `description`
+    std::string severity;      // bug only: low | medium | high | critical
+    std::string steps;         // bug only: folded into description under a "Steps to reproduce:" heading
+    std::string pageUrl;       // optional: overrides the auto-read current view URI
+    bool attachLog = false;    // bug: attach the recent log tail to prove multipart file upload
+    int openedMsAgo = 4000;    // how long "ago" the dialog was opened (>=3000 to pass the server guard; default 4000)
+
+    static const inline auto input = std::tuple {
+        muse::rcommand::Field{ "type", &FeedbackTestSubmitCommand::type,
+                               "'bug' (default) or 'suggestion'", muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "subject", &FeedbackTestSubmitCommand::subject,
+                               "The report subject", muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "description", &FeedbackTestSubmitCommand::descriptionText,
+                               "The report description", muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "severity", &FeedbackTestSubmitCommand::severity,
+                               "Bug only: low | medium | high | critical", muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "steps", &FeedbackTestSubmitCommand::steps,
+                               "Bug only: steps to reproduce (folded into description under a heading)", muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "pageUrl", &FeedbackTestSubmitCommand::pageUrl,
+                               "Optional: override the auto-read current view URI", muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "attachLog", &FeedbackTestSubmitCommand::attachLog,
+                               "Bug: attach the recent log tail (default false)", muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "openedMsAgo", &FeedbackTestSubmitCommand::openedMsAgo,
+                               "How many ms ago the dialog 'opened' (>=3000 to pass the server guard; default 4000)",
+                               muse::rcommand::Presence::Optional },
+    };
+
+    struct Output {
+        bool ok = false;
+        bool submitted = false;
+        int issueId = 0;
+        std::string diag;
+        std::string error;
+    };
+
+    using O = FeedbackTestSubmitCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether the hook ran (false when not in --test mode)" },
+        muse::rcommand::Field{ "submitted", &O::submitted, "Whether the submit round-trip succeeded (issueId is valid)" },
+        muse::rcommand::Field{ "issueId", &O::issueId, "The feedback tracker issue number on success (0 on failure)" },
+        muse::rcommand::Field{ "diag", &O::diag, "The field-by-field dump of the exact multipart assembled before POST" },
         muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
     };
 };

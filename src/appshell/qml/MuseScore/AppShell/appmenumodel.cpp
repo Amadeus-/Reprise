@@ -438,6 +438,13 @@ MenuItem* AppMenuModel::makeHelpMenu(bool addDiagnosticsSubMenu)
     helpItems << makeMenuItem(APP_ACCESSIBILITY_STATEMENT_COMMAND);
     helpItems << makeSeparator();
 
+    //! Reprise 0.20.0 Feedback Client (Phase 1): Report a bug / Send feedback, their own section between the About group and
+    //! the Clear-online-sounds-cache item. Both commands live in the reprise module (always enabled); the titles come from
+    //! their CommandInfo.
+    helpItems << makeMenuItem(REPRISE_REPORT_BUG_COMMAND);
+    helpItems << makeMenuItem(REPRISE_SEND_FEEDBACK_COMMAND);
+    helpItems << makeSeparator();
+
     if (MenuItem* clearOnlineSoundsCacheItem = makeMenuItem(CLEAR_ONLINESOUNDS_CACHE_COMMAND)) {
         clearOnlineSoundsCacheItem->setEnabled(false);
         helpItems << clearOnlineSoundsCacheItem;

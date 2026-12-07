@@ -11,7 +11,7 @@ or image of sheet music, runs optical music recognition (OMR) with
 workflow to correct the result and export clean **MusicXML** — or hand the score
 onward to MuseScore to finish.
 
-> **Pre-release (0.19.18) — work in progress.** Reprise is early software under
+> **Pre-release (0.20.0) — work in progress.** Reprise is early software under
 > active development. Expect rough edges and changing behavior.
 
 See [`CHANGELOG.md`](CHANGELOG.md) for the version history.
@@ -107,6 +107,11 @@ compatibility.
   transposition, are preserved rather than forced to piano, and you can reassign any part in the **Layout** panel.
 - **Built on MuseScore's editor** — full score editing, **MusicXML / MIDI import and
   export**, and **playback**.
+- **Report a bug or send feedback** — **Help ▸ Report a bug** and **Help ▸ Send feedback** open a short
+  form that sends your report straight to the Reprise tracker. Add a subject and description; a bug report also
+  takes a severity, steps to reproduce, and automatically attaches your most recent log, and you can attach a few
+  screenshots or a PDF. Reprise fills in your app version, operating system, and the screen you were on for you —
+  it never attaches your score or scan. Sending needs an internet connection.
 
 **Planned**
 - Registering the `.repr` file type with Windows at install time — double-click a `.repr`

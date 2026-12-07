@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.20.0] — 2026-12-07
+
+### Added
+- **Report a bug or send feedback from the Help menu.** Two new items, **Help ▸ Report a bug** and **Help ▸ Send feedback**, open a short in-app form that sends your report straight to the Reprise feedback tracker. You give a subject and description; a **bug report** adds a **severity** (low / medium / high / critical), a separate **steps to reproduce** field, and automatically attaches your most recent log so the problem has context. You can also attach a few **screenshots or a PDF** (up to 5 files, 10 MB each). Reprise fills in your app version, operating system, and the screen you were on automatically, and never attaches your score or scan. When your report is sent you get a reference number; if it can't be sent (for example you're offline) the form stays put with a clear message so nothing is lost. (Sending needs an internet connection.)
+
 ## [0.19.18] — 2026-12-06
 
 ### Changed

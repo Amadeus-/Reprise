@@ -47,6 +47,9 @@
 #include "internal/proofingviewcontrol.h"
 #include "internal/iaudiverisinfo.h"
 #include "internal/audiverisinfoservice.h"
+#include "internal/ifeedbacksubmitservice.h"
+#include "internal/feedbacksubmitservice.h"
+#include "internal/feedbackcontroller.h"
 #include "internal/mcpcuration.h"
 
 using namespace mu::reprise;
@@ -110,6 +113,12 @@ void RepriseModule::registerExports()
     //! probe on dialog open. App-lifetime so the version, once probed, is cached for the whole session.
     m_audiverisInfoService = std::make_shared<AudiverisInfoService>();
     globalIoc()->registerExport<IAudiverisInfo>(mname, m_audiverisInfoService);
+
+    //! NOTE: 0.20.0 Feedback Client submit service, exported globally so the transient QML Feedback dialog view-model (QML in
+    //! this module) and the dev --test submit hook both drive the one multipart POST path. App-lifetime; not a QObject (the
+    //! QNetworkAccessManager + reply live on the stack inside submit()).
+    m_feedbackSubmitService = std::make_shared<FeedbackSubmitService>();
+    globalIoc()->registerExport<IFeedbackSubmitService>(mname, m_feedbackSubmitService);
 }
 
 void RepriseModule::resolveImports()
@@ -136,6 +145,10 @@ void RepriseModule::resolveImports()
         //! NOTE: Register the 0.19.0 "Confirm the basics" dialog, opened by the controller after EVERY successful import
         //! -- it replaces the clean-import auto-close and the old "Import finished" notice.
         ir->registerQmlUri(Uri("musescore://reprise/importpdf/confirm"), "MuseScore.Reprise", "ImportConfirmDialog");
+
+        //! NOTE: Register the 0.20.0 Feedback dialog, opened by the FeedbackController's "Report a bug" / "Send feedback"
+        //! Help-menu handlers with a `mode` query param that presets its Bug/Suggestion toggle.
+        ir->registerQmlUri(Uri("musescore://reprise/feedback"), "MuseScore.Reprise", "FeedbackDialog");
     }
 }
 
@@ -165,6 +178,7 @@ void RepriseContext::registerExports()
 {
     m_importPdfController = std::make_shared<ImportPdfController>(iocContext());
     m_screenshotController = std::make_shared<ScreenshotController>(iocContext());
+    m_feedbackController = std::make_shared<FeedbackController>(iocContext());
 }
 
 void RepriseContext::resolveImports()
@@ -187,4 +201,5 @@ void RepriseContext::onInit(const IApplication::RunMode& mode)
 
     m_importPdfController->init();
     m_screenshotController->init();
+    m_feedbackController->init();
 }

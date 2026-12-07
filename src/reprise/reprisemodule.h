@@ -37,6 +37,8 @@ class NavigatorStateService;
 class ProofingViewStateService;
 class ProofingViewControl;
 class AudiverisInfoService;
+class FeedbackSubmitService;
+class FeedbackController;
 
 //! NOTE: Reprise fork module. Houses the local-Audiveris "Import PDF" orchestration, kept isolated
 //! from upstream modules so that "Update (from upstream)" merges stay clean.
@@ -69,6 +71,7 @@ private:
     std::shared_ptr<ProofingViewStateService> m_proofingViewStateService;
     std::shared_ptr<ProofingViewControl> m_proofingViewControl;
     std::shared_ptr<AudiverisInfoService> m_audiverisInfoService;
+    std::shared_ptr<FeedbackSubmitService> m_feedbackSubmitService;
 };
 
 class RepriseContext : public muse::modularity::IContextSetup
@@ -84,5 +87,6 @@ public:
 private:
     std::shared_ptr<ImportPdfController> m_importPdfController;
     std::shared_ptr<ScreenshotController> m_screenshotController;
+    std::shared_ptr<FeedbackController> m_feedbackController;
 };
 }
