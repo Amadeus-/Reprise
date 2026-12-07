@@ -72,7 +72,6 @@
 #include "engraving/types/constants.h"
 
 #include "reprise/reprisecommands.h"
-#include "project/projectcommands.h"
 
 #include "pdfresolutiondetector.h"
 #include "capturecontentvisibleguard.h"
@@ -720,32 +719,6 @@ void ImportPdfController::init()
     importProgressTracker()->confirmWindowRequested().onNotify(this, [this]()
     {
         muse::async::Async::call(this, [this]() { showImportConfirm(); });
-    });
-
-    //! FIX 1 (0.19.5 stray-instance guard for project/open): deny a project-open dispatch WHILE the post-import "Confirm the
-    //! basics" modal is up. project/open routes through the SHARED OpenProjectScenario, whose Step 4 spawns a DETACHED new
-    //! window when a project is already open -- and during confirmActive a project IS open (the just-imported score the modal
-    //! owns). An MCP agent that fires project/open here (not realising the modal is up) would otherwise spawn a stray Reprise.
-    //! preDispatch is the reprise-OWN lever that needs no edit to the pristine project module and no circular dependency: it
-    //! vetoes the dispatch (the caller gets Ret::Code::Cancel). Scoped to confirmActive ONLY -- a modal blocks all GUI input,
-    //! so the GUI can never be the caller in this state, so legitimate multi-window File>Open / Scores-page opens are never
-    //! affected. (The import-pdf command has its OWN in-handler guard above, which returns a clearer message, so it is left to
-    //! that path and NOT vetoed here.) The agent sees the live modal via get-import-progress's confirmActive / reprise.list-
-    //! dialogs. NOTE: the pure "another score already open, no modal" MCP project-open case is intentionally NOT vetoed here
-    //! (it is the same shared path the GUI uses for legitimate multi-window opens); an agent avoids it by checking
-    //! project/get-state first, and a full opt-in guard for it is a possible shared-file follow-up.
-    commandDispatcher()->preDispatch().onReceive(this, [this](const muse::rcommand::Command& cmd, bool* allow)
-    {
-        if (!allow)
-        {
-            return;
-        }
-
-        if (cmd == mu::project::PROJECT_OPEN_COMMAND && importProgressTracker()->snapshot().confirmActive)
-        {
-            LOGW() << "Reprise: vetoing project/open while the post-import Confirm modal is up (would spawn a stray window)";
-            *allow = false;
-        }
     });
 }
 

@@ -231,6 +231,19 @@ muse::Ret ProjectActionsController::openProject(const muse::io::path_t& path, co
 
 muse::Ret ProjectActionsController::openProject(const muse::rcommand::Params& params)
 {
+    //! Reprise (0.20.x): refuse an MCP/programmatic open while the post-import "Confirm import details" dialog is up. That
+    //! dialog is modal, so a GUI open can never reach here -- only an MCP agent that fired project/open without realising the
+    //! modal still owns the just-imported score; letting it through reaches OpenProjectScenario Step 4 (a project IS open) and
+    //! spawns a DETACHED new window the agent cannot drive. Checked HERE (the synchronous command handler) rather than inside
+    //! the scenario because the scenario runs behind runAsync(), which returns make_ok() immediately -- an error raised there is
+    //! only logged, never seen by the caller. Returning the Ret here delivers a clear, readable message to the MCP caller. This
+    //! supersedes the old reprise preDispatch veto, which could only cancel with an EMPTY message (the agent saw just "[3]").
+    //! Scoped to the confirm dialog being open (read loosely via the URI + the already-injected interactive service), so
+    //! legitimate multi-window opens are unaffected.
+    if (interactive()->isOpened(Uri("musescore://reprise/importpdf/confirm")).val) {
+        return make_ret(Ret::Code::NotSupported, "Finish or cancel the \"Confirm import details\" dialog before opening another score");
+    }
+
     return runAsync(openProjectScenario()->openProject(params));
 }
 
@@ -300,6 +313,25 @@ muse::Ret ProjectActionsController::newProject()
 
 muse::Ret ProjectActionsController::closeProject()
 {
+    //! Reprise (0.20.x): guard the MCP/programmatic project-close against the app-exit bug. ROOT CAUSE: with NO project open,
+    //! closeOpenedProject() is a no-op make_ok, then the branch below sees anyInstanceWithoutProject == true -- the
+    //! single-process provider (SingleProcessProvider::isHasWindowWithoutProject) counts THIS empty window -- and dispatches
+    //! APP_QUIT, which EXITS the whole app. During an OMR import there is no project yet, so an MCP project.close mid-import
+    //! takes the running import (and the app) down with it; but the SAME exit fires for ANY MCP close while no project is open.
+    //! The GUI never reaches here (File > Close is PCondition::NotBusy -> enabled only when hasProject(); the normal quit path
+    //! calls closeProjectScenario()->closeOpenedProject() DIRECTLY, not this command), so this is an MCP-only exit path.
+    //! (1) Import running -> a clear BUSY result (the "importpdf/progress" dialog is on the interactive stack for exactly the
+    //! duration of a run, so it is the reprise-side "import active" signal, read loosely via the URI + the already-injected
+    //! interactive service, no reprise link dependency). (2) Otherwise, no project open -> a clean no-op instead of quitting.
+    //! A real close (a project IS open) falls through to the unchanged flow, so the GUI multi-window close/quit UX is intact.
+    if (interactive()->isOpened(Uri("musescore://reprise/importpdf/progress")).val) {
+        return make_ret(Ret::Code::Busy, "An import is in progress -- wait for it to finish or cancel it before closing");
+    }
+
+    if (!isAnyProjectOpened()) {
+        return make_ret(Ret::Code::Cancel, "No project is open");
+    }
+
     bool anyInstanceWithoutProject = multiwindowsProvider()->isHasWindowWithoutProject();
 
     return runAsync(closeProjectScenario()->closeOpenedProject(true)
