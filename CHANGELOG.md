@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.19.18] — 2026-12-06
+
+### Changed
+- **The "Edit import details" button has moved to where it is easier to find.** The button added in 0.19.17 sat at the far right end of the bottom status bar; it now sits beside the workspace and view controls — immediately to the left of the **Workspace** control, as the first of that right-hand group — so it is closer to the other scan controls and easier to spot. It still appears only while a scanned project is open and re-opens the "Confirm import details" dialog for the current scan.
+
 ## [0.19.17] — 2026-12-05
 
 ### Added

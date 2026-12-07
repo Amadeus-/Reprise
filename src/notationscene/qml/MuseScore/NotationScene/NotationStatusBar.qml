@@ -118,6 +118,31 @@ Item {
             navigationOrder: 1
         }
 
+        // Reprise (0.19.17, relocated 0.19.18): re-open the "Confirm import details" dialog on the current scan. Sits as the
+        // first item of the right-hand control cluster (just left of the workspace control) so it is easy to find. Visible only
+        // on a .repr scan (the model mirrors the Tools-menu command's enable rule); clicking fires the same command the menu does.
+        SeparatorLine { orientation: Qt.Vertical; visible: editImportDetailsButton.visible }
+
+        RepriseEditImportDetailsModel { id: editImportDetailsModel; Component.onCompleted: init() }
+
+        FlatButton {
+            id: editImportDetailsButton
+            Layout.alignment: Qt.AlignVCenter
+            Layout.preferredHeight: 28
+
+            text: qsTrc("notation", "Edit import details…")
+            icon: IconCode.EDIT
+            orientation: Qt.Horizontal
+            transparent: true
+            enabled: !root.viewOnly
+            visible: editImportDetailsModel.available
+
+            navigation.panel: navPanel
+            navigation.order: 2
+
+            onClicked: editImportDetailsModel.edit()
+        }
+
         SeparatorLine { orientation: Qt.Vertical; visible: workspaceControl.visible }
 
         FlatButton {
@@ -134,7 +159,7 @@ Item {
             visible: model.isWorkspaceAvailable && statusBarRow.remainingSpace > width + concertPitchControl.width
 
             navigation.panel: navPanel
-            navigation.order: 2
+            navigation.order: 3
 
             onClicked: {
                 menuLoader.toggleOpened(model.currentWorkspaceItem.subitems)
@@ -165,7 +190,7 @@ Item {
             visible: statusBarRow.remainingSpace > width
 
             navigation.panel: navPanel
-            navigation.order: 3
+            navigation.order: 4
 
             onToggleConcertPitchRequested: {
                 model.toggleConcertPitch()
@@ -183,7 +208,7 @@ Item {
             availableViewModeList: model.availableViewModeList
 
             navigation.panel: navPanel
-            navigation.order: 4
+            navigation.order: 5
 
             onChangeCurrentViewModeRequested: function(newViewMode) {
                 model.setCurrentViewMode(newViewMode)
@@ -202,7 +227,7 @@ Item {
             availableZoomList: model.availableZoomList
 
             navigationPanel: navPanel
-            navigationOrderMin: 5
+            navigationOrderMin: 6
 
             onChangeZoomPercentageRequested: function(newZoomPercentage) {
                 model.currentZoomPercentage = newZoomPercentage
@@ -252,30 +277,6 @@ Item {
             onHandleMenuItem: function(itemId) {
                 model.handleMenuItem(itemId)
             }
-        }
-
-        // Reprise (0.19.17): re-open the "Confirm import details" dialog on the current scan. Visible only on a .repr
-        // scan (the model mirrors the Tools-menu command's enable rule); clicking fires the same command the menu item does.
-        SeparatorLine { orientation: Qt.Vertical; visible: editImportDetailsButton.visible }
-
-        RepriseEditImportDetailsModel { id: editImportDetailsModel; Component.onCompleted: init() }
-
-        FlatButton {
-            id: editImportDetailsButton
-            Layout.alignment: Qt.AlignVCenter
-            Layout.preferredHeight: 28
-
-            text: qsTrc("notation", "Edit import details…")
-            icon: IconCode.EDIT
-            orientation: Qt.Horizontal
-            transparent: true
-            enabled: !root.viewOnly
-            visible: editImportDetailsModel.available
-
-            navigation.panel: navPanel
-            navigation.order: hiddenControlsMenuButton.navigation.order + 1
-
-            onClicked: editImportDetailsModel.edit()
         }
     }
 }
