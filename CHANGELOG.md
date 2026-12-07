@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.20.1] — 2026-12-07
+
+### Changed
+- **Feedback you send while offline is now saved and sent automatically once you're back online.** If a bug report or suggestion can't be sent because you have no internet connection, Reprise now keeps it — including your screenshots or PDF and the attached log — and sends it for you the next time you're online, instead of asking you to type it all again. Where you used to see a "couldn't send" error, you now see **"Saved — will send when you're back online."**, and the report goes out on its own shortly after your connection returns (and at the latest the next time you open Reprise). A report the tracker itself declines still shows its message right away so you can fix it.
+
 ## [0.20.0] — 2026-12-07
 
 ### Added

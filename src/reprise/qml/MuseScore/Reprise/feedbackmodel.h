@@ -35,6 +35,7 @@
 #include "interactive/iinteractive.h"
 
 #include "internal/ifeedbacksubmitservice.h"
+#include "internal/ifeedbackqueueservice.h"
 
 namespace mu::reprise {
 //! View-model behind the Reprise 0.20.0 "Feedback" dialog (FeedbackDialog.qml), Phase 1 (online-only). Holds the user-entered
@@ -42,7 +43,9 @@ namespace mu::reprise {
 //! globally-exported IFeedbackSubmitService. load() (from the dialog's Component.onCompleted) captures the OPEN timestamp used
 //! for the server's >=3s-since-open guard. Lazy-IoC idiom per ImportConfirmModel: iocCtxForQmlObject is lazy (reads
 //! qmlContext(this), attached only AFTER the ctor), so nothing context-dependent runs in the ctor -- it is all deferred to
-//! load(). Phase 1 keeps NO offline queue: a failed/offline submit shows the inline error and keeps the form.
+//! load(). Phase 2 (0.20.1) adds the OFFLINE QUEUE: an offline/transient submit failure is SAVED via IFeedbackQueueService
+//! (and shown as "Saved -- will send when you're back online.") instead of only erroring; a permanent server rejection still
+//! shows the inline error and keeps the form. A successful foreground send also drains any backlog.
 class FeedbackModel : public QObject, public muse::Contextable, public muse::async::Asyncable
 {
     Q_OBJECT
@@ -72,6 +75,7 @@ class FeedbackModel : public QObject, public muse::Contextable, public muse::asy
 
     muse::ContextInject<muse::IInteractive> interactive = { this };
     muse::GlobalInject<mu::reprise::IFeedbackSubmitService> feedbackSubmitService;
+    muse::GlobalInject<mu::reprise::IFeedbackQueueService> feedbackQueueService;
 
 public:
     explicit FeedbackModel(QObject* parent = nullptr);
@@ -93,7 +97,8 @@ public:
 
     //! Submit the report through IFeedbackSubmitService: validate (subject + description required), build the submission
     //! (fields + folded steps + pageUrl + open ts + the attachments; attachLog on a bug report), call submit(), and publish
-    //! the result (submitted + resultMessage, or errorMessage). Phase 1: a failure keeps the form (no queue).
+    //! the result (submitted + resultMessage, or errorMessage). Phase 2: an offline/transient failure is queued (shown as a
+    //! success-style "Saved..." state); a permanent server rejection keeps the form with the inline error.
     Q_INVOKABLE void submit();
 
     QStringList attachmentLabels() const;

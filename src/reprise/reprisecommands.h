@@ -919,6 +919,11 @@ struct DismissDialogCommand {
 //! It builds a FeedbackSubmission from the args, captures ts at "open" `openedMsAgo` milliseconds in the past (so the server's
 //! >=3s-since-open guard passes without a real wait), lets the service fill the auto-context (appVersion/userAgent/log tail),
 //! and returns the parsed issueId plus the field-by-field DIAG. Allowlisted (mcpcuration.h) so the harness can dispatch it.
+//! 0.20.1 (Phase 2) adds two offline-queue test levers so the queued-while-offline -> drained-on-retry path is headless-
+//! verifiable WITHOUT physically disconnecting: `forceQueue` POSTs to an UNREACHABLE URL so submit() fails transiently, then
+//! ENQUEUES the report (one folder under <userAppDataPath>/feedback_queue), exactly as the live dialog does when offline;
+//! `drain` re-POSTs every queued report to the REAL endpoint and deletes each on success. The output reports the queue state
+//! (pendingBefore/pendingAfter), the new queued id, the queue dir, and a folder-contents listing (queueDiag).
 struct FeedbackTestSubmitCommand {
     static const inline auto id = muse::rcommand::Command("command://reprise/feedback-test-submit");
     static const inline auto title = muse::MnemonicString("reprise", "Feedback test submit");
@@ -934,6 +939,8 @@ struct FeedbackTestSubmitCommand {
     std::string pageUrl;       // optional: overrides the auto-read current view URI
     bool attachLog = false;    // bug: attach the recent log tail to prove multipart file upload
     int openedMsAgo = 4000;    // how long "ago" the dialog was opened (>=3000 to pass the server guard; default 4000)
+    bool forceQueue = false;   // Phase 2: POST to an unreachable URL so the submit fails transiently, then ENQUEUE it offline
+    bool drain = false;        // Phase 2: drain the offline queue (re-POST each queued report to the real endpoint)
 
     static const inline auto input = std::tuple {
         muse::rcommand::Field{ "type", &FeedbackTestSubmitCommand::type,
@@ -953,6 +960,12 @@ struct FeedbackTestSubmitCommand {
         muse::rcommand::Field{ "openedMsAgo", &FeedbackTestSubmitCommand::openedMsAgo,
                                "How many ms ago the dialog 'opened' (>=3000 to pass the server guard; default 4000)",
                                muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "forceQueue", &FeedbackTestSubmitCommand::forceQueue,
+                               "Phase 2: force a transient network failure (unreachable URL) so the submit is SAVED to the offline queue (default false)",
+                               muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "drain", &FeedbackTestSubmitCommand::drain,
+                               "Phase 2: drain the offline queue (re-POST every queued report to the real endpoint) (default false)",
+                               muse::rcommand::Presence::Optional },
     };
 
     struct Output {
@@ -961,6 +974,13 @@ struct FeedbackTestSubmitCommand {
         int issueId = 0;
         std::string diag;
         std::string error;
+        bool networkFailure = false;   // the submit failed with a transport-level (offline/transient) error
+        bool queued = false;           // the report was saved to the offline queue (forceQueue path)
+        std::string queuedId;          // the new queue folder id (empty if not queued)
+        std::string queueDir;          // the absolute offline-queue directory
+        int pendingBefore = 0;         // queued-report count before this call
+        int pendingAfter = 0;          // queued-report count after this call
+        std::string queueDiag;         // human listing of the queue (folders + files + sizes) after this call
     };
 
     using O = FeedbackTestSubmitCommand::Output;
@@ -970,6 +990,13 @@ struct FeedbackTestSubmitCommand {
         muse::rcommand::Field{ "issueId", &O::issueId, "The feedback tracker issue number on success (0 on failure)" },
         muse::rcommand::Field{ "diag", &O::diag, "The field-by-field dump of the exact multipart assembled before POST" },
         muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
+        muse::rcommand::Field{ "networkFailure", &O::networkFailure, "Whether the submit failed with a transport-level (offline/transient) error" },
+        muse::rcommand::Field{ "queued", &O::queued, "Whether the report was saved to the offline queue (the forceQueue path)" },
+        muse::rcommand::Field{ "queuedId", &O::queuedId, "The new offline-queue folder id (empty if not queued)" },
+        muse::rcommand::Field{ "queueDir", &O::queueDir, "The absolute offline-queue directory" },
+        muse::rcommand::Field{ "pendingBefore", &O::pendingBefore, "How many reports were queued before this call" },
+        muse::rcommand::Field{ "pendingAfter", &O::pendingAfter, "How many reports are queued after this call" },
+        muse::rcommand::Field{ "queueDiag", &O::queueDiag, "Human listing of the offline queue (folders + files + sizes) after this call" },
     };
 };
 }

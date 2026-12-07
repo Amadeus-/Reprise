@@ -282,9 +282,35 @@ void FeedbackModel::submit()
         m_submitted = true;
         m_errorMessage.clear();
         m_resultMessage = muse::qtrc("reprise", "Thanks! Reference: #%1").arg(static_cast<qlonglong>(res.issueId));
+
+        //! A successful foreground send proves we are online -- opportunistically drain any reports queued while offline.
+        if (feedbackQueueService())
+        {
+            feedbackQueueService()->drain();
+        }
+    }
+    else if (res.networkFailure && feedbackQueueService())
+    {
+        //! Offline / transient: SAVE the report instead of losing it, and present it like a success (the form closes to the
+        //! "Saved" state, Send disabled, Cancel reads Close). The queue sends it automatically once the machine is back online.
+        const std::string id = feedbackQueueService()->enqueue(sub);
+        if (!id.empty())
+        {
+            m_submitted = true;
+            m_errorMessage.clear();
+            m_resultMessage = muse::qtrc("reprise", "Saved — will send when you're back online.");
+        }
+        else
+        {
+            //! Could not even write the queue folder -- fall back to the plain inline error, keeping the form.
+            m_submitted = false;
+            m_resultMessage.clear();
+            m_errorMessage = QString::fromStdString(res.error);
+        }
     }
     else
     {
+        //! A permanent / validation rejection from the server (or no queue service): keep the form, show the inline error.
         m_submitted = false;
         m_resultMessage.clear();
         m_errorMessage = QString::fromStdString(res.error);

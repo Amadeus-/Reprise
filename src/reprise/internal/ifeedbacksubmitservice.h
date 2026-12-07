@@ -56,6 +56,18 @@ struct FeedbackSubmission
     int64_t tsMs = 0;          // epoch ms captured at DIALOG OPEN (the >=3s-since-open server guard)
     bool attachLog = false;    // bug: append the recent log tail as a files[] part
     std::vector<FeedbackAttachment> files;   // the user-chosen attachments (already read + capped by the caller)
+
+    //! Phase 2 (0.20.1) offline-queue DRAIN overrides: when non-empty, submit() sends THESE verbatim instead of re-resolving
+    //! them, so a report drained from the offline queue carries the SAME userAgent/appVersion it was captured with (the queue
+    //! saved them at enqueue). Empty on the normal live path (submit() resolves them fresh). On a drain the saved log tail
+    //! rides in files[] with attachLog=false, so no fresh tail is built.
+    std::string userAgentOverride;
+    std::string appVersionOverride;
+
+    //! Dev/test only: when non-empty, POST to THIS URL instead of the real feedback endpoint. The gated --test hook points it
+    //! at an unreachable URL to force a transient network failure, so the offline-queue path is headless-verifiable without
+    //! physically disconnecting. Empty in every normal path.
+    std::string endpointOverride;
 };
 
 //! The result of a submit: issueId carries the forge tracker's new issue number on success; error carries a plain-English
@@ -68,6 +80,24 @@ struct FeedbackResult
     int64_t issueId = 0;
     std::string error;
     std::string diag;
+
+    //! Phase 2 (0.20.1): true when the failure was a NETWORK/offline/transient error (a QNetworkReply error or the transfer
+    //! timeout) rather than a well-formed server rejection or an unparseable reply. The caller queues ONLY on networkFailure;
+    //! a server {"ok":false} (networkFailure=false) is a permanent/validation rejection that keeps the form + shows the inline
+    //! error. Always false on ok=true.
+    bool networkFailure = false;
+};
+
+//! The auto-context the service resolves for a submission -- the userAgent + appVersion it would POST (honoring the
+//! submission's overrides), plus the recent-log tail attachment when attachLog is set. Exposed via resolveContext() so the
+//! offline queue (Phase 2) can PERSIST this at enqueue time: a queued copy must carry the context + the log tail captured at
+//! the moment of the failed send, not whatever the machine looks like whenever a later retry happens to run.
+struct FeedbackResolvedContext
+{
+    std::string userAgent;
+    std::string appVersion;
+    bool hasLogTail = false;
+    FeedbackAttachment logTail;
 };
 
 //! NOTE: Reprise-own, app-lifetime service that submits a feedback report (a bug report or a suggestion) to the Reprise
@@ -85,7 +115,13 @@ public:
     virtual ~IFeedbackSubmitService() = default;
 
     //! Assemble the multipart (the caller's fields + the auto-context the service fills), LOGI a field-by-field DIAG dump,
-    //! POST it to the feedback endpoint, and parse the JSON reply. Blocking. Never throws; every failure is an ok=false result.
+    //! POST it to the feedback endpoint, and parse the JSON reply. Blocking. Never throws; every failure is an ok=false result
+    //! (networkFailure distinguishes an offline/transient failure, which the caller queues, from a server rejection).
     virtual FeedbackResult submit(const FeedbackSubmission& submission) = 0;
+
+    //! Resolve the auto-context the service WOULD attach to this submission (userAgent + appVersion, honoring the submission's
+    //! overrides, and the recent-log tail when attachLog is set). Does NOT POST. Used by the offline queue to persist the
+    //! context + log tail at the moment of a failed send.
+    virtual FeedbackResolvedContext resolveContext(const FeedbackSubmission& submission) const = 0;
 };
 }

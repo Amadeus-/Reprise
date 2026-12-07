@@ -169,23 +169,48 @@ bool FeedbackSubmitService::buildLogTailAttachment(FeedbackAttachment& out) cons
     return true;
 }
 
-FeedbackResult FeedbackSubmitService::submit(const FeedbackSubmission& submission)
+FeedbackResolvedContext FeedbackSubmitService::resolveContext(const FeedbackSubmission& submission) const
 {
-    FeedbackResult result;
+    FeedbackResolvedContext ctx;
 
-    //! Fill the auto-context the service owns: the real app version (never empty), the OS userAgent, and -- for a bug report --
-    //! the recent log tail appended to the chosen files. The honeypot `website` is always sent empty.
-    const QString appVersion = application()->version().toString().toQString();
-    const QString userAgent = buildUserAgent();
+    //! userAgent / appVersion: the submission's override (a report drained from the offline queue carries the values it was
+    //! captured with) else freshly resolved for this machine. appVersion is the real app version (never empty).
+    ctx.userAgent = submission.userAgentOverride.empty()
+                    ? buildUserAgent().toStdString()
+                    : submission.userAgentOverride;
+    ctx.appVersion = submission.appVersionOverride.empty()
+                     ? application()->version().toString().toQString().toStdString()
+                     : submission.appVersionOverride;
 
-    std::vector<FeedbackAttachment> files = submission.files;
+    //! The recent log tail (bug reports only). A drain sets attachLog=false and carries the saved tail in files[] instead, so
+    //! no fresh tail is built then.
     if (submission.attachLog)
     {
         FeedbackAttachment logTail;
         if (buildLogTailAttachment(logTail))
         {
-            files.push_back(logTail);
+            ctx.logTail = logTail;
+            ctx.hasLogTail = true;
         }
+    }
+
+    return ctx;
+}
+
+FeedbackResult FeedbackSubmitService::submit(const FeedbackSubmission& submission)
+{
+    FeedbackResult result;
+
+    //! Fill the auto-context the service owns (userAgent / appVersion + the recent-log tail for a bug report), then append the
+    //! resolved tail to the chosen files. The honeypot `website` is always sent empty.
+    const FeedbackResolvedContext ctx = resolveContext(submission);
+    const QString appVersion = QString::fromStdString(ctx.appVersion);
+    const QString userAgent = QString::fromStdString(ctx.userAgent);
+
+    std::vector<FeedbackAttachment> files = submission.files;
+    if (ctx.hasLogTail)
+    {
+        files.push_back(ctx.logTail);
     }
 
     //! Field-by-field DIAG dump of the EXACT multipart about to POST (also returned in result.diag), so a headless --test run
@@ -230,8 +255,14 @@ FeedbackResult FeedbackSubmitService::submit(const FeedbackSubmission& submissio
         addFilePart(multiPart, f);
     }
 
+    //! The endpoint is the real tracker intake, unless a dev/test caller overrode it (the gated --test hook points it at an
+    //! unreachable URL to force a transient network failure and exercise the offline-queue path).
+    const QString endpoint = submission.endpointOverride.empty()
+                             ? QString::fromLatin1(FEEDBACK_ENDPOINT)
+                             : QString::fromStdString(submission.endpointOverride);
+
     QNetworkAccessManager manager;
-    QNetworkRequest request((QUrl(QString::fromLatin1(FEEDBACK_ENDPOINT))));
+    QNetworkRequest request((QUrl(endpoint)));
     request.setTransferTimeout(SUBMIT_TIMEOUT_MS);
 
     QNetworkReply* reply = manager.post(request, multiPart);
@@ -253,6 +284,8 @@ FeedbackResult FeedbackSubmitService::submit(const FeedbackSubmission& submissio
     {
         LOGE() << "Reprise feedback: submit failed: " << netErrorString << " (body: " << QString::fromUtf8(body) << ")";
         result.ok = false;
+        //! A transport-level failure (offline, DNS, refused, or the transfer timeout) -- transient. The caller queues it.
+        result.networkFailure = true;
         result.error = muse::trc("reprise", "Could not send your feedback. Check your internet connection and try again.");
         return result;
     }

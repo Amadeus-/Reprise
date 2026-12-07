@@ -63,6 +63,9 @@ target_sources(reprise PRIVATE
     internal/ifeedbacksubmitservice.h
     internal/feedbacksubmitservice.cpp
     internal/feedbacksubmitservice.h
+    internal/ifeedbackqueueservice.h
+    internal/feedbackqueueservice.cpp
+    internal/feedbackqueueservice.h
     internal/feedbackcontroller.cpp
     internal/feedbackcontroller.h
     internal/proofingmapbuilder.cpp

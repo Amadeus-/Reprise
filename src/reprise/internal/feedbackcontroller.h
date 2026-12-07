@@ -30,6 +30,7 @@
 #include "global/types/ret.h"
 
 #include "ifeedbacksubmitservice.h"
+#include "ifeedbackqueueservice.h"
 
 #include "reprise/reprisecommands.h"
 
@@ -44,6 +45,7 @@ class FeedbackController : public muse::Contextable, public muse::async::Asyncab
     muse::ContextInject<muse::IInteractive> interactive = { this };
     muse::ContextInject<muse::rcommand::ICommandDispatcher> commandDispatcher = { this };
     muse::GlobalInject<mu::reprise::IFeedbackSubmitService> feedbackSubmitService;
+    muse::GlobalInject<mu::reprise::IFeedbackQueueService> feedbackQueueService;
 
 public:
     explicit FeedbackController(const muse::modularity::ContextPtr& iocCtx)
@@ -58,7 +60,9 @@ private:
 
     //! Dev-only MCP/API hook (REPRISE_TEST_MODE gated): build a FeedbackSubmission from the canned args + auto-read pageUrl,
     //! set ts to `openedMsAgo` in the past (so the >=3s-since-open server guard passes), submit it through the live service,
-    //! and return the parsed issueId + the pre-send DIAG. Refuses with ok=false when not in --test mode.
+    //! and return the parsed issueId + the pre-send DIAG. Refuses with ok=false when not in --test mode. 0.20.1 Phase 2: the
+    //! `forceQueue` lever POSTs to an unreachable URL so the submit fails transiently and is ENQUEUED (proving the offline
+    //! path headlessly); the `drain` lever re-POSTs every queued report to the real endpoint; both report the queue state.
     muse::RetVal<FeedbackTestSubmitCommand::Output> feedbackTestSubmit(const FeedbackTestSubmitCommand& cmd);
 };
 }

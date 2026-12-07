@@ -49,6 +49,8 @@
 #include "internal/audiverisinfoservice.h"
 #include "internal/ifeedbacksubmitservice.h"
 #include "internal/feedbacksubmitservice.h"
+#include "internal/ifeedbackqueueservice.h"
+#include "internal/feedbackqueueservice.h"
 #include "internal/feedbackcontroller.h"
 #include "internal/mcpcuration.h"
 
@@ -119,6 +121,12 @@ void RepriseModule::registerExports()
     //! QNetworkAccessManager + reply live on the stack inside submit()).
     m_feedbackSubmitService = std::make_shared<FeedbackSubmitService>();
     globalIoc()->registerExport<IFeedbackSubmitService>(mname, m_feedbackSubmitService);
+
+    //! NOTE: 0.20.1 Feedback Client (Phase 2) offline queue, exported globally so the transient QML Feedback dialog view-model
+    //! (saves a failed-while-offline report), the reprise module's launch drain, and the dev --test hook all share the one queue.
+    //! App-lifetime; a QObject (it owns a backoff QTimer that runs only while reports are queued).
+    m_feedbackQueueService = std::make_shared<FeedbackQueueService>();
+    globalIoc()->registerExport<IFeedbackQueueService>(mname, m_feedbackQueueService);
 }
 
 void RepriseModule::resolveImports()
@@ -167,6 +175,14 @@ void RepriseModule::onAllInited(const IApplication::RunMode& mode)
     }
 
     curateMcpToolset(globalIoc()->resolve<muse::rcommand::ICommandsRegister>(mname));
+
+    //! NOTE (0.20.1): best-effort LAUNCH DRAIN of the offline feedback queue. If any reports were saved while offline in a
+    //! previous run, kickRetry() schedules a drain just after the window is up (off the init critical path) and keeps the
+    //! backoff loop running until the queue empties. A no-op (no timer, no network) when the queue is empty.
+    if (m_feedbackQueueService)
+    {
+        m_feedbackQueueService->kickRetry();
+    }
 }
 
 IContextSetup* RepriseModule::newContext(const ContextPtr& ctx) const

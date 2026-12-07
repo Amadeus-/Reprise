@@ -113,13 +113,59 @@ muse::RetVal<FeedbackTestSubmitCommand::Output> FeedbackController::feedbackTest
 
     sub.attachLog = cmd.attachLog;
 
-    const FeedbackResult res = feedbackSubmitService()->submit(sub);
+    //! Snapshot the queue before we touch it, for the before/after DIAG.
+    if (feedbackQueueService())
+    {
+        out.queueDir = feedbackQueueService()->queueDir();
+        out.pendingBefore = feedbackQueueService()->pendingCount();
+    }
+
+    if (cmd.forceQueue)
+    {
+        //! Phase 2 OFFLINE path: POST to an unreachable URL so submit() returns a transport-level failure (networkFailure),
+        //! then ENQUEUE the report exactly as the live dialog does when offline. The unreachable override is NOT persisted --
+        //! the queued copy re-POSTs to the real endpoint on drain.
+        sub.endpointOverride = "http://127.0.0.1:1/reprise-feedback-unreachable";
+
+        const FeedbackResult res = feedbackSubmitService()->submit(sub);
+        out.submitted = res.ok;
+        out.issueId = static_cast<int>(res.issueId);
+        out.diag = res.diag;
+        out.error = res.error;
+        out.networkFailure = res.networkFailure;
+
+        if (res.networkFailure && feedbackQueueService())
+        {
+            out.queuedId = feedbackQueueService()->enqueue(sub);
+            out.queued = !out.queuedId.empty();
+        }
+    }
+    else if (!cmd.drain)
+    {
+        //! The original end-to-end submit to the REAL endpoint (no offline test levers set).
+        const FeedbackResult res = feedbackSubmitService()->submit(sub);
+        out.submitted = res.ok;
+        out.issueId = static_cast<int>(res.issueId);
+        out.diag = res.diag;
+        out.error = res.error;
+        out.networkFailure = res.networkFailure;
+    }
+
+    if (cmd.drain && feedbackQueueService())
+    {
+        //! Phase 2 RETRY: re-POST every queued report to the real endpoint; each is deleted on a successful send.
+        feedbackQueueService()->drain();
+    }
+
+    //! Report the queue state after whatever we did (count + a folder-contents listing), so the queued-while-offline ->
+    //! drained-on-retry transition is headless-verifiable without reading the live disk.
+    if (feedbackQueueService())
+    {
+        out.pendingAfter = feedbackQueueService()->pendingCount();
+        out.queueDiag = feedbackQueueService()->describeQueue();
+    }
 
     out.ok = true;
-    out.submitted = res.ok;
-    out.issueId = static_cast<int>(res.issueId);
-    out.diag = res.diag;
-    out.error = res.error;
 
     return RV::make_ok(out);
 }

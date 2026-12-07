@@ -49,6 +49,8 @@ public:
 
     FeedbackResult submit(const FeedbackSubmission& submission) override;
 
+    FeedbackResolvedContext resolveContext(const FeedbackSubmission& submission) const override;
+
 private:
     //! The OS string sent as `userAgent`: the pretty product name + the CPU architecture (mirrors aboutmodel.cpp's revision
     //! clipboard string), e.g. "Windows 11 Version 24H2 (x86_64)". Never carries the user's name or any private detail.
