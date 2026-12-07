@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.20.2] — 2026-12-07
+
+### Changed
+- **After importing a scan, Reprise now starts you on the first note of the opening measure.** When an import finishes, the first note (or rest) of the first measure is selected automatically, so you have a clear place to begin proofing and the proofing band and magnifier line up on the start of the piece right away — instead of the score opening with nothing selected.
+
 ## [0.20.1] — 2026-12-07
 
 ### Changed

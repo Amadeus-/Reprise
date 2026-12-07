@@ -48,6 +48,7 @@
 #include "engraving/dom/measure.h"
 #include "engraving/dom/measurebase.h"
 #include "engraving/dom/score.h"
+#include "engraving/dom/segment.h"
 
 #include "internal/badtimingcheck.h"
 
@@ -545,10 +546,39 @@ void ProofingStripModel::maybeSelectFirstOnOpen()
         }
     }
 
-    //! Select the first navigable element (the first note/rest of measure 1 -- Navigation::firstElement, the same target as
-    //! Ctrl+Home / "go to beginning"). Does NOT require note-input mode. The resulting selectionChanged drives updateFollow()
-    //! here and the magnifier's follow, so both panels populate on the first note of measure 1.
-    notation->interaction()->select(mu::notation::SelectionTarget::FirstItem);
+    //! Select the first NOTE/REST of measure 1 EXPLICITLY. The generic SelectionTarget::FirstItem resolves to
+    //! Navigation::firstElement(score, frame=false) == firstSegmentMM(All)->element(0), which on an imported score is the
+    //! measure's first SEGMENT at track 0 -- the header Clef, not a note. Matching the savedMeasure branch above, land the
+    //! opening cursor on the first chord/rest so the user starts on a concrete musical position and the band + magnifier
+    //! anchor there (the resulting selectionChanged drives updateFollow() here and the magnifier's follow). Fall back to the
+    //! measure, then to the generic first element, if the score somehow has no first chord/rest.
+    mu::engraving::Score* score = notation->elements() ? notation->elements()->msScore() : nullptr;
+    mu::engraving::Measure* firstMeasure = score ? score->firstMeasure() : nullptr;
+    mu::engraving::ChordRest* firstCr = firstMeasure ? firstMeasure->firstChordRest(0) : nullptr;
+
+    //! DIAG (verify-via-log, per the engraving-edit verification rule): record what the generic FirstItem WOULD have
+    //! selected versus the first chord/rest we now select, so a headless import can confirm the opening cursor lands on a
+    //! note rather than the clef. Cheap, read-only, once per map generation.
+    mu::engraving::Segment* legacyFirstSeg = score ? score->firstSegmentMM(mu::engraving::SegmentType::All) : nullptr;
+    mu::engraving::EngravingItem* legacyFirst = legacyFirstSeg ? legacyFirstSeg->element(0) : nullptr;
+    LOGI() << "Reprise default-select-on-open: legacy FirstItem would select "
+           << (legacyFirst ? legacyFirst->typeName() : "<null>")
+           << "; selecting first chord/rest of measure 1 = "
+           << (firstCr ? firstCr->typeName() : "<null>")
+           << " at tick " << (firstCr ? firstCr->tick().ticks() : -1);
+
+    if (firstCr)
+    {
+        notation->interaction()->select({ firstCr }, mu::notation::SelectType::SINGLE);
+    }
+    else if (firstMeasure)
+    {
+        notation->interaction()->select({ firstMeasure }, mu::notation::SelectType::SINGLE);
+    }
+    else
+    {
+        notation->interaction()->select(mu::notation::SelectionTarget::FirstItem);
+    }
 
     return;
 }
