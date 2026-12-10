@@ -1,5 +1,7 @@
 #include "appfactory.h"
 
+#include <QtGlobal>
+
 #include "internal/guiapp.h"
 #include "internal/consoleapp.h"
 
@@ -322,7 +324,15 @@ std::shared_ptr<muse::IApplication> AppFactory::newGuiApp(const std::shared_ptr<
     app->addModule(new muse::accessibility::AccessibilityModule());
     app->addModule(new muse::actions::ActionsModule());
     app->addModule(new muse::rcommand::RCommandModule());
-    app->addModule(new muse::rcontrol::RControlModule());
+    //! NOTE (Reprise 0.21.0) PRIMARY MCP gate: the rcontrol module hosts the in-process MCP server (it starts in
+    //! RControlContext::onInit during GuiApp startup). The whole agent-facing MCP surface is dev/--test-only, so the
+    //! module is only added when REPRISE_TEST_MODE is set -- in a release build the server never starts, nothing
+    //! listens on 127.0.0.1:2212, and the surface is truly ABSENT (not merely an empty tools/list a loopback caller
+    //! could still poke by guessing a hidden command name). REPRISE_TEST_MODE is set in main.cpp from --test before
+    //! this runs. Reprise-own gate (src\app); muse\ stays pristine. REPRISE DIVERGENCE (src\app).
+    if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE")) {
+        app->addModule(new muse::rcontrol::RControlModule());
+    }
     app->addModule(new muse::audio::AudioModule());
 #ifdef MUSE_MODULE_AUDIOPLUGINS
     app->addModule(new muse::audioplugins::AudioPluginsModule());
@@ -468,7 +478,14 @@ static void addConsoleModules(std::shared_ptr<MuseScoreConsoleApp> app)
     // framework
     app->addModule(new muse::actions::ActionsModule());
     app->addModule(new muse::rcommand::RCommandModule());
-    app->addModule(new muse::rcontrol::RControlModule());
+    //! NOTE (Reprise 0.21.0) PRIMARY MCP gate (console path), mirroring the GuiApp gate at newGuiApp above: the whole
+    //! agent-facing MCP surface is dev/--test-only, so the rcontrol module (which hosts the in-process MCP server) is
+    //! only added under REPRISE_TEST_MODE. It is inert on the console path today (RControlContext::onInit early-returns
+    //! for non-GuiApp), so this is defense-in-depth that removes reliance on that across future upstream syncs. Reprise-own
+    //! gate (src\app); muse\ stays pristine. REPRISE DIVERGENCE (src\app).
+    if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE")) {
+        app->addModule(new muse::rcontrol::RControlModule());
+    }
     app->addModule(new muse::audio::AudioModule());
 #ifdef MUSE_MODULE_AUDIOPLUGINS
     app->addModule(new muse::audioplugins::AudioPluginsModule());

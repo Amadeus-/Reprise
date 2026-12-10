@@ -35,6 +35,11 @@ target_sources(reprise PRIVATE
     internal/importpdfcontroller.h
     internal/screenshotcontroller.cpp
     internal/screenshotcontroller.h
+    automationcommands.h
+    internal/automationsupport.h
+    internal/automationcontroller.cpp
+    internal/automationcontroller.h
+    internal/inputeventrecorder.h
     internal/capturecontentvisibleguard.h
     internal/iimportprogresstracker.h
     internal/importprogresstracker.h
@@ -82,6 +87,13 @@ target_link_libraries(reprise PRIVATE project notation engraving)
 #! NOTE: reprise.capture-screenshot grabs the main QQuickWindow (QQuickWindow::grabWindow). muse_global links
 #! Qt::Quick only PRIVATEly, so the main reprise target must link it explicitly (the qml sub-target links it too).
 target_link_libraries(reprise PRIVATE Qt::Quick)
+
+#! NOTE (Reprise 0.21.0): the dev-only automation surface (AutomationController) delivers synthetic keys via the QPA
+#! QWindowSystemInterface::handleKeyEvent path (the only path that drives Qt's QShortcutMap, and therefore muse's
+#! QML-Shortcut navigation -- a plain QCoreApplication::sendEvent bypasses it). That needs the GuiPrivate headers +
+#! library. appshell_qml already links GuiPrivate the same way. A single-component find_package is additive/idempotent.
+find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+target_link_libraries(reprise PRIVATE Qt6::GuiPrivate)
 
 #! NOTE: the OCR language-pack manager (LanguagePackService) downloads traineddata packs on demand with
 #! QNetworkAccessManager. QtNetwork core is a separate module from the cloud/NetworkAuth stack that 0.8.0 compiled

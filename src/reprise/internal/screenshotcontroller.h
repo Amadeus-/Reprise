@@ -65,6 +65,10 @@ private:
     //! render / write is reported via Output.ok=false + Output.error so a headless caller gets structuredContent.
     muse::RetVal<CaptureScreenshotCommand::Output> capture(const CaptureScreenshotCommand& cmd);
 
+    //! W3: capture a sub-region of a window (or a named top-level window) to a PNG. Reuses the same grab + save path,
+    //! then crops in the grabbed image's pixel space. Same make_ok + ok/error reporting as capture().
+    muse::RetVal<CaptureRegionCommand::Output> captureRegion(const CaptureRegionCommand& cmd);
+
     //! Writable Reprise screenshots dir: <userAppDataPath>/screenshots (created if missing).
     muse::io::path_t screenshotsDir() const;
 };

@@ -24,10 +24,14 @@
 
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QGuiApplication>
 #include <QImage>
+#include <QList>
 #include <QQuickWindow>
+#include <QRect>
 #include <QTimer>
 #include <QWindow>
+#include <QtGlobal>
 
 #include "global/log.h"
 #include "global/types/val.h"
@@ -53,6 +57,12 @@ void ScreenshotController::init()
         this,
         std::function<muse::RetVal<CaptureScreenshotCommand::Output>(const CaptureScreenshotCommand&)>(
             [this](const CaptureScreenshotCommand& c) { return capture(c); }));
+
+    //! W3: sub-region / named-window capture.
+    commandDispatcher()->onRequest<CaptureRegionCommand>(
+        this,
+        std::function<muse::RetVal<CaptureRegionCommand::Output>(const CaptureRegionCommand&)>(
+            [this](const CaptureRegionCommand& c) { return captureRegion(c); }));
 
     return;
 }
@@ -272,6 +282,119 @@ muse::RetVal<CaptureScreenshotCommand::Output> ScreenshotController::capture(con
     }
 
     out.error = "unknown target '" + target + "' (expected 'window', 'score' or 'dialog')";
+
+    return RV::make_ok(out);
+}
+
+muse::RetVal<CaptureRegionCommand::Output> ScreenshotController::captureRegion(const CaptureRegionCommand& cmd)
+{
+    using RV = muse::RetVal<CaptureRegionCommand::Output>;
+
+    CaptureRegionCommand::Output out;
+
+    //! Dev-only belt (the surface is already allowlist- + server-start-gated; this refuses defensively too).
+    if (!qEnvironmentVariableIsSet("REPRISE_TEST_MODE"))
+    {
+        out.error = "dev-only tool: refused outside --test mode";
+        return RV::make_ok(out);
+    }
+
+    //! Resolve the window: the main window by default, else a named top-level window (objectName or title).
+    QWindow* qw = nullptr;
+    bool isMain = cmd.windowName.empty();
+    if (isMain)
+    {
+        qw = mainWindow() ? mainWindow()->qWindow() : nullptr;
+    }
+    else
+    {
+        const QString name = QString::fromStdString(cmd.windowName);
+        const QList<QWindow*> windows = QGuiApplication::topLevelWindows();
+        for (QWindow* w : windows)
+        {
+            if (w && (w->objectName() == name || w->title() == name))
+            {
+                qw = w;
+                break;
+            }
+        }
+        if (!qw)
+        {
+            for (QWindow* w : windows)
+            {
+                if (w && w->title().contains(name, Qt::CaseInsensitive))
+                {
+                    qw = w;
+                    break;
+                }
+            }
+        }
+        QWindow* mw = mainWindow() ? mainWindow()->qWindow() : nullptr;
+        isMain = (qw == mw);
+    }
+
+    QQuickWindow* w = qobject_cast<QQuickWindow*>(qw);
+    if (!w)
+    {
+        out.error = cmd.windowName.empty() ? "no main window" : ("no window matching '" + cmd.windowName + "'");
+        return RV::make_ok(out);
+    }
+
+    out.window = QString("%1(%2)").arg(w->title(), QString::fromLatin1(w->metaObject()->className())).toStdString();
+
+    if (isMain)
+    {
+        w->raise();
+        w->requestActivate();
+    }
+
+    //! Grab: a non-main (separate dialog/popup) window may have hidden content in --test, so re-show it for the grab via
+    //! the same guard the dialog path uses; the main window's content is already visible (guard is a no-op there).
+    QImage img;
+    if (isMain)
+    {
+        img = w->grabWindow();
+    }
+    else
+    {
+        CaptureContentVisibleGuard contentGuard(w);
+        img = w->grabWindow();
+    }
+
+    if (img.isNull())
+    {
+        out.error = "grab failed (window not renderable?)";
+        return RV::make_ok(out);
+    }
+
+    //! Crop in the grabbed image's pixel space. w/h <= 0 => to the far edge. Clamp to the image bounds.
+    int cx = cmd.x < 0 ? 0 : cmd.x;
+    int cy = cmd.y < 0 ? 0 : cmd.y;
+    if (cx > img.width())  { cx = img.width(); }
+    if (cy > img.height()) { cy = img.height(); }
+    int cw = cmd.w <= 0 ? (img.width() - cx) : cmd.w;
+    int ch = cmd.h <= 0 ? (img.height() - cy) : cmd.h;
+    if (cx + cw > img.width())  { cw = img.width() - cx; }
+    if (cy + ch > img.height()) { ch = img.height() - cy; }
+
+    QImage cropped = (cx == 0 && cy == 0 && cw == img.width() && ch == img.height())
+                     ? img
+                     : img.copy(QRect(cx, cy, cw, ch));
+
+    const io::path_t dir = screenshotsDir();
+    const io::path_t absPath = cmd.path.empty() ? (dir + "/mcp-region.png") : io::path_t(cmd.path);
+    if (!cropped.save(absPath.toQString(), "PNG"))
+    {
+        out.error = "failed to save PNG to " + absPath.toStdString();
+        return RV::make_ok(out);
+    }
+
+    out.ok = true;
+    out.path = absPath.toStdString();
+    out.x = cx;
+    out.y = cy;
+    out.w = cw;
+    out.h = ch;
 
     return RV::make_ok(out);
 }

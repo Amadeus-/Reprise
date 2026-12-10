@@ -29,6 +29,7 @@
 namespace mu::reprise {
 class ImportPdfController;
 class ScreenshotController;
+class AutomationController;
 class ImportProgressTracker;
 class RepriseConfiguration;
 class LanguagePackService;
@@ -89,6 +90,7 @@ public:
 private:
     std::shared_ptr<ImportPdfController> m_importPdfController;
     std::shared_ptr<ScreenshotController> m_screenshotController;
+    std::shared_ptr<AutomationController> m_automationController;
     std::shared_ptr<FeedbackController> m_feedbackController;
 };
 }

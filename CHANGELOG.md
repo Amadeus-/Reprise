@@ -8,6 +8,16 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.21.0] — 2026-12-10
+
+### Added
+- **Developer-only automation tooling for testing Reprise (no user-facing change).** This release adds an internal test-automation and introspection layer used only during development and automated verification. It is available solely when Reprise is launched with the developer `--test` flag and is completely absent from a normal release build — there is nothing new for you to see or use, and no change to how Reprise imports, edits, proofs, or saves your music. (Under `--test` it lets development tooling inspect and drive the interface — read control, focus, selection and preference state, dump the UI and keyboard-navigation trees, send synthetic key and mouse input, run a small curated set of safe navigation and selection commands, read the log, cancel an in-progress import, and capture screenshots — strictly for development and testing.)
+
+## [0.20.9] — 2026-12-10
+
+### Changed
+- **In the feedback window, the Tab key now moves through every field and button in order.** Pressing Tab in the Report a bug / Send feedback form used to jump only between the subject and description boxes. Now it steps through all of the controls in order — subject, the description (and, for a bug report, severity and steps to reproduce), then **Add files**, **Cancel** and **Send** — so you can fill in and send a report entirely from the keyboard.
+
 ## [0.20.2] — 2026-12-07
 
 ### Changed

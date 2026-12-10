@@ -23,6 +23,7 @@
 #include "reprisecommandsregister.h"
 
 #include "reprise/reprisecommands.h"
+#include "reprise/automationcommands.h"
 
 using namespace muse;
 using namespace muse::rcommand;
@@ -130,6 +131,38 @@ static const std::vector<CommandInfo> s_commandInfos = {
 
     // Reprise 0.20.0 dev-only MCP/API hook (--test gated): submit a canned feedback report through the live submit service
     makeCommandInfo<FeedbackTestSubmitCommand>(),
+
+    // Reprise 0.21.0 dev-only (--test gated) AUTOMATION surface (W1): synthetic key/type + focus/nav introspection
+    makeCommandInfo<SendKeyCommand>(),
+    makeCommandInfo<TypeTextCommand>(),
+    makeCommandInfo<GetFocusCommand>(),
+    makeCommandInfo<FocusChainDumpCommand>(),
+    makeCommandInfo<GetNavStateCommand>(),
+
+    // Reprise 0.21.0 dev-only (--test gated) AUTOMATION surface (W2: STATE + DRIVE): control inspection, the QML item
+    // tree, muse's nav graph (the real tab-order tool), two POWERFUL drive tools, and the selection + undo read-outs
+    makeCommandInfo<ListControlsCommand>(),
+    makeCommandInfo<GetControlStateCommand>(),
+    makeCommandInfo<ItemTreeCommand>(),
+    makeCommandInfo<NavTreeCommand>(),
+    makeCommandInfo<SetControlPropertyCommand>(),
+    makeCommandInfo<InvokeMethodCommand>(),
+    makeCommandInfo<GetSelectionCommand>(),
+    makeCommandInfo<UndoStateCommand>(),
+
+    // Reprise 0.21.0 dev-only (--test gated) AUTOMATION surface (W3: BREADTH): synthetic mouse, modal/popup detection,
+    // curated command dispatch, log tail, prefs get/set, window activate, event capture, and OMR import cancel. The
+    // region/named-window capture (CaptureRegionCommand) is handled by ScreenshotController but registered here too.
+    makeCommandInfo<SendMouseCommand>(),
+    makeCommandInfo<ModalPopupCommand>(),
+    makeCommandInfo<DispatchCommandCommand>(),
+    makeCommandInfo<ReadLogCommand>(),
+    makeCommandInfo<GetPrefsCommand>(),
+    makeCommandInfo<SetPrefsCommand>(),
+    makeCommandInfo<WindowActivateCommand>(),
+    makeCommandInfo<EventCaptureCommand>(),
+    makeCommandInfo<ImportCancelCommand>(),
+    makeCommandInfo<CaptureRegionCommand>(),
 };
 
 std::string RepriseCommandsRegister::moduleName() const

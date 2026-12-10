@@ -31,6 +31,7 @@
 #include "internal/reprisecommandsstate.h"
 #include "internal/importpdfcontroller.h"
 #include "internal/screenshotcontroller.h"
+#include "internal/automationcontroller.h"
 #include "internal/irepriseconfiguration.h"
 #include "internal/repriseconfiguration.h"
 #include "internal/ilanguagepackservice.h"
@@ -194,6 +195,7 @@ void RepriseContext::registerExports()
 {
     m_importPdfController = std::make_shared<ImportPdfController>(iocContext());
     m_screenshotController = std::make_shared<ScreenshotController>(iocContext());
+    m_automationController = std::make_shared<AutomationController>(iocContext());
     m_feedbackController = std::make_shared<FeedbackController>(iocContext());
 }
 
@@ -217,5 +219,6 @@ void RepriseContext::onInit(const IApplication::RunMode& mode)
 
     m_importPdfController->init();
     m_screenshotController->init();
+    m_automationController->init();
     m_feedbackController->init();
 }

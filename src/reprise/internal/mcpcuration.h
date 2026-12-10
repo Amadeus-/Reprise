@@ -27,6 +27,8 @@
 #include <string>
 #include <vector>
 
+#include <QtGlobal>
+
 #include "rcommand/icommandsregister.h"
 #include "rcommand/imodulecommandsregister.h"
 #include "rcommand/commandtypes.h"
@@ -48,8 +50,20 @@ namespace mu::reprise {
 //! The command PATHS (Uri::path(), i.e. the MCP tool name with '.' replaced by '/') that KEEP the MCP bit.
 //! Everything else loses MCP (but keeps Extension/Shortcut/Internal). Paths, not full URIs, so they match the
 //! exact field McpController uses to build tool names (mcpcontroller.cpp commandToToolName -> command.path()).
+//!
+//! GATING (Reprise 0.21.0): the WHOLE agent-facing MCP surface is dev/--test-only. This returns the full allowlist
+//! ONLY when REPRISE_TEST_MODE is set, else an EMPTY set -> in a release build every command (including these) loses
+//! its MCP bit, so `tools/list` is empty and no automation/inspection tool exists for an end user. The env var is read
+//! on EVERY call (the two sets are static DATA, not a cached decision), so there is no init-ordering hazard with the
+//! function-local statics: REPRISE_TEST_MODE is set once in main.cpp (from --test) before any module init, long before
+//! this is first called (onAllInited). This is ONE of three composed gates -- the MCP server is also not even started
+//! in release (appfactory.cpp skips RControlModule unless REPRISE_TEST_MODE), and each new automation handler
+//! runtime-refuses outside --test. CRITICAL: curateMcpToolset() ALWAYS runs (empty allowlist in release); it must NOT
+//! be skipped, or the ~450 default-All editing commands would leak back as MCP tools.
 inline const std::set<std::string>& mcpAllowlistPaths()
 {
+    static const std::set<std::string> s_empty;
+
     static const std::set<std::string> s_allow = {
         // read-only state queries (added for agent/MCP testing)
         "project/get-state",
@@ -68,6 +82,34 @@ inline const std::set<std::string>& mcpAllowlistPaths()
         "reprise/send-feedback",
         // 0.20.0 dev-only (--test gated): submit a canned feedback report through the live submit service
         "reprise/feedback-test-submit",
+        // 0.21.0 dev-only (--test gated) AUTOMATION surface (W1): synthetic key / type + focus/nav introspection
+        "reprise/send-key",
+        "reprise/type-text",
+        "reprise/get-focus",
+        "reprise/focus-chain-dump",
+        "reprise/get-nav-state",
+        // 0.21.0 dev-only (--test gated) AUTOMATION surface (W2: STATE + DRIVE): control inspection, QML item tree,
+        // muse nav graph (the real tab-order tool), two POWERFUL drive tools, and the selection + undo read-outs
+        "reprise/list-controls",
+        "reprise/get-control-state",
+        "reprise/item-tree",
+        "reprise/nav-tree",
+        "reprise/set-control-property",   // POWERFUL: mutating, --test-gated (runtime-refuses outside --test)
+        "reprise/invoke-method",          // POWERFUL: mutating, --test-gated (runtime-refuses outside --test)
+        "score/get-selection",
+        "reprise/undo-state",
+        // 0.21.0 dev-only (--test gated) AUTOMATION surface (W3: BREADTH): synthetic mouse, modal/popup detection,
+        // curated command dispatch, log tail, prefs get/set, window activate, event capture, OMR import cancel, region capture
+        "reprise/send-mouse",             // POWERFUL: mutating, --test-gated (runtime-refuses outside --test)
+        "reprise/modal-popup",
+        "reprise/dispatch-command",       // POWERFUL: --test-gated + CURATED (refuses any path not on its own allowlist)
+        "reprise/read-log",
+        "reprise/get-prefs",
+        "reprise/set-prefs",              // POWERFUL: mutating, --test-gated (runtime-refuses outside --test)
+        "reprise/window-activate",        // POWERFUL: mutating, --test-gated (runtime-refuses outside --test)
+        "reprise/event-capture",
+        "reprise/import-cancel",          // POWERFUL: mutating, --test-gated (runtime-refuses outside --test)
+        "reprise/capture-region",
         // dev screenshot tool (captures the GUI window or current score to a PNG)
         "reprise/capture-screenshot",
         // dev tool: open the Import-Scan intake dialog for a file and capture it to a PNG
@@ -106,7 +148,8 @@ inline const std::set<std::string>& mcpAllowlistPaths()
         "project/save-at",
         "project/export",
     };
-    return s_allow;
+
+    return qEnvironmentVariableIsSet("REPRISE_TEST_MODE") ? s_allow : s_empty;
 }
 
 //! Wraps one module's command register, returning its real command list with the MCP bit cleared on every

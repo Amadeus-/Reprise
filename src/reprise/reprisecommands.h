@@ -200,6 +200,67 @@ struct CaptureScreenshotCommand {
     };
 };
 
+//! NOTE Reprise 0.21.0 dev-only (--test gated) MCP/API tool (W3): capture a SUB-REGION of a window to a PNG. Default
+//! window is the main window; `windowName` (optional) targets a specific top-level window by objectName or title (so a
+//! separate dialog/popup window can be captured). `x`/`y`/`w`/`h` crop in the grabbed image's pixel space; with w/h <= 0
+//! the whole window is used (so windowName alone = capture a named window in full). Reuses the ScreenshotController
+//! raster/grab path + the --test content guard. Failures carry ok=false + an error string. Read-only.
+struct CaptureRegionCommand {
+    static const inline auto id = muse::rcommand::Command("command://reprise/capture-region");
+    static const inline auto title = muse::MnemonicString("reprise", "Capture region");
+    static const inline auto description
+        = muse::TranslatableString("reprise", "Capture a sub-region of a window (or a named window) to a PNG");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::ReadOnly;
+
+    std::string windowName; // optional: objectName or title of a top-level window (default = main window)
+    int x = 0;              // crop x in the grabbed image's pixels
+    int y = 0;              // crop y
+    int w = 0;              // crop width (<= 0 => to the right edge / whole window)
+    int h = 0;              // crop height (<= 0 => to the bottom edge / whole window)
+    std::string path;       // optional absolute output PNG path override
+
+    static const inline auto input = std::tuple {
+        muse::rcommand::Field{ "windowName", &CaptureRegionCommand::windowName,
+                               "objectName or title of a top-level window to capture (optional; default = main window)",
+                               muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "x", &CaptureRegionCommand::x, "Crop x in grabbed-image pixels (optional; default 0)",
+                               muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "y", &CaptureRegionCommand::y, "Crop y in grabbed-image pixels (optional; default 0)",
+                               muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "w", &CaptureRegionCommand::w, "Crop width (optional; <=0 => to the right edge)",
+                               muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "h", &CaptureRegionCommand::h, "Crop height (optional; <=0 => to the bottom edge)",
+                               muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "path", &CaptureRegionCommand::path,
+                               "Absolute output PNG path (optional; default is an overwrite file)",
+                               muse::rcommand::Presence::Optional },
+    };
+
+    struct Output {
+        bool ok = false;
+        std::string path;
+        std::string error;
+        std::string window;    // class + title of the window captured
+        int x = 0;             // the actual crop applied
+        int y = 0;
+        int w = 0;
+        int h = 0;
+    };
+
+    using O = CaptureRegionCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether the capture succeeded" },
+        muse::rcommand::Field{ "path", &O::path, "Absolute path of the written PNG (empty on failure)" },
+        muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
+        muse::rcommand::Field{ "window", &O::window, "Class + title of the window captured" },
+        muse::rcommand::Field{ "x", &O::x, "Applied crop x" },
+        muse::rcommand::Field{ "y", &O::y, "Applied crop y" },
+        muse::rcommand::Field{ "w", &O::w, "Applied crop width" },
+        muse::rcommand::Field{ "h", &O::h, "Applied crop height" },
+    };
+};
+
 //! NOTE Reprise dev MCP/API tool: open the Import-Scan intake dialog (ImportPdfOptionsDialog) for a given file and
 //! capture it to a PNG, so the modal intake dialog can be verified headlessly (it is never reachable via the normal
 //! import flow headlessly, since that path skips the picker + the dialog). "path" is the scan (PDF or image) whose
