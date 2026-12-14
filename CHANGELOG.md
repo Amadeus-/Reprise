@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.21.3] — 2026-12-14
+
+### Fixed
+- **Feedback dialog — keyboard navigation and button alignment.** Tab now moves through the feedback form's fillable fields and the Send button — Subject → What happened → Steps to reproduce → Send (Shift+Tab reverses; the Suggestion form skips the bug-only Steps field). Send shows a focus outline when it is selected, so you can see that pressing Enter will submit. And the close (✕) and Send buttons now sit flush against the dialog's right edge.
+
 ## [0.21.0] — 2026-12-10
 
 ### Added

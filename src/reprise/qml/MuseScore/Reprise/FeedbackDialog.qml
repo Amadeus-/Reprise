@@ -28,12 +28,15 @@ import Muse.UiComponents
 
 import MuseScore.Reprise
 
-//! NOTE: Reprise's 0.20.0 "Feedback" dialog (Phase 1, online-only). Opened from Help ▸ "Report a bug" / "Send feedback" by
+//! NOTE: Reprise's "Feedback" dialog. Opened from Help ▸ "Report a bug" / "Send feedback" by
 //! FeedbackController, which passes a `mode` query param (bug / suggestion) that presets the Bug/Suggestion toggle. One dialog
 //! for both: a subject + description, with bug mode adding a severity dropdown, a "Steps to reproduce" field, and a notice that
 //! the recent log is attached. Attachments (images/PDFs, capped in the model) ride along. Send posts through the globally-
-//! exported IFeedbackSubmitService; success shows the tracker reference, a failure/offline shows the inline error and KEEPS the
-//! form (no offline queue in Phase 1). Branded chrome + REPRISE_TEST_MODE window suppression mirror ImportConfirmDialog.
+//! exported IFeedbackSubmitService; success shows the tracker reference. 0.20.1 (Phase 2): an offline/transient failure is SAVED
+//! to the IFeedbackQueueService offline queue and shown as "Saved -- will send when you're back online." (success-style); only a
+//! permanent server rejection shows the inline error and keeps the form (the "Saved"/error state is driven entirely through
+//! FeedbackModel's result properties -- no offline-specific QML here). Branded chrome + REPRISE_TEST_MODE window suppression
+//! mirror ImportConfirmDialog.
 StyledDialogView {
     id: root
 
@@ -101,6 +104,60 @@ StyledDialogView {
         feedbackModel.load()
     }
 
+    //>>> 0.21.3 TAB FIX -- the dialog drives Tab order itself. The keyboard Tab CYCLE is the text fields + Send only: Subject ->
+    //! What-happened/Description -> (bug: Steps) -> Send -> (wraps back to Subject). Each ConfirmField/MultiLineConfirmField
+    //! (tabNavigates:true) and the Send button drive FORWARD Tab from onShortcutOverride and BACKWARD from onPressed (see
+    //! ConfirmField.qml for why), calling moveTab(), which walks tabOrder() modularly so it WRAPS (Send.Tab -> Subject,
+    //! Subject.Shift+Tab -> Send). focusControl() lights the muse a11y highlight (navigation.requestActive) and puts Qt active
+    //! focus on the inner text field (or the control itself). The Severity dropdown, Add files and Cancel are deliberately NOT
+    //! in the cycle -- they stay MOUSE-usable (and keep their nav panels for the a11y highlight), so they carry no Tab-claiming
+    //! Keys handlers and a Tab landing on one falls through to muse's default nav rather than a dead swallow. Escape still cancels
+    //! (closeOnEscape). REPRISE DIVERGENCE (src\reprise).
+    function tabOrder() {
+        return feedbackModel.isBug
+                ? [subjectField, descriptionField, stepsField, sendButton]
+                : [subjectField, descriptionField, sendButton]
+    }
+
+    //! 0.21.3: single-physical-key re-entrancy guard. A multi-line field drives nav from its inner TextArea's ShortcutOverride and
+    //! ACCEPTS the event, which makes Qt deliver a landed Tab/Backtab KeyPress to the DESTINATION control -- and a single-line
+    //! destination's onPressed would navigate AGAIN in the SAME key delivery (double step). This flag swallows that same-cycle
+    //! second moveTab; Qt.callLater clears it only after control returns to the event loop, so the NEXT physical Tab is unaffected.
+    property bool _navBusy: false
+
+    function moveTab(from, dir) {
+        if (root._navBusy) {
+            //! Same physical key already navigated this cycle (landed-key echo); ignore the second call.
+            return
+        }
+
+        var a = tabOrder()
+        var i = a.indexOf(from)
+
+        if (i < 0) {
+            return
+        }
+
+        root._navBusy = true
+        Qt.callLater(function() { root._navBusy = false })
+
+        var n = a[(i + dir + a.length) % a.length]
+        focusControl(n)
+    }
+
+    function focusControl(c) {
+        if (c.navigation) {
+            c.navigation.requestActive()
+        }
+
+        if (c.textField) {
+            c.textField.forceActiveFocus()
+        } else {
+            c.forceActiveFocus()
+        }
+    }
+    //<<< 0.21.3 TAB FIX
+
     //! REPRISE_TEST_MODE: pin this dialog's window off any physical screen for its whole life (WindowView::showView centres +
     //! shows on the same call stack, so clamping on the window's own x/y change is what prevents a one-frame centre flash).
     //! Mirrors ImportConfirmDialog. REPRISE DIVERGENCE (src\reprise).
@@ -119,10 +176,18 @@ StyledDialogView {
         }
     }
 
-    //! One NavigationPanel per text field so Tab moves field -> field (the muse-native idiom; see ImportConfirmDialog A4).
+    //>>> 0.21.3 TAB FIX -- the 7 per-control NavigationPanels (one control each, order 1..7). These are NOT the Tab driver (the
+    //! handlers above are): muse's nav-next-panel shortcut mis-walks this one-control-per-panel layout, so each control claims Tab
+    //! itself and calls moveTab(). The panels are KEPT because they carry the a11y focus highlight (NavigationFocusBorder) and the
+    //! Enter/Space nav-trigger activation that focusControl()'s requestActive() lights up. REPRISE DIVERGENCE (src\reprise).
     NavigationPanel { id: navSubject;     name: "FeedbackSubject";     section: root.navigationSection; order: 1; direction: NavigationPanel.Both }
     NavigationPanel { id: navDescription; name: "FeedbackDescription"; section: root.navigationSection; order: 2; direction: NavigationPanel.Both }
-    NavigationPanel { id: navSteps;       name: "FeedbackSteps";       section: root.navigationSection; order: 3; direction: NavigationPanel.Both }
+    NavigationPanel { id: navSeverity;    name: "FeedbackSeverity";    section: root.navigationSection; order: 3; direction: NavigationPanel.Both; enabled: feedbackModel.isBug }
+    NavigationPanel { id: navSteps;       name: "FeedbackSteps";       section: root.navigationSection; order: 4; direction: NavigationPanel.Both; enabled: feedbackModel.isBug }
+    NavigationPanel { id: navAddFiles;    name: "FeedbackAddFiles";    section: root.navigationSection; order: 5; direction: NavigationPanel.Both }
+    NavigationPanel { id: navCancel;      name: "FeedbackCancel";      section: root.navigationSection; order: 6; direction: NavigationPanel.Both }
+    NavigationPanel { id: navSend;        name: "FeedbackSend";        section: root.navigationSection; order: 7; direction: NavigationPanel.Both }
+    //<<< 0.21.3 TAB FIX
 
     //! Severity dropdown model (index MUST stay in sync with FeedbackModel::severityCode).
     readonly property var severityModel: [
@@ -215,7 +280,6 @@ StyledDialogView {
 
                     ColumnLayout {
                         Layout.alignment: Qt.AlignVCenter
-                        Layout.fillWidth: true
                         spacing: 1
 
                         StyledTextLabel {
@@ -236,6 +300,10 @@ StyledDialogView {
                             horizontalAlignment: Text.AlignLeft
                         }
                     }
+
+                    //! Slack-eating spacer: pushes the close-X to the header's right edge. A plain Item honors Layout.fillWidth
+                    //! reliably here where the nested title ColumnLayout (with Layout.alignment) did not -- mirrors the footer row.
+                    Item { Layout.fillWidth: true }
 
                     // Header close X
                     Rectangle {
@@ -350,6 +418,11 @@ StyledDialogView {
                             onEdited: feedbackModel.subject = text
                             navigation.panel: navSubject
                             navigation.order: 0
+
+                            // 0.21.3 tab fix: claim Tab and let the dialog drive focus order.
+                            tabNavigates: true
+                            onTabNext: root.moveTab(subjectField, 1)
+                            onTabPrev: root.moveTab(subjectField, -1)
                         }
 
                         MultiLineConfirmField {
@@ -360,6 +433,11 @@ StyledDialogView {
                             onEdited: feedbackModel.description = text
                             navigation.panel: navDescription
                             navigation.order: 0
+
+                            // 0.21.3 tab fix: claim Tab and let the dialog drive focus order.
+                            tabNavigates: true
+                            onTabNext: root.moveTab(descriptionField, 1)
+                            onTabPrev: root.moveTab(descriptionField, -1)
                         }
 
                         //! Bug-only: severity dropdown.
@@ -385,6 +463,12 @@ StyledDialogView {
                                 model: root.severityModel
                                 currentIndex: feedbackModel.severityIndex
 
+                                // 0.21.2 tab-scope trim: mouse-only, NOT in the Tab cycle -- no Tab-claiming Keys handlers (a Tab here
+                                // falls through to muse's default nav instead of being dead-swallowed). Enter/Space still OPEN the dropdown.
+
+                                navigation.panel: navSeverity
+                                navigation.order: 0
+
                                 onActivated: function(index, value) {
                                     feedbackModel.severityIndex = value
                                 }
@@ -403,6 +487,11 @@ StyledDialogView {
                             onEdited: feedbackModel.steps = text
                             navigation.panel: navSteps
                             navigation.order: 0
+
+                            // 0.21.3 tab fix: claim Tab and let the dialog drive focus order.
+                            tabNavigates: true
+                            onTabNext: root.moveTab(stepsField, 1)
+                            onTabPrev: root.moveTab(stepsField, -1)
                         }
                     }
                 }
@@ -445,8 +534,16 @@ StyledDialogView {
                         spacing: 10
 
                         FlatButton {
+                            id: addFilesButton
                             text: qsTrc("reprise", "Add files")
                             icon: IconCode.OPEN_FILE
+
+                            // 0.21.2 tab-scope trim: mouse-only, NOT in the Tab cycle -- no Tab-claiming Keys handlers (a Tab here falls
+                            // through to muse's default nav instead of being dead-swallowed). Enter/Space still ACTIVATE it via muse nav.
+
+                            navigation.panel: navAddFiles
+                            navigation.order: 0
+
                             onClicked: feedbackModel.addFiles()
                         }
 
@@ -535,10 +632,17 @@ StyledDialogView {
 
                     //! Cancel / Close = NAVY. Reads "Close" once a report was sent.
                     FlatButton {
+                        id: cancelButton
                         text: feedbackModel.submitted ? qsTrc("global", "Close") : qsTrc("global", "Cancel")
 
                         normalColor: root.brandNavy
                         hoverHitColor: root.brandNavyDeep
+
+                        // 0.21.2 tab-scope trim: mouse-only, NOT in the Tab cycle -- no Tab-claiming Keys handlers (a Tab here falls
+                        // through to muse's default nav instead of being dead-swallowed). Escape still cancels via closeOnEscape.
+
+                        navigation.panel: navCancel
+                        navigation.order: 0
 
                         contentItem: Component {
                             StyledTextLabel {
@@ -553,11 +657,54 @@ StyledDialogView {
 
                     //! Send = GOLD. Disabled while a submit is in flight or after a successful send.
                     FlatButton {
+                        id: sendButton
                         text: feedbackModel.busy ? qsTrc("reprise", "Sending…") : qsTrc("reprise", "Send")
                         enabled: !feedbackModel.busy && !feedbackModel.submitted
 
                         normalColor: root.brandGold
                         hoverHitColor: root.brandGoldLight
+
+                        // 0.21.3 tab fix: drive BOTH directions from onShortcutOverride (forward wraps Send.Tab -> Subject; backward
+                        // also arrives here as a DECLINED override). onPressed still drives backward for the allowed-override (real-GUI)
+                        // case and swallows the landed forward Tab. Mutually exclusive per key; moveTab's _navBusy guard absorbs the
+                        // landed-Backtab echo. Enter/Space are NOT accepted here, so Send still ACTIVATES on Enter/Space via muse nav.
+                        Keys.onShortcutOverride: function(event) {
+                            if (event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier)) {
+                                root.moveTab(sendButton, 1)
+                                event.accepted = true
+                            } else if (event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))) {
+                                root.moveTab(sendButton, -1)
+                                event.accepted = true
+                            }
+                        }
+                        Keys.onPressed: function(event) {
+                            if (event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))) {
+                                root.moveTab(sendButton, -1)
+                                event.accepted = true
+                            } else if (event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier)) {
+                                event.accepted = true
+                            }
+                        }
+
+                        navigation.panel: navSend
+                        navigation.order: 0
+
+                        //! 0.21.3 FOCUS RING -- a visible, standard focus outline so the user can see Send is the Tab-focused control
+                        //! (and that Enter will submit). muse's built-in FlatButton NavigationFocusBorder is gated on navigation.HIGHLIGHT,
+                        //! which focusControl() never turns on (it calls requestActive() with the default enableHighlight=false), so no ring
+                        //! drew; its colour is also the theme fontPrimaryColor, not the field accent. This reprise-side ring instead binds to
+                        //! navigation.active (which focusControl DOES set) OR Qt activeFocus, and uses ui.theme.accentColor -- the SAME blue the
+                        //! text fields show on focus (TextInputField activeFocus border) -- so it reads clearly against the gold button and stays
+                        //! visually consistent. Send-focused ONLY (the one Tab-reachable button); invisible otherwise. REPRISE DIVERGENCE (src\reprise).
+                        Rectangle {
+                            anchors.fill: parent
+                            anchors.margins: -2
+                            radius: sendButton.backgroundRadius + 2
+                            color: "transparent"
+                            border.width: 2
+                            border.color: ui.theme.accentColor
+                            visible: sendButton.navigation.active || sendButton.activeFocus
+                        }
 
                         contentItem: Component {
                             StyledTextLabel {

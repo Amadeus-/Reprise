@@ -52,6 +52,58 @@ RowLayout {
     //! Emitted on a USER edit only (not on a programmatic value change), so writing back can never feed a binding loop.
     signal edited(string text)
 
+    //>>> 0.21.3 TAB FIX (feedback dialog, SINGLE-LINE) -- opt-in Tab navigation, now MIRRORING the MultiLineConfirmField approach.
+    //! Earlier (0.20.9-0.21.0) this drove Tab from the RowLayout WRAPPER's own Keys handlers (forward from onShortcutOverride,
+    //! backward from onPressed). That lets Subject ORIGINATE a Tab, but the real GUI showed it CANNOT HOLD focus as a Tab
+    //! DESTINATION: when a Tab lands here, the inner muse TextInputField's OWN Keys.onShortcutOverride runs FIRST and sets
+    //! root.focus=false (defocuses ITSELF) BEFORE the wrapper's onPressed swallow can run, so focus bounces onto the first
+    //! multi-line field -> Subject (and Description) get skipped and the backward cycle collapses. The multi-line sibling never
+    //! had this problem because it hooks the inner editor's OWN shortcutOverride/pressed signals directly. FIX (same mechanism):
+    //! connect extra slots to the inner TextField's OWN Keys.shortcutOverride + Keys.pressed imperatively in Component.onCompleted
+    //! (a 2nd Keys.onShortcutOverride can't be declared on muse's object from here; the .connect() form is valid QML and runs
+    //! AFTER muse's declared handler, so it can override event.accepted). The shortcutOverride slot drives BOTH directions and
+    //! accepts (suppressing muse's nav-next/prev-panel); the pressed slot swallows any landed Tab/Backtab so Subject can both
+    //! ORIGINATE a Tab and HOLD focus as a Tab destination. DEFAULT FALSE so ImportConfirmDialog -- the other ConfirmField user,
+    //! which never sets tabNavigates -- is COMPLETELY UNAFFECTED (the slots no-op when false). REPRISE DIVERGENCE (src\reprise).
+    property bool tabNavigates: false
+    signal tabNext()
+    signal tabPrev()
+
+    function _innerShortcutOverride(event) {
+        if (!root.tabNavigates) {
+            return
+        }
+
+        if (event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier)) {
+            root.tabNext()
+            event.accepted = true
+        } else if (event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))) {
+            root.tabPrev()
+            event.accepted = true
+        }
+    }
+
+    function _innerPressed(event) {
+        if (!root.tabNavigates) {
+            return
+        }
+
+        //! Swallow a landed Tab/Backtab KeyPress (a Tab that moved focus INTO this field from a sibling's nav, delivered as a
+        //! normal KeyPress once the originating control accepted its ShortcutOverride) so it neither types a tab char nor advances.
+        if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+            event.accepted = true
+        }
+    }
+
+    Component.onCompleted: {
+        //! Connect extra slots to the inner TextField's OWN Keys signals -- the one item guaranteed to see the Tab FIRST (focus
+        //! item), so we can both drive nav AND keep focus when a Tab LANDS here. The wrapper's declared Keys handlers are dead as
+        //! a destination (the inner field self-defocuses first); see the note above.
+        field.inputField.Keys.shortcutOverride.connect(root._innerShortcutOverride)
+        field.inputField.Keys.pressed.connect(root._innerPressed)
+    }
+    //<<< 0.21.3 TAB FIX
+
     spacing: 12
 
     StyledTextLabel {
