@@ -59,7 +59,14 @@ StyledDialogView {
 
     contentWidth: 468
     contentHeight: mainColumn.implicitHeight
-    margins: 0
+
+    //! 0.21.10/0.21.14/0.21.17 FLOATING-SURFACE CHROME: a ~4px transparent gutter for the shared RepriseDialogSurface's drop shadow
+    //! (the window grows by 2*margins each dimension); the base background is neutralized below so the gutter is see-through. 0.21.17
+    //! #2 TIGHTENED the gutter 6 -> 4 to match the now-lightened directional shared shadow (blur 1.3 / offset.y 2, reaches ~3px below).
+    margins: 4
+
+    Binding { target: root.background; property: "color"; value: "transparent" }
+    Binding { target: root.background; property: "border.width"; value: 0 }
 
     //! Modeless like the progress popup (owned/transient-parented to the Reprise main window, floats above it only). Escape
     //! closes it -- there is no running job to orphan. A plain root.hide() close is safe here: nothing races it (unlike the
@@ -84,14 +91,13 @@ StyledDialogView {
         errorModel.copyToClipboard(text)
     }
 
-    Rectangle {
+    RepriseDialogSurface {
         id: container
 
         anchors.fill: parent
 
-        radius: 6
-        clip: true
-        color: root.cardBody
+        cardColor: root.cardBody
+        strokeColor: root.cardStroke
 
         ColumnLayout {
             id: mainColumn

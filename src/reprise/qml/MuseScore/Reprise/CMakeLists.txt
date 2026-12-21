@@ -40,6 +40,8 @@ qt_add_qml_module(reprise_qml
         proofingmagnifiermodel.h
         badtimingnavigatormodel.cpp
         badtimingnavigatormodel.h
+        partinstrumentlistmodel.cpp
+        partinstrumentlistmodel.h
         problemmeasurehighlightmodel.cpp
         problemmeasurehighlightmodel.h
         startupwindowmodel.cpp
@@ -52,6 +54,7 @@ qt_add_qml_module(reprise_qml
         ImportErrorDialog.qml
         ImportConfirmDialog.qml
         FeedbackDialog.qml
+        RepriseDialogSurface.qml
         ConfirmField.qml
         MultiLineConfirmField.qml
         ProofingStrip.qml
@@ -69,10 +72,15 @@ fixup_qml_module_dependencies(reprise_qml)
 
 #! NOTE: ImportProgressModel reaches into project (ICommandDispatcher, IProjectSession, PROJECT_OPEN_COMMAND) and
 #! notation/engraving (IMasterNotation + the engraving Score API) for the async import + Done-line measure count.
+#! NOTE (Reprise S1 keystone): ImportConfirmModel wires the context-scoped notation::ISelectInstrumentsScenario (declared
+#! in notationscene/iselectinstrumentscenario.h) so the instrument picker can be invoked from the Confirm dialog's model
+#! context (keystone K1). Linking notationscene brings its include dir + the interface; notationscene depends on notation
+#! (not reprise), so there is no dependency cycle.
 target_link_libraries(reprise_qml PRIVATE
     muse::uicomponents_qml
     project
     notation
+    notationscene
     engraving
 )
 

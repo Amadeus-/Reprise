@@ -163,6 +163,11 @@ static const std::vector<CommandInfo> s_commandInfos = {
     makeCommandInfo<EventCaptureCommand>(),
     makeCommandInfo<ImportCancelCommand>(),
     makeCommandInfo<CaptureRegionCommand>(),
+
+    // Reprise 0.21.4 dev-only (--test gated) "instrument selection S1" oracle tools: assign an instrument + apply the
+    // compensating transpose, and run the shipped auto-guess on a bare part name
+    makeCommandInfo<AssignInstrumentCommand>(),
+    makeCommandInfo<GuessInstrumentForNameCommand>(),
 };
 
 std::string RepriseCommandsRegister::moduleName() const

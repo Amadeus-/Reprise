@@ -23,6 +23,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 namespace mu::reprise {
 //! NOTE: 0.19.0 "Confirm the basics" persisted record (the .repr importconfirm.json entry). One POD shared by the reprise
@@ -47,9 +48,25 @@ struct ImportConfirmFields {
     std::string pickupBeats;    //! "N/D"
 };
 
+//! 0.21.10 BUG-5 REOPEN-PERSISTENCE. One per-part instrument confirmation, so a reopen can faithfully restore "you picked" /
+//! the chosen instrument / both staff names instead of rebuilding from the score + re-classifying. partId keys the overlay on
+//! reopen (stable across reorders). chosenTemplateId is the FINAL chosen template (empty == kept the importer-detected one).
+//! nameInScore / shortName are the applied long / short staff names. guessState is PartInstrumentListModel::GuessState as int.
+struct PartInstrumentConfirm {
+    std::string partId;
+    std::string chosenTemplateId;
+    std::string nameInScore;
+    std::string shortName;
+    int guessState = 0;         //! 0=Confident 1=Unmatched 2=UserPicked
+};
+
 struct ImportConfirmState {
     int version = 1;
     ImportConfirmFields confirmed;   //! what the user confirmed (applied to the score)
     ImportConfirmFields detected;    //! what Audiveris produced (the baseline)
+
+    //! 0.21.10 BUG-5: the per-part instrument selection the user confirmed, persisted so reopen restores it (see the struct
+    //! note). Empty on a pre-0.21.10 bundle (and on a plain import with no instrument changes); overlaid by partId on load.
+    std::vector<PartInstrumentConfirm> parts;
 };
 }

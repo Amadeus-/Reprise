@@ -66,6 +66,7 @@
 #include "ui/inavigation.h"
 
 #include "notation/inotation.h"
+#include "notation/imasternotation.h"
 #include "notation/inotationinteraction.h"
 #include "notation/inotationselection.h"
 #include "notation/inotationundostack.h"
@@ -75,11 +76,15 @@
 #include "engraving/dom/note.h"
 #include "engraving/dom/chord.h"
 #include "engraving/dom/measure.h"
+#include "engraving/dom/part.h"
 #include "engraving/dom/score.h"
+#include "engraving/dom/masterscore.h"
 
 #include "global/log.h"
 
 #include "automationsupport.h"
+#include "partinstrumentassign.h"
+#include "partinstrumentguess.h"
 
 using namespace mu;
 using namespace mu::reprise;
@@ -281,6 +286,15 @@ void AutomationController::init()
     commandDispatcher()->onRequest<ImportCancelCommand>(
         this, std::function<muse::RetVal<ImportCancelCommand::Output>(const ImportCancelCommand&)>(
             [this](const ImportCancelCommand&) { return importCancel(); }));
+
+    //! ---- S1 (instrument selection) KEYSTONE SCAFFOLDING ----
+    commandDispatcher()->onRequest<AssignInstrumentCommand>(
+        this, std::function<muse::RetVal<AssignInstrumentCommand::Output>(const AssignInstrumentCommand&)>(
+            [this](const AssignInstrumentCommand& c) { return assignInstrument(c); }));
+
+    commandDispatcher()->onRequest<GuessInstrumentForNameCommand>(
+        this, std::function<muse::RetVal<GuessInstrumentForNameCommand::Output>(const GuessInstrumentForNameCommand&)>(
+            [this](const GuessInstrumentForNameCommand& c) { return guessInstrumentForName(c); }));
 
     return;
 }
@@ -2224,6 +2238,118 @@ muse::RetVal<ImportCancelCommand::Output> AutomationController::importCancel()
 
     out.cancelled = true;
     out.ok = true;
+
+    return RV::make_ok(out);
+}
+
+// ======================================================================================================================
+//  S1 (instrument selection) KEYSTONE SCAFFOLDING
+// ======================================================================================================================
+
+muse::RetVal<AssignInstrumentCommand::Output> AutomationController::assignInstrument(const AssignInstrumentCommand& cmd)
+{
+    using RV = muse::RetVal<AssignInstrumentCommand::Output>;
+
+    AssignInstrumentCommand::Output out;
+
+    if (!testModeActive())
+    {
+        out.error = "dev-only tool: refused outside --test mode";
+        return RV::make_ok(out);
+    }
+
+    if (cmd.templateId.empty())
+    {
+        out.error = "templateId is required";
+        return RV::make_ok(out);
+    }
+
+    const notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
+    if (!notation)
+    {
+        out.error = "no score open";
+        return RV::make_ok(out);
+    }
+
+    //! Resolve the part id: prefer an explicit partId, else map partIndex through the master score's parts vector.
+    QString partId = QString::fromStdString(cmd.partId);
+    if (partId.isEmpty())
+    {
+        notation::IMasterNotationPtr master = projectSession()->masterNotation();
+        engraving::MasterScore* score = master ? master->masterScore() : nullptr;
+        if (!score)
+        {
+            out.error = "no master score";
+            return RV::make_ok(out);
+        }
+
+        const std::vector<engraving::Part*>& parts = score->parts();
+        if (cmd.partIndex < 0 || cmd.partIndex >= static_cast<int>(parts.size()))
+        {
+            out.error = "partIndex " + std::to_string(cmd.partIndex) + " out of range (parts="
+                        + std::to_string(parts.size()) + ")";
+            return RV::make_ok(out);
+        }
+
+        partId = parts.at(cmd.partIndex)->id().toQString();
+    }
+
+    const engraving::InstrumentTemplate* templ = findInstrumentTemplateById(QString::fromStdString(cmd.templateId));
+    if (!templ)
+    {
+        out.error = "no instrument template with id '" + cmd.templateId + "'";
+        out.partId = partId.toStdString();
+        return RV::make_ok(out);
+    }
+
+    const AssignResult res = assignInstrumentToPart(notation, partId, templ);
+
+    out.found = true;
+    out.ok = res.ok;
+    out.error = res.error.toStdString();
+    out.partId = res.partId.toStdString();
+    out.templateId = res.templateId.toStdString();
+    out.instrumentName = res.instrumentName.toStdString();
+    out.transposeDiatonic = res.transposeDiatonic;
+    out.transposeChromatic = res.transposeChromatic;
+    out.octavesDown = res.octavesDown;
+    out.reducedIntervalIndex = res.reducedIntervalIndex;
+    out.compensated = res.compensated;
+    out.staffStart = res.staffStart;
+    out.staffEnd = res.staffEnd;
+
+    return RV::make_ok(out);
+}
+
+muse::RetVal<GuessInstrumentForNameCommand::Output> AutomationController::guessInstrumentForName(const GuessInstrumentForNameCommand& cmd)
+{
+    using RV = muse::RetVal<GuessInstrumentForNameCommand::Output>;
+
+    GuessInstrumentForNameCommand::Output out;
+
+    if (!testModeActive())
+    {
+        out.error = "dev-only tool: refused outside --test mode";
+        return RV::make_ok(out);
+    }
+
+    const QString name = QString::fromStdString(cmd.name);
+    const QString detected = QString::fromStdString(cmd.detected);
+    const QString detMxml = QString::fromStdString(cmd.detectedMusicXmlId);
+
+    //! The SAME classification the Confirm dialog rows use (importconfirmmodel.cpp load()).
+    const InstrumentClassification c = classifyInstrumentForPart(name, detected, detMxml);
+
+    out.ok = true;
+    out.input = cmd.name;
+    out.normalized = normalizeInstrumentName(name).toStdString();
+    out.rawTemplateId = c.raw.templateId.toStdString();
+    out.resolvedTemplateId = c.templateId.toStdString();
+    out.resolvedTemplateName = c.instrumentName.toStdString();
+    out.isTransposing = c.isTransposing;
+    out.transposeLabel = c.transposeLabel.toStdString();
+    out.guessState = c.confident ? "Confident" : "Unmatched";
+    out.badgeText = c.confident ? "guessed" : "please assign";
 
     return RV::make_ok(out);
 }

@@ -1068,4 +1068,129 @@ struct ImportCancelCommand {
         muse::rcommand::Field{ "note", &O::note, "Honest capability note when an in-process cancel was not reachable" },
     };
 };
+
+//! NOTE Reprise 0.21.4 "instrument selection S1" dev-only (--test gated) oracle tools. assign-instrument drives the real
+//! compensation engine (partinstrumentassign) so a MusicXML export diff can verify the written/sounding split, and
+//! guess-instrument-for-name runs the shipped auto-guess on a bare name. Both carry the standard three gates (no
+//! RControlModule / empty allowlist in release + runtime refusal outside REPRISE_TEST_MODE).
+
+//! NOTE Reprise dev MCP/API POWERFUL drive tool (the correctness risk): assign a real instrument to one
+//! part and apply the compensating DOWN transpose so WRITTEN pitches stay equal to the printed scan and the SOUNDING
+//! pitch becomes correct (partinstrumentassign::assignInstrumentToPart). The part is named by `partId` (muse::ID string),
+//! or by `partIndex` into the master score's parts when partId is empty. `templateId` is an instruments.xml id (e.g.
+//! "bb-clarinet", "alto-saxophone", "horn", "tenor-saxophone"). The output reports the template transpose + the
+//! octave/reduced split actually applied so a MusicXML export diff can be checked against it. POWERFUL (mutating):
+//! --test-gated (the real release protection is no RControlModule + empty allowlist in release).
+struct AssignInstrumentCommand {
+    static const inline auto id = muse::rcommand::Command("command://reprise/assign-instrument");
+    static const inline auto title = muse::MnemonicString("reprise", "Assign instrument");
+    static const inline auto description
+        = muse::TranslatableString("reprise", "Assign an instrument to a part + apply the compensating transpose (dev/--test only, powerful)");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::None;
+
+    int partIndex = -1;        // part index into the master score (used when partId is empty)
+    std::string partId;        // muse::ID string of the part (preferred when set)
+    std::string templateId;    // instruments.xml id, e.g. "bb-clarinet"
+
+    static const inline auto input = std::tuple {
+        muse::rcommand::Field{ "partIndex", &AssignInstrumentCommand::partIndex,
+                               "Part index into the master score's parts (used when partId is empty; default -1)",
+                               muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "partId", &AssignInstrumentCommand::partId,
+                               "muse::ID string of the part (preferred when set; alternative to partIndex)",
+                               muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "templateId", &AssignInstrumentCommand::templateId,
+                               "instruments.xml template id, e.g. 'bb-clarinet'",
+                               muse::rcommand::Presence::Required },
+    };
+
+    struct Output {
+        bool ok = false;
+        std::string error;
+        bool found = false;            // the part + template were both resolved
+        std::string partId;            // the resolved part's id
+        std::string templateId;
+        std::string instrumentName;
+        int transposeDiatonic = 0;     // template transpose (written -> sounding)
+        int transposeChromatic = 0;
+        int octavesDown = 0;           // Perfect-Octave DOWN steps applied
+        int reducedIntervalIndex = -1; // allIntervals index of the reduced DOWN component (-1 = none)
+        bool compensated = false;      // false for a non-transposing template (replace only)
+        int staffStart = 0;
+        int staffEnd = 0;
+    };
+
+    using O = AssignInstrumentCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether the assignment + compensation succeeded" },
+        muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
+        muse::rcommand::Field{ "found", &O::found, "Whether the part and the template were both resolved" },
+        muse::rcommand::Field{ "partId", &O::partId, "The resolved part's muse::ID string" },
+        muse::rcommand::Field{ "templateId", &O::templateId, "The instrument template id applied" },
+        muse::rcommand::Field{ "instrumentName", &O::instrumentName, "The template's track name" },
+        muse::rcommand::Field{ "transposeDiatonic", &O::transposeDiatonic, "Template transpose diatonic steps (written -> sounding)" },
+        muse::rcommand::Field{ "transposeChromatic", &O::transposeChromatic, "Template transpose chromatic (semitones, written -> sounding)" },
+        muse::rcommand::Field{ "octavesDown", &O::octavesDown, "Perfect-Octave DOWN steps applied as compensation" },
+        muse::rcommand::Field{ "reducedIntervalIndex", &O::reducedIntervalIndex,
+                               "allIntervals index of the reduced DOWN interval applied (-1 = none)" },
+        muse::rcommand::Field{ "compensated", &O::compensated, "Whether a compensating transpose was applied (false = non-transposing template)" },
+        muse::rcommand::Field{ "staffStart", &O::staffStart, "First staff index of the part (inclusive)" },
+        muse::rcommand::Field{ "staffEnd", &O::staffEnd, "One past the last staff index of the part (exclusive)" },
+    };
+};
+
+//! NOTE Reprise dev MCP/API read-only ORACLE (0.21.4 S1): run the SHIPPED F1 auto-guess (normalizeInstrumentName ->
+//! searchTemplateForInstrNameList / musicXmlId -> classifyInstrumentForPart, the SAME function the Confirm dialog's rows use)
+//! on a bare part name, with no scan needed. --test-gated like the other S1 tools.
+struct GuessInstrumentForNameCommand {
+    static const inline auto id = muse::rcommand::Command("command://reprise/guess-instrument-for-name");
+    static const inline auto title = muse::MnemonicString("reprise", "Guess instrument for name");
+    static const inline auto description
+        = muse::TranslatableString("reprise", "Run the shipped instrument auto-guess on a part name (dev/--test only)");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::None;
+
+    std::string name;                       // the recognized <part-name> as scanned
+    std::string detected = "Grand Piano";   // the importer-detected trackName (Audiveris default)
+    std::string detectedMusicXmlId;         // the importer-detected musicXmlId (default empty)
+
+    static const inline auto input = std::tuple {
+        muse::rcommand::Field{ "name", &GuessInstrumentForNameCommand::name, "The recognized part name, e.g. 'Clarinet in B♭'",
+                               muse::rcommand::Presence::Required },
+        muse::rcommand::Field{ "detected", &GuessInstrumentForNameCommand::detected,
+                               "Importer-detected instrument trackName (default 'Grand Piano')", muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "detectedMusicXmlId", &GuessInstrumentForNameCommand::detectedMusicXmlId,
+                               "Importer-detected musicXmlId (default empty)", muse::rcommand::Presence::Optional },
+    };
+
+    struct Output {
+        bool ok = false;
+        std::string error;
+        std::string input;
+        std::string normalized;
+        std::string resolvedTemplateId;
+        std::string resolvedTemplateName;
+        bool isTransposing = false;
+        std::string transposeLabel;
+        std::string guessState;
+        std::string badgeText;
+        std::string rawTemplateId;      // unfiltered scorer hit (may be set for a non-confident regex fallback)
+    };
+
+    using O = GuessInstrumentForNameCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether the request was handled" },
+        muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
+        muse::rcommand::Field{ "input", &O::input, "The input name echoed" },
+        muse::rcommand::Field{ "normalized", &O::normalized, "normalizeInstrumentName(input)" },
+        muse::rcommand::Field{ "resolvedTemplateId", &O::resolvedTemplateId, "Chosen template id (empty when Unmatched)" },
+        muse::rcommand::Field{ "resolvedTemplateName", &O::resolvedTemplateName, "Chosen template track name (empty when Unmatched)" },
+        muse::rcommand::Field{ "isTransposing", &O::isTransposing, "Whether the chosen template transposes" },
+        muse::rcommand::Field{ "transposeLabel", &O::transposeLabel, "Key label e.g. B♭ / E♭ / F (empty if concert)" },
+        muse::rcommand::Field{ "guessState", &O::guessState, "Confident or Unmatched" },
+        muse::rcommand::Field{ "badgeText", &O::badgeText, "'guessed' or 'please assign'" },
+        muse::rcommand::Field{ "rawTemplateId", &O::rawTemplateId, "Unfiltered scorer template id (diagnostic)" },
+    };
+};
 }

@@ -1,0 +1,179 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * MuseScore-Studio-CLA-applies
+ *
+ * MuseScore Studio
+ * Music Composition & Notation
+ *
+ * Copyright (C) 2026 MuseScore Limited and others
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include <QAbstractListModel>
+#include <QHash>
+#include <QString>
+
+namespace mu::reprise {
+//! Reprise "instrument selection S1" PER-PART list model. A plain QAbstractListModel data-holder (NO IoC injects) owned by,
+//! and driven entirely by, ImportConfirmModel -- which has the proven context-scoped injects (the live notation + the
+//! instrument-picker scenario). The model carries one row per part of the just-imported score: the recognized part name, the
+//! importer-detected instrument, the auto-GUESSED or user-PICKED instrument, the confidence state (for the F2 badge), and a
+//! short transposition label. The Confirm dialog's "Instrument Names" tab (ImportConfirmDialog.qml) binds a Repeater to it;
+//! ImportConfirmModel::applyEditsToScore() reads rows() on Save to assign the changed parts through the compensation engine.
+//! Exposed to QML via ImportConfirmModel's `instrumentRows` property (so the dialog needs no separate element). muse\ untouched.
+
+//! One part's row. detectedInstrumentId is the importer's current instrument id for the part, snapshotted at load() -- the
+//! "did it change?" comparison at apply time is chosenTemplateId != detectedInstrumentId (empty chosenTemplateId == keep the
+//! detected instrument, a no-op). detectedInstrumentName is that instrument's display trackName.
+struct PartInstrumentRow
+{
+    QString partId;
+    QString recognizedName;          // the scanned <part-name> (Part::longName()), what the user reads to identify the part
+    QString detectedInstrumentId;    // the importer-assigned instrument id (Part::instrumentId()) at load
+    QString detectedInstrumentName;  // that instrument's display name (Instrument::trackName())
+    QString chosenTemplateId;        // the auto-guess or user-pick template id; empty == keep detected
+    QString chosenInstrumentName;    // the chosen template's display name; empty == keep detected
+    int32_t guessState = 0;          // PartInstrumentListModel::GuessState
+    QString transposeLabel;          // the chosen/detected key, e.g. "B♭"; empty == concert (non-transposing)
+
+    //! 0.21.9 STAFF-NAME PRESERVATION. The ORIGINAL scanned staff names captured at load() from the part (what renders on the
+    //! system before any assign), plus an editable `nameInScore` the user can correct. On Save, nameInScore becomes the part's
+    //! LONG name and originalShortName the SHORT name -- NOT the instrument template's (which muse's replaceInstrument would
+    //! otherwise impose). nameInScore DEFAULTS to the scanned long name (recognizedName when the long name is empty).
+    QString originalLongName;        // scanned long staff name at load (the part's long name, as stored)
+    QString originalShortName;       // scanned short staff name at load (the part's short name, as stored)
+    QString nameInScore;             // editable long name applied on Save; defaults to the scanned long name
+
+    //! 0.21.10 BUG-4 TWO-FIELD STAFF NAMES. A second editable field, the SHORT (inner-system) staff name, applied on Save
+    //! ALONGSIDE nameInScore. Auto-filled from the chosen instrument's template short + any scanned number suffix ("S. I"),
+    //! and REFRESHED on a Choose pick -- but only for a field the user has NOT edited (the dirty flags below). A field left
+    //! BLANK at Save means "use the full long name on every system" (the part's short = its long). This REPLACES the 0.21.9
+    //! short = originalShortName behaviour (the scanned short was poor / identical across like parts, so the two staves read as
+    //! one -- BUG-4). nameEdited / shortEdited latch TRUE the first time the user types in that field (setNameInScore /
+    //! setShortNameInScore), so an auto-refresh never clobbers a manual edit (nor an intentional blank).
+    QString shortNameInScore;        // editable short name applied on Save; blank == use the long name everywhere
+    bool nameEdited = false;         // the user typed in "Name in score" (suppresses auto-refresh of the long name)
+    bool shortEdited = false;        // the user typed in "Short name" (suppresses auto-refresh of the short name)
+
+    //! 0.21.6 SECTION GROUPING. The span (where this part has notated content) used to cluster parts into labeled sections:
+    //! SOURCE-page indices when the proofing map was available (spanIsPage true), else global MEASURE indices (fallback).
+    //! Both are 0-based and inclusive; a part with no notes at all lands at {0,0} so it groups with the opening parts. The
+    //! caller (ImportConfirmModel::load) fills these; setRows() then partitions + orders the rows and sets sectionHeader.
+    int32_t spanStart = 0;           // first page/measure (per spanIsPage) with content
+    int32_t spanEnd = 0;             // last page/measure (per spanIsPage) with content
+    bool spanIsPage = false;         // true = span is in source pages (proofing map); false = global-measure fallback
+    QString sectionHeader;           // the divider heading shown ABOVE this row -- set ONLY on the FIRST row of each group,
+                                     // empty on every other row AND on every row of a single-section score (-> a plain list)
+};
+
+class PartInstrumentListModel : public QAbstractListModel
+{
+    Q_OBJECT
+
+public:
+    explicit PartInstrumentListModel(QObject* parent = nullptr);
+
+    //! Per-row provenance for the F2 badge + apply logic. Sequential (not a flag set), so no bitmask operators.
+    enum class GuessState : int32_t
+    {
+        Confident = 0,   //! an auto-guess exact-hit -> row pre-filled, badge "guessed"
+        Unmatched = 1,   //! no confident guess -> importer-detected kept, badge "please assign"
+        UserPicked = 2   //! the user chose via the picker, badge "you picked"
+    };
+
+    //! House-style string accessors for the GuessState enum (forward + reverse), used by the badge text + for logging.
+    static std::string guessStateToString(GuessState s);
+    static GuessState guessStateToEnum(const char* name);
+
+    enum Roles
+    {
+        PartIdRole = Qt::UserRole + 1,
+        RecognizedNameRole,
+        DetectedInstrumentNameRole,
+        ChosenTemplateIdRole,
+        ChosenInstrumentNameRole,
+        CurrentInstrumentNameRole,   //! the instrument to SHOW: chosen when set, else detected (what the row displays)
+        GuessStateRole,              //! the raw enum int (for QML state logic)
+        BadgeTextRole,               //! the F2 badge words ("guessed" / "please assign" / "you picked")
+        TransposeLabelRole,
+        SectionHeaderRole,           //! 0.21.6: the group divider heading for this row (non-empty only on a group's first row)
+        OriginalLongNameRole,        //! 0.21.9: the scanned long staff name captured at load (read-only reference)
+        OriginalShortNameRole,       //! 0.21.9: the scanned short staff name captured at load (applied as the short name)
+        NameInScoreRole,             //! 0.21.9: the editable long name applied on Save (defaults to the scanned long name)
+        ShortNameInScoreRole         //! 0.21.10: the editable short name applied on Save (blank == use the long name)
+    };
+
+    int rowCount(const QModelIndex& parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex& index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    //! Replace every row (dialog load). Wrapped in begin/endResetModel. 0.21.6: before the reset, the rows are PARTITIONED
+    //! into labeled sections and reordered (see regroupRows) using each row's span fields, so the dialog can draw a divider
+    //! above each group. The caller fills spanStart/spanEnd/spanIsPage first; the ordering + sectionHeader are derived here.
+    void setRows(std::vector<PartInstrumentRow> rows);
+
+    //! Set the chosen instrument for the part `partId` (addressed by id, not row index, so it survives any reorder): updates
+    //! the chosen template id/name + the guess state + the transpose label, then emits a single-row dataChanged. No-op when
+    //! the part id is unknown. 0.21.10: ALSO refreshes the "Name in score" (long) + "Short name" to the passed defaults, but
+    //! ONLY for a field the user has not edited (the row's nameEdited / shortEdited dirty flags) -- so a Choose pick re-derives
+    //! both names from the picked instrument without clobbering a manual edit. Pass empty defaults to leave both names as-is.
+    void setChosenByPartId(const QString& partId, const QString& templateId, const QString& instrumentName,
+                           GuessState state, const QString& transposeLabel,
+                           const QString& defaultLongName = QString(), const QString& defaultShortName = QString());
+
+    //! 0.21.9: set the editable "Name in score" (LONG name) for the row at `row` from QML (the Instrument Names tab's text
+    //! field writes through here on every edit). Emits a single-row dataChanged for NameInScoreRole. No-op on a bad index or
+    //! when the value is unchanged (so a programmatic re-seed never feeds a binding loop). 0.21.10: latches nameEdited TRUE so
+    //! a later auto-refresh (a Choose pick) never overwrites a manually-entered long name.
+    Q_INVOKABLE void setNameInScore(int row, const QString& text);
+
+    //! 0.21.10 BUG-4: set the editable "Short name" for the row at `row` from QML, mirroring setNameInScore. Emits a single-row
+    //! dataChanged for ShortNameInScoreRole and latches shortEdited TRUE (so an auto-refresh respects a manual short, including
+    //! an intentional blank). No-op on a bad index or an unchanged value.
+    Q_INVOKABLE void setShortNameInScore(int row, const QString& text);
+
+    //! Read-only row access for ImportConfirmModel::applyEditsToScore() (the apply pass) and chooseInstrument() (building the
+    //! picker key). rowAt returns nullptr for an out-of-range index.
+    const std::vector<PartInstrumentRow>& rows() const { return m_rows; }
+    const PartInstrumentRow* rowAt(int32_t row) const;
+
+    int32_t count() const { return static_cast<int32_t>(m_rows.size()); }
+
+private:
+    //! The F2 badge words for a guess state (localised).
+    static QString badgeTextFor(GuessState s);
+
+    //! 0.21.6 SECTION GROUPING. Partition m_rows into groups and set each group's leading row's sectionHeader:
+    //! - The MAIN group = every part whose spanStart equals the minimum spanStart (present from the opening). One group.
+    //! - Each remaining part joins a group keyed by its exact (spanStart, spanEnd) pair (parts with the same span cluster).
+    //! - Groups are ordered MAIN first, then by (spanStart, spanEnd) ascending; within a group the original order is kept.
+    //! - SINGLE SECTION (every part starts at the minimum -> no later group) -> NO headers at all (a plain, undivided list).
+    //! Operates in place on m_rows (caller wraps the model reset). Pure ordering/labeling -- the row contents are untouched.
+    void regroupRows();
+
+    //! The localised divider heading for one group. isMain -> the opening group ("Pages 1–N" / "Throughout" when it runs to
+    //! the last page; measure form on the fallback). Otherwise a later section ("Page X only" / "Pages X–Y"; measure form on
+    //! the fallback). start/end are the group's 0-based span; isPage selects page vs measure wording; mainEnd/overallEnd are
+    //! the MAIN group's and the whole list's maximum span-end (so the opening group can read "Throughout" when it reaches the end).
+    static QString sectionHeaderFor(bool isMain, int32_t start, int32_t end, bool isPage, int32_t mainEnd, int32_t overallEnd);
+
+    std::vector<PartInstrumentRow> m_rows;
+};
+}

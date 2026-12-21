@@ -370,6 +370,24 @@ ByteArray serializeImportConfirm(const reprise::ImportConfirmState& state)
     root.set("version", state.version);
     root.set("detected", importConfirmFieldsToJson(state.detected));
 
+    //! 0.21.10 BUG-5: the per-part instrument selection as a "parts" array (one object per part). Written only when present, so
+    //! an import with no instrument changes stays byte-identical to a pre-0.21.10 bundle; an old reader ignores the key.
+    if (!state.parts.empty())
+    {
+        JsonArray parts;
+        for (const reprise::PartInstrumentConfirm& pc : state.parts)
+        {
+            JsonObject o;
+            o.set("partId", pc.partId);
+            o.set("chosenTemplateId", pc.chosenTemplateId);
+            o.set("nameInScore", pc.nameInScore);
+            o.set("shortName", pc.shortName);
+            o.set("guessState", pc.guessState);
+            parts << o;
+        }
+        root.set("parts", parts);
+    }
+
     return JsonDocument(root).toJson(JsonDocument::Format::Indented);
 }
 
@@ -396,6 +414,25 @@ bool parseImportConfirm(const ByteArray& bytes, reprise::ImportConfirmState& out
     if (detVal.isObject())
     {
         importConfirmFieldsFromJson(detVal.toObject(), out.detected);
+    }
+
+    //! 0.21.10 BUG-5: the optional per-part selection array. Guard isArray() first -- .toArray() on the null JsonValue a
+    //! MISSING key returns is a RELEASE-mode null-deref (see parseNavigatorState). An absent/old bundle leaves out.parts empty.
+    const JsonValue partsVal = root.value("parts");
+    if (partsVal.isArray())
+    {
+        const JsonArray parts = partsVal.toArray();
+        for (size_t i = 0; i < parts.size(); ++i)
+        {
+            const JsonObject o = parts.at(i).toObject();
+            reprise::PartInstrumentConfirm pc;
+            if (o.value("partId").isString())           { pc.partId = o.value("partId").toStdString(); }
+            if (o.value("chosenTemplateId").isString())  { pc.chosenTemplateId = o.value("chosenTemplateId").toStdString(); }
+            if (o.value("nameInScore").isString())       { pc.nameInScore = o.value("nameInScore").toStdString(); }
+            if (o.value("shortName").isString())         { pc.shortName = o.value("shortName").toStdString(); }
+            if (o.value("guessState").isNumber())        { pc.guessState = o.value("guessState").toInt(); }
+            out.parts.push_back(std::move(pc));
+        }
     }
 
     return true;

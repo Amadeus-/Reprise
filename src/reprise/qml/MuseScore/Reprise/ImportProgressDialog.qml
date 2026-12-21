@@ -66,7 +66,17 @@ StyledDialogView {
 
     contentWidth: 468
     contentHeight: mainColumn.implicitHeight
-    margins: 0
+
+    //! 0.21.10/0.21.14/0.21.17 FLOATING-SURFACE CHROME: a ~4px transparent gutter so the shared RepriseDialogSurface's drop shadow
+    //! has room to draw around the card (the window grows by 2*margins each dimension). The base contentBackground is neutralized to
+    //! transparent below so the gutter is actually see-through; the base shadow stays clipped (see RepriseDialogSurface). 0.21.17
+    //! #2 TIGHTENED the gutter 6 -> 4 to match the now-lightened directional shared shadow (blur 1.3 / offset.y 2, reaches ~3px below).
+    margins: 4
+
+    //! Neutralize the muse base dialog background so ONLY the RepriseDialogSurface card paints -- transparent fill + no border,
+    //! leaving the margins gutter see-through for the shadow. (muse StyledDialogView exposes `background` as contentBackground.)
+    Binding { target: root.background; property: "color"; value: "transparent" }
+    Binding { target: root.background; property: "border.width"; value: 0 }
 
     //! MODELESS (0.12.13): recognition can take MINUTES, so the popup must NOT block the main window -- the user can keep
     //! working in / move / minimize Reprise while Audiveris runs. It is deliberately NOT globally topmost: the base
@@ -161,14 +171,13 @@ StyledDialogView {
         }
     }
 
-    Rectangle {
+    RepriseDialogSurface {
         id: container
 
         anchors.fill: parent
 
-        radius: 6
-        clip: true
-        color: root.cardBody
+        cardColor: root.cardBody
+        strokeColor: root.cardStroke
 
         ColumnLayout {
             id: mainColumn

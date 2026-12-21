@@ -109,6 +109,10 @@ inline const std::set<std::string>& mcpAllowlistPaths()
         "reprise/window-activate",        // POWERFUL: mutating, --test-gated (runtime-refuses outside --test)
         "reprise/event-capture",
         "reprise/import-cancel",          // POWERFUL: mutating, --test-gated (runtime-refuses outside --test)
+        // 0.21.4 dev-only (--test gated) "instrument selection S1" oracle tools: assign an instrument + apply the
+        // compensating transpose, and run the shipped auto-guess on a bare part name
+        "reprise/assign-instrument",            // POWERFUL: mutating, --test-gated (runtime-refuses outside --test)
+        "reprise/guess-instrument-for-name",    // read-only oracle, --test-gated (runtime-refuses outside --test)
         "reprise/capture-region",
         // dev screenshot tool (captures the GUI window or current score to a PNG)
         "reprise/capture-screenshot",
