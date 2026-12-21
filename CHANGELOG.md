@@ -8,10 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
-## [0.21.11] — 2026-12-21
+## [0.21.12] — 2026-12-21
 
 ### Changed
 - **You can now look over your score while the "Confirm import details" dialog is open.** The dialog no longer locks the rest of Reprise, so while you are choosing instruments (or checking any of the details) you can scroll, zoom and pan the music behind it to see exactly what was recognized. The dialog stays in front so you never lose it, and the score is held read-only while it is open — you can look but not accidentally edit — so nothing you do to inspect it can change the music before you press **Save and Continue**.
+- **Instrument short names auto-fill in a consistent form.** When a part has no standard abbreviation, its **Short name** now reads short-then-numeral (e.g. `S. I` / `S. II`) to match the parts that do, instead of placing the numeral first (`I S.`).
 - **Reprise's import dialogs now sit on a raised card with a soft shadow.** The "Confirm import details", feedback, recognition-progress and recognition-failed windows now float on a clearly outlined card with a drop shadow, so they stand out from the window behind them instead of blending into it.
 - **Tall import dialogs no longer run off the screen.** When a scan has many parts, the "Confirm import details" dialog (and the feedback form) now cap their height to fit your display and scroll the details in the middle, while the title bar and the buttons at the bottom stay put.
 

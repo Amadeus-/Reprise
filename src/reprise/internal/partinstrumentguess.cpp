@@ -443,7 +443,22 @@ void defaultNamesInScore(const QString& scannedLong, const QString& templateLong
     }
     else
     {
-        outShort = abbreviateInstrumentName(outLong);
+        //! No template short: abbreviate the long name's NON-numeral words, then append the scanned instance suffix so the result
+        //! uses the SAME short-then-numeral form as the template-short branch ("I Soprano" -> "S. I", not the raw word-order "I S.").
+        //! A name with no numeral is unaffected ("Tenor" -> "T.").
+        static const QRegularExpression shortWsRe("\\s+");
+        static const QRegularExpression shortNumRe("^(?:\\d+|[ivxlcm]+)$", QRegularExpression::CaseInsensitiveOption);
+        QStringList baseToks;
+        for (const QString& t : outLong.split(shortWsRe, Qt::SkipEmptyParts))
+        {
+            if (!shortNumRe.match(t).hasMatch())
+            {
+                baseToks << t;
+            }
+        }
+
+        const QString abbrev = abbreviateInstrumentName(baseToks.join(" "));
+        outShort = suffix.isEmpty() ? abbrev : (abbrev + " " + suffix);
     }
 }
 
