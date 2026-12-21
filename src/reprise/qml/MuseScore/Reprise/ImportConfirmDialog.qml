@@ -71,14 +71,39 @@ StyledDialogView {
     }
 
     contentWidth: 520
-    contentHeight: mainColumn.implicitHeight
-    margins: 0
 
-    //! 0.19.0 (inc 3, user decision): TRULY MODAL -- the import is not finished until the user resolves the dialog, so it blocks
-    //! the main window (navigating away is not possible); the only exits are Save and Continue / Cancel / the header X / Escape.
-    //! The import-busy guard (confirmActive) stays engaged too as a belt-and-suspenders safety net, but modality is the primary
-    //! block now. A plain root.hide() close is safe here.
-    modal: true
+    //! 0.21.10 FLOATING-SURFACE CHROME: a ~20px transparent gutter for the shared RepriseDialogSurface's drop shadow (the window
+    //! grows by 2*margins each dimension); the base background is neutralized below so the gutter is see-through.
+    margins: 20
+
+    //! Neutralize the muse base dialog background so ONLY the RepriseDialogSurface card paints (transparent fill + no border),
+    //! leaving the margins gutter see-through for the shadow. (StyledDialogView exposes `background` as contentBackground.)
+    Binding { target: root.background; property: "color"; value: "transparent" }
+    Binding { target: root.background; property: "border.width"; value: 0 }
+
+    //! 0.21.10 HEIGHT CLAMP + INTERNAL SCROLL: a long instrument list (or many skipped-page notices) could overflow a short
+    //! display. Clamp the dialog to the available screen height (budgeting the gutter) and scroll the MIDDLE (lead + banners +
+    //! tab strip + the active tab card) inside a Flickable, keeping the header + footer buttons fixed. Content that fits never
+    //! scrolls. muse nav auto-scrolls a Tab-focused panel into view, so a control scrolled off-screen stays Tab-reachable.
+    readonly property real kHeaderHeight: 60
+    readonly property real kFooterHeight: footerRow.implicitHeight + 28
+    readonly property real kBodyPadding: 30   // 16 top + 14 bottom (matches the former body column margins)
+    readonly property real bodyContentHeight: bodyColumn.implicitHeight + root.kBodyPadding
+    readonly property real maxContentHeight: Math.max(360, Screen.desktopAvailableHeight - 2 * root.margins - 40)
+    contentHeight: Math.min(root.kHeaderHeight + root.bodyContentHeight + root.kFooterHeight, root.maxContentHeight)
+
+    //! 0.21.7 NON-BLOCKING CONFIRM (user-blocking fix #2): MODELESS now -- the user asked to look over the score behind the
+    //! dialog (scroll/zoom/pan the proofing band/magnifier/score view) WHILE assigning instruments, so the dialog must NOT block
+    //! the main window. modal:false -> DialogView sets Qt::NonModal (dialogview.cpp beforeOpen), leaving the main window live.
+    //! Three safeties keep this safe: (a) APP-SCOPED KEEP-ABOVE (0.21.8) -- the window takes the Reprise MAIN window as its transient
+    //! parent (WindowView::showView -> setTransientParent), so it rides ABOVE its owner yet recedes BEHIND other apps when Reprise is
+    //! not active; a re-raise handler (the Connections on root.window.transientParent below) lifts it back above the main window the
+    //! instant Reprise regains activation, so the modeless frameless dialog never sinks on a background click -- WITHOUT the 0.21.7
+    //! global Qt.WindowStaysOnTopHint, which over-shot to system-topmost above EVERY app (the user-found 0.21.7 bug). (b) READ-ONLY --
+    //! ImportConfirmModel locks the notation undo stack while open (setScoreEditLocked), so navigation works but no edit lands
+    //! before Save. (c) The import-busy guard (confirmActive) still blocks a second import until this dialog is resolved. A plain
+    //! root.hide() close is safe here. The only exits are still Save and Continue / Cancel / the header X / Escape.
+    modal: false
     frameless: true
     closeOnEscape: true
 
@@ -144,6 +169,27 @@ StyledDialogView {
         id: repriseTest
     }
 
+    //! 0.21.8 APP-SCOPED KEEP-ABOVE (replaces the 0.21.7 global Qt.WindowStaysOnTopHint, which over-shot to system-topmost -- the
+    //! dialog floated above EVERY app, even after the user alt-tabbed away from Reprise). This dialog's window is already an OWNED
+    //! (transient-parent) window of the Reprise MAIN window (WindowView::showView -> setTransientParent(m_parentWindow)); on Windows
+    //! an owned window stays above its owner AND recedes behind OTHER apps with the app -- exactly the app-scoped layering we want,
+    //! so NO global topmost hint is needed. The only gap the 0.21.7 hint was papering over: a modeless frameless dialog can SINK
+    //! behind the main window on a background click. We close that WITHOUT going system-topmost by re-raising the dialog whenever the
+    //! Reprise main window (our transient parent) regains activation -- QWindow.raise() on Windows uses SWP_NOACTIVATE (z-order only,
+    //! no focus steal), so the user keeps interacting with the score beneath while the dialog floats back on top of the MAIN window
+    //! alone. The target binding re-evaluates when transientParent is set in showView (transientParentChanged NOTIFY), so it latches
+    //! on once the owner exists. Disabled in --test (the window is parked offscreen + transparent; the capture tool raises it itself).
+    //! REAL-GUI-VERIFIED ONLY: cross-app window layering is unfaithful headless. REPRISE DIVERGENCE (src\reprise).
+    Connections {
+        target: (root.window && root.window.transientParent) ? root.window.transientParent : null
+        enabled: !repriseTest.active
+        function onActiveChanged() {
+            if (root.window && root.window.transientParent && root.window.transientParent.active) {
+                root.window.raise()
+            }
+        }
+    }
+
     //! REPRISE_TEST_MODE: pin this dialog's window off any physical screen for its whole life. WindowView::showView()
     //! (windowview.cpp doOpen) sets the centred geometry and shows the window on the SAME synchronous call stack, emitting
     //! opened() only AFTER the show -- so moving it offscreen in onOpened alone lands too late (a one-frame centre flash).
@@ -181,6 +227,26 @@ StyledDialogView {
     NavigationPanel { id: navLyricist;   name: "ConfirmLyricist";   section: root.navigationSection; order: 12; direction: NavigationPanel.Both }
     NavigationPanel { id: navTranslator; name: "ConfirmTranslator"; section: root.navigationSection; order: 13; direction: NavigationPanel.Both }
     NavigationPanel { id: navCopyright;  name: "ConfirmCopyright";  section: root.navigationSection; order: 14; direction: NavigationPanel.Both }
+
+    //! 0.21.9/0.21.10 INSTRUMENT-TAB Tab navigation: muse maps Tab to NEXT-PANEL (arrows move WITHIN a panel), so every control
+    //! that must be a Tab stop needs its OWN NavigationPanel. 0.21.10: each Instrument Names row now has THREE Tab stops -- its
+    //! "Choose…" button, then its "Name in score" field, then its "Short name" field -- declared PER delegate (see the Repeater
+    //! below), interleaved by row: choose order = 100 + 3*index, name = +1, short = +2, giving the Tab sequence Choose_0, Name_0,
+    //! Short_0, Choose_1, ... top-to-bottom across every section, THEN Cancel, THEN Save. This REPLACES the dead
+    //! 0.21.7 single-panel + moveInstrTab/Keys driver: a muse FlatButton never takes real Qt keyboard focus from nav activation
+    //! (NavigationControl::setActive only toggles the a11y Focused state -- no forceActiveFocus in muse\framework\ui), so the
+    //! per-button QML Keys.* handlers never fired and Tab fell through to the global shortcut. With one panel per control muse's
+    //! own nav-next/prev-panel walks the whole chain (Shift+Tab reverses for free), and the text field holds Qt focus + lets Tab
+    //! move out exactly as the Basic-tab fields do. NOTE (0.21.3 Tab lesson): focus ROUTING is UNFAITHFUL headless (the --test
+    //! harness checks the nav highlight, not the real focusObject), so this is wired here but VERIFIED only in the real GUI (the
+    //! user's feel-test), never claimed from a headless run. REPRISE DIVERGENCE (src\reprise).
+
+    //! 0.21.10 Tab order: Cancel then Save get their OWN panels so Tab can land a visible focus highlight on them (and Enter
+    //! activates), ordered strictly AFTER the last row's THREE panels (100 + 3*count, +1). Cancel precedes Save so Tab ends on
+    //! Save (so Tab-to-Save + Enter submits, matching the feedback dialog). Enabled ONLY on the Instrument Names tab, so the
+    //! Basic/Uncommon tabs' per-field nav is untouched and those buttons stay mouse-only there, exactly as before.
+    NavigationPanel { id: navCancel; name: "ConfirmCancel"; section: root.navigationSection; order: 100 + 3 * instrRepeater.count;     direction: NavigationPanel.Both; enabled: root.currentTab === 2 }
+    NavigationPanel { id: navSave;   name: "ConfirmSave";   section: root.navigationSection; order: 100 + 3 * instrRepeater.count + 1; direction: NavigationPanel.Both; enabled: root.currentTab === 2 }
 
     //! Common time-signature choices for the picker, pre-set to the detected meter. If the detected value is not one of these,
     //! it is prepended so the picker always shows (and preserves) what Audiveris read.
@@ -288,19 +354,19 @@ StyledDialogView {
     //! The skipped-pages banner lines, derived from the newline-joined report. Empty on a clean import (banner hidden).
     readonly property var skippedLines: confirmModel.skippedReport.length > 0 ? confirmModel.skippedReport.split("\n") : []
 
-    Rectangle {
+    RepriseDialogSurface {
         id: container
 
         anchors.fill: parent
 
-        radius: 6
-        clip: true
-        color: root.cardBody
+        cardColor: root.cardBody
+        strokeColor: root.cardStroke
 
         ColumnLayout {
             id: mainColumn
 
-            width: parent.width
+            //! 0.21.10: fill the card so the header + footer pin and the scrollable middle (fillHeight) absorbs the clamp.
+            anchors.fill: parent
             spacing: 0
 
             // ===== Branded navy header =====
@@ -439,13 +505,22 @@ StyledDialogView {
                 }
             }
 
-            // ===== Body (cream) =====
-            ColumnLayout {
+            // ===== Body (cream) -- 0.21.10: scrollable middle; header + footer stay fixed =====
+            StyledFlickable {
+                id: bodyFlick
+
                 Layout.fillWidth: true
-                Layout.leftMargin: 20
-                Layout.rightMargin: 20
-                Layout.topMargin: 16
-                Layout.bottomMargin: 14
+                Layout.fillHeight: true
+
+                contentWidth: width
+                contentHeight: bodyColumn.implicitHeight + root.kBodyPadding
+
+                ColumnLayout {
+                id: bodyColumn
+
+                x: 20
+                y: 16
+                width: bodyFlick.width - 40
                 spacing: 12
 
                 //! LEAD: a calm prompt to glance over what was recognised.
@@ -537,7 +612,7 @@ StyledDialogView {
                     model: [
                         { show: confirmModel.multiMovement, text: qsTrc("reprise", "Some pages in the middle could not be combined into one score yet, so only part of the music was imported. Importing each section separately is coming in a later version.") },
                         { show: confirmModel.textDropped, text: qsTrc("reprise", "The text and lyrics couldn't be read on this scan, so only the notes were imported.") },
-                        { show: confirmModel.genericParts, text: qsTrc("reprise", "The instruments are a best guess - open the Layout panel (press F7) to correct any that look wrong.") }
+                        { show: confirmModel.genericParts, text: qsTrc("reprise", "The instruments are a best guess — use the Instrument Names tab below to fix any that look wrong.") }
                     ]
 
                     Rectangle {
@@ -974,33 +1049,287 @@ StyledDialogView {
                             }
                         }
 
-                        //! INSTRUMENT NAMES (0.19.3): its own, LARGER tab space for the instruments stub (full instrument
-                        //! editing lands later). No text fields, so no Tab chain here.
+                        //! INSTRUMENT NAMES (S1, 0.21.4): a per-part list. Each row shows the recognized part name, the current
+                        //! instrument (auto-guessed / user-picked / importer-detected) with its transposition, a confidence
+                        //! badge, and a "Choose…" button that opens muse's instrument picker. Audiveris emits no <transpose> and
+                        //! only labels parts Voice/Piano, so picking the real instrument here is what gives a transposing part its
+                        //! correct sounding pitch -- applied on Save and Continue via the compensation engine. Bound to
+                        //! confirmModel.instrumentRows (a QAbstractListModel owned by the model).
                         Column {
                             width: tabCardColumn.width
-                            spacing: 10
+                            spacing: 8
+                            topPadding: 2
+                            bottomPadding: 2
                             visible: root.currentTab === 2
 
-                            Item {
+                            //! The generic-instrument nudge, kept above the list (shown when the importer best-guessed the parts).
+                            StyledTextLabel {
                                 width: parent.width
-                                implicitHeight: 220   //! deliberately taller than the field tabs -- a roomier space for instrument editing to come
+                                visible: confirmModel.genericParts
+                                text: qsTrc("reprise", "The instruments are a best guess. Choose the right instrument for any part below — the transposition is applied for you.")
+                                color: root.inkMuted
+                                font: ui.theme.bodyFont
+                                horizontalAlignment: Text.AlignLeft
+                                wrapMode: Text.Wrap
+                            }
 
-                                StyledTextLabel {
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.top: parent.top
-                                    topPadding: 6
-                                    text: qsTrc("reprise", "Instruments are a best guess. Open the layout panel (F7) to correct. Full editing (here) coming soon.")
-                                    color: root.inkMuted
-                                    font: ui.theme.bodyFont
-                                    horizontalAlignment: Text.AlignLeft
-                                    wrapMode: Text.Wrap
+                            //! Empty state (no parts resolved from the score).
+                            StyledTextLabel {
+                                width: parent.width
+                                visible: instrRepeater.count === 0
+                                text: qsTrc("reprise", "No instrument parts were found in this score.")
+                                color: root.inkMuted
+                                font: ui.theme.bodyFont
+                                horizontalAlignment: Text.AlignLeft
+                                wrapMode: Text.Wrap
+                            }
+
+                            Repeater {
+                                id: instrRepeater
+                                model: confirmModel.instrumentRows
+
+                                //! 0.21.6 SECTION GROUPING: each delegate is a section-divider (shown ONLY above the first
+                                //! row of a group) stacked above the part row. A single-section score leaves every
+                                //! sectionHeader empty, so no divider ever shows -> a plain, undivided list.
+                                Column {
+                                    width: parent.width
+                                    spacing: 6
+
+                                    //! 0.21.10 Tab navigation: this row's THREE Tab stops each get their OWN delegate-local
+                                    //! NavigationPanel (muse Tab = next-panel), interleaved across the whole list by row index:
+                                    //! Choose at order 100 + 3*index, "Name in score" at +1, "Short name" at +2. Enabled only on
+                                    //! the Instrument Names tab. Cancel/Save follow at 100 + 3*count (see the top of the file).
+                                    NavigationPanel {
+                                        id: chooseNavPanel
+                                        name: "ConfirmInstrChoose" + index
+                                        section: root.navigationSection
+                                        order: 100 + 3 * index
+                                        direction: NavigationPanel.Both
+                                        enabled: root.currentTab === 2
+                                    }
+                                    NavigationPanel {
+                                        id: nameNavPanel
+                                        name: "ConfirmInstrName" + index
+                                        section: root.navigationSection
+                                        order: 100 + 3 * index + 1
+                                        direction: NavigationPanel.Both
+                                        enabled: root.currentTab === 2
+                                    }
+                                    NavigationPanel {
+                                        id: shortNavPanel
+                                        name: "ConfirmInstrShort" + index
+                                        section: root.navigationSection
+                                        order: 100 + 3 * index + 2
+                                        direction: NavigationPanel.Both
+                                        enabled: root.currentTab === 2
+                                    }
+
+                                    //! Group divider: a bold page/measure-range label + a hairline rule. Carries an 8px top
+                                    //! gap (anchored to the bottom) so each new section is visually set apart from the one above.
+                                    Item {
+                                        width: parent.width
+                                        visible: model.sectionHeader && model.sectionHeader.length > 0
+                                        implicitHeight: dividerRow.implicitHeight + 8
+
+                                        RowLayout {
+                                            id: dividerRow
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.bottom: parent.bottom
+                                            spacing: 8
+
+                                            StyledTextLabel {
+                                                text: model.sectionHeader
+                                                color: root.inkMuted
+                                                font.bold: true
+                                                horizontalAlignment: Text.AlignLeft
+                                            }
+
+                                            Rectangle {
+                                                Layout.fillWidth: true
+                                                Layout.alignment: Qt.AlignVCenter
+                                                height: 1
+                                                color: root.cardStroke
+                                            }
+                                        }
+                                    }
+
+                                //! One part row: recognized name + current instrument + badge + Choose on top, the editable
+                                //! "Name in score" staff label below. The staff name is PRESERVED/overridden from this field on
+                                //! Save (assigning the instrument no longer clobbers the scanned label).
+                                Rectangle {
+                                    width: parent.width
+                                    implicitHeight: rowContent.implicitHeight + 16
+                                    radius: 4
+                                    color: "#FCFBF7"
+                                    border.width: 1
+                                    border.color: root.cardStroke
+
+                                    ColumnLayout {
+                                        id: rowContent
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        spacing: 8
+
+                                        RowLayout {
+                                            id: instrRow
+                                            Layout.fillWidth: true
+                                            spacing: 10
+
+                                            //! Recognized part name (top) + current instrument & transposition (sub-line).
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 1
+
+                                                StyledTextLabel {
+                                                    Layout.fillWidth: true
+                                                    text: (model.recognizedName && model.recognizedName.length > 0)
+                                                          ? model.recognizedName : qsTrc("reprise", "Unnamed part")
+                                                    color: root.inkStep
+                                                    font.bold: true
+                                                    horizontalAlignment: Text.AlignLeft
+                                                    elide: Text.ElideRight
+                                                }
+
+                                                StyledTextLabel {
+                                                    Layout.fillWidth: true
+                                                    text: model.currentInstrumentName
+                                                          + ((model.transposeLabel && model.transposeLabel.length > 0)
+                                                             ? ("  ·  " + qsTrc("reprise", "in %1").arg(model.transposeLabel)) : "")
+                                                    color: root.inkMuted
+                                                    font: ui.theme.bodyFont
+                                                    horizontalAlignment: Text.AlignLeft
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
+
+                                            //! F2 confidence badge: Confident=0 "guessed" (green), Unmatched=1 "please assign"
+                                            //! (amber), UserPicked=2 "you picked" (navy).
+                                            Rectangle {
+                                                Layout.alignment: Qt.AlignVCenter
+                                                implicitWidth: badgeLabel.implicitWidth + 16
+                                                implicitHeight: 20
+                                                radius: 10
+                                                color: model.guessState === 2 ? root.brandNavy
+                                                       : (model.guessState === 0 ? "#E7F1E8" : root.bannerBg)
+                                                border.width: model.guessState === 1 ? 1 : 0
+                                                border.color: root.bannerStroke
+
+                                                StyledTextLabel {
+                                                    id: badgeLabel
+                                                    anchors.centerIn: parent
+                                                    text: model.badgeText
+                                                    color: model.guessState === 2 ? "#FFFFFF"
+                                                           : (model.guessState === 0 ? "#2F7D4F" : "#9A6A1E")
+                                                    font: ui.theme.bodyFont
+                                                }
+                                            }
+
+                                            //! Choose… opens muse's instrument picker for this part (async; on pick the row
+                                            //! updates to "you picked"). 0.21.9: its OWN delegate-local NavigationPanel
+                                            //! (chooseNavPanel, order 100 + 2*index + 1) is the row's SECOND Tab stop, after its
+                                            //! Name field; muse's own nav-next/prev-panel walks it (no per-button Keys driver).
+                                            FlatButton {
+                                                id: chooseBtn
+                                                text: qsTrc("reprise", "Choose…")
+
+                                                normalColor: root.brandGold
+                                                hoverHitColor: root.brandGoldLight
+
+                                                navigation.panel: chooseNavPanel
+                                                navigation.order: 0
+
+                                                contentItem: Component {
+                                                    StyledTextLabel {
+                                                        text: qsTrc("reprise", "Choose…")
+                                                        color: root.brandNavyDeep
+                                                        font: ui.theme.bodyFont
+                                                    }
+                                                }
+
+                                                onClicked: confirmModel.chooseInstrument(index)
+                                            }
+                                        }
+
+                                        //! 0.21.10 BUG-4 TWO-FIELD STAFF NAMES: "Name in score" (long) + "Short name" on ONE line.
+                                        //! The long flexes to fill; the short is narrow -- both scroll horizontally for an
+                                        //! arbitrarily long value. Both are auto-filled from the scan + chosen instrument (model
+                                        //! side) and REFRESHED on a Choose pick for a field the user hasn't edited; a BLANK short
+                                        //! means "use the full name on every system" (part short = long on Save). These are raw
+                                        //! TextInputFields (mirroring the Basic-tab bpm field + ConfirmField's white/dark/placeholder
+                                        //! styling) so each carries its OWN nav panel (nameNavPanel / shortNavPanel) and holds real
+                                        //! Qt focus for Tab. Writes back via setNameInScore / setShortNameInScore (which also latch
+                                        //! the per-field dirty flag so an auto-refresh never clobbers a manual edit).
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+
+                                            StyledTextLabel {
+                                                Layout.alignment: Qt.AlignVCenter
+                                                text: qsTrc("reprise", "Name in score")
+                                                color: root.inkMuted
+                                                font: ui.theme.bodyFont
+                                                horizontalAlignment: Text.AlignLeft
+                                            }
+
+                                            TextInputField {
+                                                id: nameInScoreField
+                                                Layout.fillWidth: true
+                                                Layout.minimumWidth: 80
+
+                                                currentText: model.nameInScore
+
+                                                onTextEdited: function(newTextValue) {
+                                                    confirmModel.instrumentRows.setNameInScore(index, newTextValue)
+                                                }
+
+                                                navigation.panel: nameNavPanel
+                                                navigation.order: 0
+
+                                                Binding { target: nameInScoreField.background; property: "color"; value: "#FFFFFF" }
+                                                Binding { target: nameInScoreField.inputField; property: "color"; value: "#2A2E3F" }
+                                                Binding { target: nameInScoreField.inputField; property: "placeholderTextColor"; value: "#B9B2A0" }
+                                            }
+
+                                            StyledTextLabel {
+                                                Layout.alignment: Qt.AlignVCenter
+                                                Layout.leftMargin: 4
+                                                text: qsTrc("reprise", "Short name")
+                                                color: root.inkMuted
+                                                font: ui.theme.bodyFont
+                                                horizontalAlignment: Text.AlignLeft
+                                            }
+
+                                            TextInputField {
+                                                id: shortNameInScoreField
+                                                Layout.preferredWidth: 96
+
+                                                currentText: model.shortNameInScore
+
+                                                onTextEdited: function(newTextValue) {
+                                                    confirmModel.instrumentRows.setShortNameInScore(index, newTextValue)
+                                                }
+
+                                                navigation.panel: shortNavPanel
+                                                navigation.order: 0
+
+                                                Binding { target: shortNameInScoreField.background; property: "color"; value: "#FFFFFF" }
+                                                Binding { target: shortNameInScoreField.inputField; property: "color"; value: "#2A2E3F" }
+                                                Binding { target: shortNameInScoreField.inputField; property: "placeholderTextColor"; value: "#B9B2A0" }
+                                            }
+                                        }
+                                    }
+                                }
                                 }
                             }
                         }
                     }
                 }
-            }
+            }   // bodyColumn
+            }   // bodyFlick
 
             // ===== Footer (cream) =====
             Rectangle {
@@ -1031,10 +1360,17 @@ StyledDialogView {
 
                     //! Cancel = NAVY (increment-1 stub: dismiss without applying).
                     FlatButton {
+                        id: cancelButton
                         text: qsTrc("global", "Cancel")
 
                         normalColor: root.brandNavy
                         hoverHitColor: root.brandNavyDeep
+
+                        //! 0.21.9 Tab navigation (#5): the last stop in the Instrument Names tab's Tab cycle, its own panel
+                        //! (navCancel, order 100 + 2*count + 1). Gated on that tab so Escape-only Cancel behaviour on the other
+                        //! tabs is untouched; still mouse-clickable everywhere. muse's own nav walks it -- no per-button Keys.
+                        navigation.panel: navCancel
+                        navigation.order: 0
 
                         contentItem: Component {
                             StyledTextLabel {
@@ -1052,10 +1388,17 @@ StyledDialogView {
 
                     //! Save and Continue = GOLD (the spec's primary action; apply is still a stub this increment, then close).
                     FlatButton {
+                        id: saveButton
                         text: qsTrc("reprise", "Save and Continue")
 
                         normalColor: root.brandGold
                         hoverHitColor: root.brandGoldLight
+
+                        //! 0.21.9 Tab navigation (#5): in the Instrument Names tab's Tab cycle right after the last row's Choose,
+                        //! its own panel (navSave, order 100 + 2*count). Gated on that tab; still mouse-clickable (and the primary
+                        //! action) everywhere. muse's own nav-next/prev-panel walks it -- no per-button Keys driver.
+                        navigation.panel: navSave
+                        navigation.order: 0
 
                         contentItem: Component {
                             StyledTextLabel {

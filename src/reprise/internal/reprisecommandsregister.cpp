@@ -163,6 +163,12 @@ static const std::vector<CommandInfo> s_commandInfos = {
     makeCommandInfo<EventCaptureCommand>(),
     makeCommandInfo<ImportCancelCommand>(),
     makeCommandInfo<CaptureRegionCommand>(),
+
+    // Reprise 0.21.4 dev-only (--test gated) "instrument selection S1" KEYSTONE SCAFFOLDING: assign an instrument +
+    // apply the compensating transpose (K2), and invoke the instrument picker from the Confirm dialog model (K1)
+    makeCommandInfo<AssignInstrumentCommand>(),
+    makeCommandInfo<GuessInstrumentForNameCommand>(),
+    makeCommandInfo<TestInvokeInstrumentPickerCommand>(),
 };
 
 std::string RepriseCommandsRegister::moduleName() const

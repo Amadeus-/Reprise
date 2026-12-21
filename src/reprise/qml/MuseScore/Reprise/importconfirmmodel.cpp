@@ -23,7 +23,11 @@
 #include "importconfirmmodel.h"
 
 #include <algorithm>
+#include <unordered_map>
+#include <utility>
 
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QSet>
 
@@ -33,6 +37,17 @@
 #include "notation/inotation.h"
 #include "notation/inotationelements.h"
 #include "notation/inotationundostack.h"
+#include "notation/imasternotation.h"
+#include "notation/inotationparts.h"
+#include "notation/types/instrumentstypes.h"
+
+#include "engraving/dom/part.h"
+#include "engraving/dom/instrtemplate.h"
+#include "engraving/dom/instrument.h"
+#include "engraving/dom/interval.h"
+
+#include "internal/partinstrumentguess.h"
+#include "internal/partinstrumentassign.h"
 
 #include "project/iprojectsession.h"
 #include "project/inotationproject.h"
@@ -46,6 +61,7 @@
 #include "engraving/types/types.h"
 
 #include "engraving/dom/score.h"
+#include "engraving/dom/mscore.h"
 #include "engraving/dom/measure.h"
 #include "engraving/dom/measurebase.h"
 #include "engraving/dom/segment.h"
@@ -119,12 +135,81 @@ static bool looksLikeInstrumentation(const QString& s)
     return true;
 }
 
+//! S1 (instrument selection): a short human key label for a template's transpose interval, for the row display. The label is
+//! the SOUNDING pitch of a written C -- i.e. the instrument's key ("B-flat" clarinet, "E-flat" alto sax, "F" horn). Derived
+//! from the chromatic semitone offset (negative = sounds below written), pitch-class mapped with a FLAT-preferring spelling
+//! (every ordinary transposing wind is a flat key, and the flat spelling lands all the common cases correctly: Bb=-2, Eb=-9,
+//! F=-7, compound Bb tenor sax=-14). A zero interval (concert instrument) yields an empty label (the row shows no key).
+static QString repriseTransposeLabel(const mu::engraving::Interval& tr)
+{
+    return instrumentTransposeLabel(tr.chromatic, tr.isZero());
+}
+
+//! 0.21.6 SECTION GROUPING. The [first, last] GLOBAL MEASURE INDEX (0-based, positional, pickup = 0 -- the same indexing the
+//! proofing map uses) across which `part` has NOTATED content, judged by a real Chord (a note head) in any of the part's
+//! staves/voices. Full-measure rests do NOT count, so a part that only sings in a later section (e.g. an SATB alternate refrain)
+//! spans only the measures where it actually has notes. Returns {-1, -1} when the part has no notes anywhere.
+static std::pair<int32_t, int32_t> partNoteMeasureSpan(mu::engraving::Score* score, const mu::engraving::Part* part)
+{
+    int32_t first = -1;
+    int32_t last = -1;
+
+    for (const mu::engraving::Measure* m = score->firstMeasure(); m; m = m->nextMeasure())
+    {
+        bool hasNote = false;
+        for (const mu::engraving::Staff* st : part->staves())
+        {
+            if (!st)
+            {
+                continue;
+            }
+
+            const mu::engraving::staff_idx_t si = st->idx();
+            for (mu::engraving::voice_idx_t v = 0; v < mu::engraving::VOICES && !hasNote; ++v)
+            {
+                const mu::engraving::track_idx_t track = mu::engraving::staff2track(si, v);
+                for (const mu::engraving::Segment* seg = m->first(mu::engraving::SegmentType::ChordRest); seg;
+                     seg = seg->next(mu::engraving::SegmentType::ChordRest))
+                {
+                    const mu::engraving::EngravingItem* e = seg->element(track);
+                    if (e && e->isChord())
+                    {
+                        hasNote = true;
+                        break;
+                    }
+                }
+            }
+
+            if (hasNote)
+            {
+                break;
+            }
+        }
+
+        if (hasNote)
+        {
+            const int32_t gm = m->measureIndex();
+            if (first < 0)
+            {
+                first = gm;
+            }
+
+            last = gm;
+        }
+    }
+
+    return { first, last };
+}
+
 ImportConfirmModel::ImportConfirmModel(QObject* parent)
     : QObject(parent), muse::Contextable(muse::iocCtxForQmlObject(this))
 {
     //! NOTE: nothing that resolves the IoC context may run here. iocCtxForQmlObject(this) is lazy (it reads qmlContext(this),
     //! attached only AFTER this ctor returns); touching projectSession() now trips the "QQmlContext is not set" assert and
     //! crashes on first use. All context-dependent setup is deferred to load(). Mirrors BadTimingNavigatorModel's ctor.
+    //! Creating the owned instrument list model is context-free (a plain QAbstractListModel data-holder), so it is safe here;
+    //! it is populated in load() once the context is attached. Parented to this -> destroyed with the dialog.
+    m_instruments = new PartInstrumentListModel(this);
 }
 
 ImportConfirmModel::~ImportConfirmModel()
@@ -137,6 +222,10 @@ ImportConfirmModel::~ImportConfirmModel()
         importProgressTracker()->setConfirmActive(false);
     }
 
+    //! 0.21.7 modeless read-only guard catch-all: restore the score to editable on EVERY dismiss path, including the header X /
+    //! Escape close that calls neither applyAndContinue() nor cancel(). Idempotent (no-op if already unlocked by those).
+    setScoreEditLocked(false);
+
     //! Drop the self-registration so the dev reprise.confirm-set-field / confirm-get-state / dismiss-dialog handlers never reach a
     //! destroyed model (the control also holds this as a QPointer, which auto-nulls, but unregister keeps the slot clean). Mirrors
     //! BadTimingNavigatorModel's dtor.
@@ -144,6 +233,11 @@ ImportConfirmModel::~ImportConfirmModel()
     {
         proofingViewControl()->unregisterConfirm(this);
     }
+}
+
+QAbstractItemModel* ImportConfirmModel::instrumentRows() const
+{
+    return m_instruments;
 }
 
 void ImportConfirmModel::load()
@@ -161,6 +255,16 @@ void ImportConfirmModel::load()
     mu::engraving::Score* score = (notation && notation->elements()) ? notation->elements()->msScore() : nullptr;
 
     m_hasScore = (score != nullptr);
+
+    //! 0.21.7 NON-BLOCKING CONFIRM: the dialog is modeless now, so hold the open score READ-ONLY while it is up -- the user can
+    //! scroll/zoom/pan to inspect the import, but an inspect gesture can never edit the music before Save. Lock only when a
+    //! score is actually open (a no-score re-open is a safe no-op). Released in applyAndContinue (before the edits land), cancel,
+    //! or the dtor. On the Edit-import-details re-open load() runs again -> re-locking is idempotent.
+    if (score)
+    {
+        setScoreEditLocked(true);
+    }
+
     m_title.clear();
     m_composer.clear();
     m_timeSignature.clear();
@@ -193,6 +297,11 @@ void ImportConfirmModel::load()
 
     if (!score)
     {
+        if (m_instruments)
+        {
+            m_instruments->setRows({});
+        }
+
         emit loaded();
         return;
     }
@@ -369,6 +478,229 @@ void ImportConfirmModel::load()
     m_origLyricist = m_lyricist;
     m_origTranslator = m_translator;
     m_origCopyright = m_copyright;
+
+    //! S1 (instrument selection): build one row per part and run the F1 auto-guess. For each part, the recognized <part-name>
+    //! (Part::longName) + the importer's instrument trackName/musicXmlId feed guessInstrumentForPart. A CONFIDENT hit PRE-FILLS
+    //! the chosen template (state Confident -> badge "guessed"); a non-confident result KEEPS the importer-detected instrument
+    //! (state Unmatched -> badge "please assign"), leaving chosenTemplateId empty so the apply pass treats it as a no-op. The
+    //! transpose label shows the chosen instrument's key (e.g. "B-flat"), so the user can see the transposition a pick implies.
+    if (m_instruments)
+    {
+        std::vector<PartInstrumentRow> rows;
+        for (const mu::engraving::Part* part : score->parts())
+        {
+            if (!part)
+            {
+                continue;
+            }
+
+            PartInstrumentRow row;
+            row.partId = part->id().toQString();
+            row.recognizedName = part->longName().toQString().trimmed();
+            if (row.recognizedName.isEmpty())
+            {
+                row.recognizedName = part->partName().toQString().trimmed();
+            }
+
+            row.detectedInstrumentId = part->instrumentId().toQString();
+            const mu::engraving::Instrument* inst = part->instrument();
+            row.detectedInstrumentName = inst ? inst->trackName().toQString() : QString();
+
+            //! 0.21.9 STAFF-NAME PRESERVATION: snapshot the part's scanned long/short staff names (what renders on the system
+            //! before any assign). The scanned long name is the LONG-default anchor below.
+            row.originalLongName = part->longName().toQString();
+            row.originalShortName = part->shortName().toQString();
+            QString scannedLong = row.originalLongName.trimmed();
+            if (scannedLong.isEmpty())
+            {
+                scannedLong = row.recognizedName;
+            }
+
+            const QString detTrack = inst ? inst->trackName().toQString() : QString();
+            const QString detMxml = inst ? inst->musicXmlId().toQString() : QString();
+
+            //! ONE shared F1 classification (also used by the dev reprise.guess-instrument-for-name oracle).
+            const InstrumentClassification guess = classifyInstrumentForPart(row.recognizedName, detTrack, detMxml);
+
+            //! The instrument whose template long/short seeds the auto-filled staff names: a confident guess's template now,
+            //! else none (Unmatched -> the SHORT falls back to an abbreviation of the long). Empty strings when none.
+            QString templLong;
+            QString templShort;
+            if (guess.confident)
+            {
+                row.chosenTemplateId = guess.templateId;
+                row.chosenInstrumentName = guess.instrumentName;
+                row.guessState = static_cast<int32_t>(PartInstrumentListModel::GuessState::Confident);
+                row.transposeLabel = guess.transposeLabel;
+
+                if (const mu::engraving::InstrumentTemplate* t = findInstrumentTemplateById(guess.templateId))
+                {
+                    templLong = t->instrumentName.longName().toQString();
+                    templShort = t->instrumentName.shortName().toQString();
+                }
+            }
+            else
+            {
+                //! Non-confident: keep the importer-detected instrument (chosenTemplateId stays empty -> apply no-op), badge
+                //! "please assign". No transpose label (Audiveris's detected Voice/Piano is non-transposing).
+                row.guessState = static_cast<int32_t>(PartInstrumentListModel::GuessState::Unmatched);
+            }
+
+            //! 0.21.10 BUG-4 TWO-FIELD STAFF NAMES: auto-fill BOTH the "Name in score" (long) and "Short name" from the scanned
+            //! name + the guessed instrument's template (see defaultNamesInScore). A Choose pick re-derives both in
+            //! setChosenByPartId; a reopen overlay (below) replaces them from the persisted record.
+            QString defLong;
+            QString defShort;
+            defaultNamesInScore(scannedLong, templLong, templShort, defLong, defShort);
+            row.nameInScore = defLong;
+            row.shortNameInScore = defShort;
+
+            //! 0.21.6 SECTION GROUPING: the part's notated MEASURE span (global measure indices, pickup = 0). Stored as the
+            //! span now (spanIsPage = false); converted to a SOURCE-PAGE span below when a valid proofing map covers it. A
+            //! part with no notes anywhere ({-1,-1}) collapses to {0,0} so it groups with the opening parts.
+            const std::pair<int32_t, int32_t> span = partNoteMeasureSpan(score, part);
+            row.spanStart = span.first < 0 ? 0 : span.first;
+            row.spanEnd = span.second < 0 ? 0 : span.second;
+            row.spanIsPage = false;
+
+            rows.push_back(std::move(row));
+        }
+
+        //! 0.21.10 BUG-5 REOPEN-PERSISTENCE: overlay the persisted per-part selection (when the .repr carried one) by partId,
+        //! so a reopen faithfully restores "you picked" + the chosen instrument + both staff names instead of re-classifying
+        //! from the score. Records are keyed by partId (stable across the regroup reorder). A row with NO record keeps its
+        //! fresh guess; the lightweight fallback then upgrades an Unmatched row whose CURRENT instrument is already concrete
+        //! (an older assigned .repr with no per-part record reads as assigned rather than "please assign"). The names/picks
+        //! are already in the open score (applied on the prior Save), so no re-apply is needed -- the dirty flags stay false.
+        mu::reprise::ImportConfirmState persisted;
+        bool hasPersisted = false;
+        const mu::project::INotationProjectPtr overlayProject = projectSession() ? projectSession()->project() : nullptr;
+        if (overlayProject && overlayProject->hasImportConfirmState())
+        {
+            persisted = overlayProject->importConfirmState();
+            hasPersisted = true;
+        }
+
+        std::unordered_map<std::string, const mu::reprise::PartInstrumentConfirm*> recByPart;
+        if (hasPersisted)
+        {
+            for (const mu::reprise::PartInstrumentConfirm& pc : persisted.parts)
+            {
+                recByPart[pc.partId] = &pc;
+            }
+        }
+
+        for (PartInstrumentRow& r : rows)
+        {
+            const auto it = recByPart.find(r.partId.toStdString());
+            if (it != recByPart.end())
+            {
+                const mu::reprise::PartInstrumentConfirm& pc = *it->second;
+                r.guessState = pc.guessState;
+                r.chosenTemplateId = QString::fromStdString(pc.chosenTemplateId);
+                r.nameInScore = QString::fromStdString(pc.nameInScore);
+                r.shortNameInScore = QString::fromStdString(pc.shortName);
+
+                if (!r.chosenTemplateId.isEmpty())
+                {
+                    if (const mu::engraving::InstrumentTemplate* t = findInstrumentTemplateById(r.chosenTemplateId))
+                    {
+                        r.chosenInstrumentName = t->trackName.toQString();
+                        r.transposeLabel = instrumentTransposeLabel(t->transpose.chromatic, t->transpose.isZero());
+                    }
+                }
+                else
+                {
+                    r.chosenInstrumentName.clear();
+                    r.transposeLabel.clear();
+                }
+
+                continue;
+            }
+
+            if (r.guessState == static_cast<int32_t>(PartInstrumentListModel::GuessState::Unmatched)
+                && !r.detectedInstrumentName.trimmed().isEmpty()
+                && !isScannedNamePlaceholder(r.detectedInstrumentName))
+            {
+                r.guessState = static_cast<int32_t>(PartInstrumentListModel::GuessState::Confident);
+                r.chosenTemplateId = r.detectedInstrumentId;
+                r.chosenInstrumentName = r.detectedInstrumentName;
+            }
+        }
+
+        //! Convert each part's MEASURE span to a SOURCE-PAGE span when the latest import's proofing map is valid AND covers
+        //! every row's span endpoints. The map is keyed by global measure index (same positional indexing used above) ->
+        //! page index, and each page carries its real sourcePage. Page data is the better grouping signal (it reads as the
+        //! printed page), so it is used whole-or-not: if ANY endpoint can't be resolved, EVERY row stays on the measure span
+        //! so the grouping unit is consistent. No map (a .repr reopen with none, or an OMR geometry failure) -> measure spans.
+        bool pageDataOk = false;
+        if (proofingMapService() && proofingMapService()->hasMap())
+        {
+            const mu::reprise::ProofingMap& pmap = proofingMapService()->map();
+
+            //! Count the score's measures so page mode is trusted ONLY when the map still lines up 1:1 with the score. A
+            //! post-import re-bar (e.g. meter inference) can change the measure count after the map was captured, which would
+            //! shift every global index; on any mismatch we keep the always-correct measure spans instead of mis-paging.
+            int32_t scoreMeasureCount = 0;
+            for (const mu::engraving::Measure* m = score->firstMeasure(); m; m = m->nextMeasure())
+            {
+                ++scoreMeasureCount;
+            }
+
+            if (pmap.valid && !pmap.measures.empty() && !pmap.pages.empty() && pmap.measureCount == scoreMeasureCount)
+            {
+                std::unordered_map<int32_t, int32_t> pageIdxToSource;
+                for (const mu::reprise::ProofingPageInfo& p : pmap.pages)
+                {
+                    pageIdxToSource[p.index] = p.sourcePage;
+                }
+
+                std::unordered_map<int32_t, int32_t> gmToSource;
+                for (const mu::reprise::ProofingMeasureRect& mr : pmap.measures)
+                {
+                    const auto it = pageIdxToSource.find(mr.pageIndex);
+                    if (it != pageIdxToSource.end())
+                    {
+                        gmToSource[mr.globalMeasureIndex] = it->second;
+                    }
+                }
+
+                //! Resolve both endpoints of every row; only commit page spans if ALL resolve (consistent grouping unit).
+                std::vector<std::pair<int32_t, int32_t>> pageSpans;
+                pageSpans.reserve(rows.size());
+                bool allResolved = true;
+                for (const PartInstrumentRow& r : rows)
+                {
+                    const auto a = gmToSource.find(r.spanStart);
+                    const auto b = gmToSource.find(r.spanEnd);
+                    if (a == gmToSource.end() || b == gmToSource.end())
+                    {
+                        allResolved = false;
+                        break;
+                    }
+
+                    pageSpans.emplace_back(a->second, b->second);
+                }
+
+                if (allResolved && pageSpans.size() == rows.size())
+                {
+                    for (size_t i = 0; i < rows.size(); ++i)
+                    {
+                        rows[i].spanStart = pageSpans[i].first;
+                        rows[i].spanEnd = pageSpans[i].second;
+                        rows[i].spanIsPage = true;
+                    }
+
+                    pageDataOk = true;
+                }
+            }
+        }
+
+        LOGI() << "Reprise confirm: instrument section grouping span unit = "
+               << (pageDataOk ? "SOURCE PAGE (proofing map)" : "MEASURE (fallback -- no usable proofing map)");
+
+        m_instruments->setRows(std::move(rows));
+    }
 
     //! Emit every field's NOTIFY so the two-way bindings pick up the freshly-read values, plus loaded() for the read-only
     //! (hasScore / skippedReport / banner) bindings.
@@ -573,8 +905,35 @@ bool ImportConfirmModel::applyEditsToScore()
     const bool tempoCh = (m_tempo != m_origTempo) || (m_tempoBpm != m_origTempoBpm) || (m_tempoNoteIndex != m_origTempoNoteIndex);
     const bool pickupCh = (m_pickup != m_origPickup) || (m_pickup && m_pickupBeats != m_origPickupBeats);
 
+    //! S1 (instrument selection): did any part's FINAL chosen template differ from the importer-detected instrument? A row is
+    //! an assignment only when it has a non-empty chosenTemplateId that differs from its detected instrument id (a confident
+    //! pre-fill that equals the detected instrument, or an Unmatched/untouched row, is a no-op). The actual assignments run as
+    //! a SEPARATE follow-up step after the metadata transaction (the engine opens its own transactions -- never nested).
+    //! 0.21.9/0.21.10: a row is an ASSIGN when its chosen template differs from the detected instrument; otherwise it is a
+    //! NAME-ONLY change when the user EDITED either staff-name field (nameEdited / shortEdited -- e.g. fixing a garbled OCR
+    //! label or giving a distinct short, without reassigning the instrument). A row the user touched in NO way (not reassigned,
+    //! neither field edited) is left entirely alone, so an unassigned/unedited part never regresses. Either kind makes Save
+    //! non-trivial, and both are applied in the follow-up loop.
+    bool instrChanged = false;
+    bool nameChanged = false;
+    if (m_instruments)
+    {
+        for (const PartInstrumentRow& r : m_instruments->rows())
+        {
+            const bool assignThis = !r.chosenTemplateId.isEmpty() && r.chosenTemplateId != r.detectedInstrumentId;
+            if (assignThis)
+            {
+                instrChanged = true;
+            }
+            else if (r.nameEdited || r.shortEdited)
+            {
+                nameChanged = true;
+            }
+        }
+    }
+
     if (!(titleCh || composerCh || arrangerCh || lyricistCh || translatorCh || copyrightCh || subtitleCh
-          || timeCh || keyCh || tempoCh || pickupCh))
+          || timeCh || keyCh || tempoCh || pickupCh || instrChanged || nameChanged))
     {
         return false;
     }
@@ -727,7 +1086,10 @@ bool ImportConfirmModel::applyEditsToScore()
     //! composer pushed to the bottom). We recompute the COMPACT height (resizeTitleBox's base: sum of the laid-out text bboxes +
     //! one spatium pad each, WITHOUT pass2's extra) and set it, autosize off, in a follow-up transaction (so it reads the
     //! post-edit bboxes and relayouts). Result matches the scan's compact proportions: composer right under the subtitle.
-    if (mu::engraving::VBox* vbox = firstHeadVBox(score))
+    //! S1: only refit when a TITLE-FRAME text field actually changed -- an instrument-only Save must not touch the frame.
+    const bool frameTextCh = titleCh || subtitleCh || composerCh || arrangerCh || lyricistCh || translatorCh;
+    mu::engraving::VBox* vbox = frameTextCh ? firstHeadVBox(score) : nullptr;
+    if (vbox)
     {
         const double padding = vbox->style().spatium();
         double total = 0.0;
@@ -750,6 +1112,68 @@ bool ImportConfirmModel::applyEditsToScore()
                 vbox->setAutoSizeEnabled(false);
                 vbox->undoChangeProperty(mu::engraving::Pid::BOX_HEIGHT, h);
             });
+        }
+    }
+
+    //! S1 (instrument selection): assign every part whose FINAL chosen template differs from the importer-detected instrument.
+    //! Run as a SEPARATE follow-up step AFTER the "Confirm import details" metadata transaction (and the title-frame refit),
+    //! NEVER nested inside it: the compensation engine (assignInstrumentToPart) opens its OWN undo transactions (replace +
+    //! template clef + per-octave/reduced-interval transpose), and nesting the engine's transactions inside an already-open
+    //! one would corrupt the undo stack -- exactly why "Fit title frame" is also a separate follow-up. A row left at the
+    //! importer-detected instrument (Unmatched / untouched -> empty chosenTemplateId) is skipped (no-op). The engine resolves
+    //! master/transpose/clef/key internally; here we only map the chosen template id to its template and call it.
+    if (m_instruments)
+    {
+        for (const PartInstrumentRow& r : m_instruments->rows())
+        {
+            const bool assignThis = !r.chosenTemplateId.isEmpty() && r.chosenTemplateId != r.detectedInstrumentId;
+
+            //! 0.21.10: the short name to apply -- the user's "Short name" when given, else the LONG name (a BLANK short means
+            //! "render the full name on every system", so the part's short = its long). Never the raw scanned short (BUG-4).
+            const QString shortApply = r.shortNameInScore.trimmed().isEmpty() ? r.nameInScore : r.shortNameInScore;
+
+            //! 0.21.9/0.21.10: ASSIGN path -- a real instrument change. The engine applies the chosen template AND sets the
+            //! displayed staff names (nameInScore -> long, shortApply -> short), so the assign never clobbers the labels.
+            if (assignThis)
+            {
+                const mu::engraving::InstrumentTemplate* templ = findInstrumentTemplateById(r.chosenTemplateId);
+                if (!templ)
+                {
+                    LOGW() << "Reprise confirm: chosen instrument template not found, skipping: " << r.chosenTemplateId;
+                    continue;
+                }
+
+                const mu::reprise::AssignResult ar = assignInstrumentToPart(notation, r.partId, templ, r.nameInScore,
+                                                                            shortApply);
+                if (!ar.ok)
+                {
+                    LOGW() << "Reprise confirm: assignInstrumentToPart failed for part " << r.partId << ": " << ar.error;
+                }
+                else
+                {
+                    LOGI() << "Reprise confirm: assigned part " << r.partId << " -> " << r.chosenTemplateId
+                           << " (compensated=" << ar.compensated << ")";
+                }
+
+                continue;
+            }
+
+            //! 0.21.10: NAME-ONLY path -- the instrument is unchanged but the user edited either staff-name field. Apply BOTH
+            //! the long (nameInScore) and the short (shortApply -- the entered short, or the long when blank). A row the user
+            //! did not touch (neither field edited) falls through and is a no-op, so an unedited part never regresses.
+            if (r.nameEdited || r.shortEdited)
+            {
+                const bool ok = setPartNamesInScore(notation, r.partId, r.nameInScore, shortApply);
+                if (!ok)
+                {
+                    LOGW() << "Reprise confirm: setPartNamesInScore failed for part " << r.partId;
+                }
+                else
+                {
+                    LOGI() << "Reprise confirm: set name-in-score for part " << r.partId << " -> long='" << r.nameInScore
+                           << "' short='" << shortApply << "'";
+                }
+            }
         }
     }
 
@@ -784,6 +1208,10 @@ static mu::reprise::ImportConfirmFields makeConfirmFields(const QString& title, 
 
 void ImportConfirmModel::applyAndContinue()
 {
+    //! 0.21.7: release the modeless read-only guard FIRST -- applyEditsToScore writes through NotationUndoStack::prepareChanges/
+    //! commitChanges, which a locked stack would swallow (no edits applied). Unlock, then apply.
+    setScoreEditLocked(false);
+
     //! INCREMENT 4: apply the user's confirmed edits to the already-open score (undo-wrapped).
     const bool applied = applyEditsToScore();
 
@@ -815,6 +1243,25 @@ void ImportConfirmModel::applyAndContinue()
                                                m_origTranslator, m_origCopyright, m_origTimeSignature, m_origKeyAccidentals,
                                                m_origTempo, m_origTempoBpm, m_origTempoNoteIndex, m_origPickup, m_origPickupBeats);
         }
+
+        //! 0.21.10 BUG-5 REOPEN-PERSISTENCE: snapshot the final per-part selection so a reopen restores "you picked" + the
+        //! chosen instrument + both staff names instead of rebuilding from the score. One record per row (keyed by partId),
+        //! carrying the final chosen template (empty when the detected instrument was kept), both applied staff names, and the
+        //! badge state. load() overlays these by partId on the next open.
+        if (m_instruments)
+        {
+            for (const PartInstrumentRow& r : m_instruments->rows())
+            {
+                mu::reprise::PartInstrumentConfirm pc;
+                pc.partId = r.partId.toStdString();
+                pc.chosenTemplateId = r.chosenTemplateId.toStdString();
+                pc.nameInScore = r.nameInScore.toStdString();
+                pc.shortName = r.shortNameInScore.toStdString();
+                pc.guessState = r.guessState;
+                state.parts.push_back(std::move(pc));
+            }
+        }
+
         project->setImportConfirmState(state);
 
         const muse::Ret ret = project->save();
@@ -850,7 +1297,205 @@ void ImportConfirmModel::cancel()
         importProgressTracker()->setConfirmActive(false);
     }
 
+    //! 0.21.7: release the modeless read-only guard (restore the score to editable).
+    setScoreEditLocked(false);
+
     LOGI() << "Reprise confirm dialog: cancel (increment 1 stub)";
+
+    return;
+}
+
+void ImportConfirmModel::setScoreEditLocked(bool locked)
+{
+    //! 0.21.7 modeless read-only guard. Resolve the current notation's undo stack and lock / unlock it. m_scoreEditLocked tracks
+    //! OUR lock so an unlock never clears a lock we did not set, and a no-score / repeated call is a safe no-op. A LOCKED stack
+    //! makes NotationUndoStack::prepareChanges a no-op -> every undoable edit is suppressed while navigation (which never touches
+    //! the undo stack) still works. See the header note. Pure reprise-side (public INotationUndoStack API; no muse edit).
+    if (m_scoreEditLocked == locked)
+    {
+        return;
+    }
+
+    const mu::notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
+    const mu::notation::INotationUndoStackPtr undoStack = notation ? notation->undoStack() : nullptr;
+    if (!undoStack)
+    {
+        return;
+    }
+
+    if (locked)
+    {
+        undoStack->lock();
+    }
+    else
+    {
+        undoStack->unlock();
+    }
+
+    m_scoreEditLocked = locked;
+
+    LOGI() << "Reprise confirm dialog: score editing " << (locked ? "LOCKED (read-only inspect)" : "UNLOCKED");
+
+    return;
+}
+
+QString ImportConfirmModel::testInvokeInstrumentPicker(int partIndex)
+{
+    //! S1 KEYSTONE K1 (dev/--test only). Build the InstrumentKey for the part at `partIndex` and invoke the context-scoped
+    //! picker scenario FROM this model's context, exactly as PartTreeItem::replaceInstrument does. We report the SETUP
+    //! synchronously (the promise resolves/cancels asynchronously -- when the user picks, or never in a hidden --test run);
+    //! resolve/reject are wired to log so a later pick is observable. The signal is object/promise behavior, not pixels.
+    QJsonObject o;
+    o["partIndex"] = partIndex;
+
+    const bool scenarioPresent = static_cast<bool>(selectInstrumentsScenario());
+    o["scenarioPresent"] = scenarioPresent;
+
+    const mu::notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
+    mu::engraving::Score* score = (notation && notation->elements()) ? notation->elements()->msScore() : nullptr;
+    o["scoreOpen"] = (score != nullptr);
+
+    if (!scenarioPresent)
+    {
+        o["promiseCreated"] = false;
+        o["error"] = "ISelectInstrumentsScenario not resolvable from this context";
+        return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+    }
+
+    if (!score)
+    {
+        o["promiseCreated"] = false;
+        o["error"] = "no score open";
+        return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+    }
+
+    const std::vector<mu::engraving::Part*>& parts = score->parts();
+    o["partCount"] = static_cast<int>(parts.size());
+    if (partIndex < 0 || partIndex >= static_cast<int>(parts.size()))
+    {
+        o["partResolved"] = false;
+        o["promiseCreated"] = false;
+        o["error"] = QString("partIndex out of range (parts=%1)").arg(parts.size());
+        return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+    }
+
+    const mu::engraving::Part* part = parts.at(partIndex);
+    o["partResolved"] = true;
+    o["partId"] = part->id().toQString();
+
+    mu::notation::InstrumentKey key;
+    key.partId = part->id();
+    key.instrumentId = part->instrumentId();
+    key.tick = mu::engraving::Part::MAIN_INSTRUMENT_TICK;
+    o["instrumentId"] = key.instrumentId.toQString();
+
+    //! Fire the picker. In --test the scenario still constructs its interactive object + returns a live promise; the
+    //! promise is the load-bearing signal (it did not deadlock or crash). onResolve/onReject just log a later outcome.
+    muse::async::Promise<mu::notation::InstrumentTemplate> promise = selectInstrumentsScenario()->selectInstrument(key);
+    promise.onResolve(this, [](const mu::notation::InstrumentTemplate& templ) {
+        LOGI() << "Reprise K1 picker RESOLVED with template id=" << templ.id;
+    });
+    promise.onReject(this, [](int code, const std::string& msg) {
+        LOGI() << "Reprise K1 picker REJECTED/cancelled code=" << code << " msg=" << msg;
+    });
+
+    o["promiseCreated"] = true;
+    o["note"] = "picker invoked; promise is live (resolve/cancel is async -- the --test suppressor may hide the surface)";
+
+    LOGI() << "Reprise K1: invoked instrument picker for partIndex=" << partIndex
+           << " partId=" << part->id().toQString() << " instrumentId=" << key.instrumentId.toQString();
+
+    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+void ImportConfirmModel::chooseInstrument(int row)
+{
+    //! S1 instrument selection: open muse's instrument picker for the row's part, from THIS model's context (the proven K1
+    //! path). Build the InstrumentKey exactly as PartTreeItem::replaceInstrument / testInvokeInstrumentPicker does, invoke the
+    //! context-scoped scenario, and on resolve record the pick on the row (guessState = UserPicked). The promise resolves when
+    //! the user picks and rejects/cancels otherwise; a cancel leaves the row untouched. No-op on any missing link.
+    if (!m_instruments)
+    {
+        return;
+    }
+
+    const PartInstrumentRow* r = m_instruments->rowAt(row);
+    if (!r)
+    {
+        return;
+    }
+
+    if (!selectInstrumentsScenario())
+    {
+        LOGW() << "Reprise confirm: instrument picker scenario not resolvable from this context";
+        return;
+    }
+
+    const mu::notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
+    mu::engraving::Score* score = (notation && notation->elements()) ? notation->elements()->msScore() : nullptr;
+    if (!score)
+    {
+        return;
+    }
+
+    //! Resolve the part by id (the row holds the id, stable across any reorder) to build the picker key.
+    const mu::engraving::Part* part = nullptr;
+    for (const mu::engraving::Part* p : score->parts())
+    {
+        if (p && p->id().toQString() == r->partId)
+        {
+            part = p;
+            break;
+        }
+    }
+
+    if (!part)
+    {
+        return;
+    }
+
+    mu::notation::InstrumentKey key;
+    key.partId = part->id();
+    key.instrumentId = part->instrumentId();
+    key.tick = mu::engraving::Part::MAIN_INSTRUMENT_TICK;
+
+    const QString capturedPartId = r->partId;
+
+    //! 0.21.10 BUG-4: capture the row's scanned long name so the pick can re-derive BOTH staff-name defaults from the picked
+    //! instrument's template (respecting the user-edited dirty flags, inside setChosenByPartId).
+    QString capturedScannedLong = r->originalLongName.trimmed();
+    if (capturedScannedLong.isEmpty())
+    {
+        capturedScannedLong = r->recognizedName;
+    }
+
+    muse::async::Promise<mu::notation::InstrumentTemplate> promise = selectInstrumentsScenario()->selectInstrument(key);
+    promise.onResolve(this, [this, capturedPartId, capturedScannedLong](const mu::notation::InstrumentTemplate& templ) {
+        if (!m_instruments)
+        {
+            return;
+        }
+
+        const QString templId = templ.id.toQString();
+        const QString templName = templ.trackName.toQString();
+        const QString label = repriseTransposeLabel(templ.transpose);
+
+        //! Re-derive the long + short staff-name defaults from the picked template; setChosenByPartId applies each only to a
+        //! field the user has not edited.
+        QString defLong;
+        QString defShort;
+        defaultNamesInScore(capturedScannedLong, templ.instrumentName.longName().toQString(),
+                            templ.instrumentName.shortName().toQString(), defLong, defShort);
+
+        m_instruments->setChosenByPartId(capturedPartId, templId, templName,
+                                         PartInstrumentListModel::GuessState::UserPicked, label, defLong, defShort);
+
+        LOGI() << "Reprise confirm: user picked instrument for part " << capturedPartId << " -> " << templId
+               << " (nameDefault='" << defLong << "' shortDefault='" << defShort << "')";
+    });
+    promise.onReject(this, [](int code, const std::string& msg) {
+        LOGI() << "Reprise confirm: instrument pick cancelled/failed for picker code=" << code << " msg=" << msg;
+    });
 
     return;
 }

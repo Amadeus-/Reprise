@@ -24,6 +24,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QAbstractItemModel>
 #include <qqmlintegration.h>
 
 #include "modularity/ioc.h"
@@ -32,8 +33,13 @@
 #include "project/iprojectsession.h"
 #include "project/irecentfilescontroller.h"
 
+#include "notationscene/iselectinstrumentscenario.h"
+
 #include "internal/iimportprogresstracker.h"
 #include "internal/iproofingviewcontrol.h"
+#include "internal/iproofingmapservice.h"
+
+#include "partinstrumentlistmodel.h"
 
 namespace mu::reprise {
 //! View-model behind the Reprise 0.19.0 "Confirm the basics" post-import dialog (ImportConfirmDialog.qml) -- shown after
@@ -104,6 +110,12 @@ class ImportConfirmModel : public QObject, public muse::Contextable, public muse
     //! opens at a chosen tab via the dialog's initialTab UriQuery param, which seeds this.
     Q_PROPERTY(int currentTab MEMBER m_currentTab NOTIFY currentTabChanged)
 
+    //! S1 (instrument selection): the per-part instrument list model, populated in load() from the just-imported score and
+    //! exposed to the dialog's "Instrument Names" tab (a Repeater binds to it). Owned by this model (created in the ctor,
+    //! parented to this), so QML never instantiates it and it needs no IoC injects of its own -- this model drives it with the
+    //! context-scoped injects below. CONSTANT: the model OBJECT never changes (only its rows do, via its own signals).
+    Q_PROPERTY(QAbstractItemModel * instrumentRows READ instrumentRows CONSTANT)
+
     QML_ELEMENT
 
     //! Context-scoped (per-project) handle to the current notation, resolved lazily (see the class note). Same inject the
@@ -115,6 +127,11 @@ class ImportConfirmModel : public QObject, public muse::Contextable, public muse
     //! import model's inject.
     muse::ContextInject<mu::project::IRecentFilesController> recentFilesController = { this };
 
+    //! S1 (instrument selection) KEYSTONE K1: the context-scoped instrument-picker scenario. Wired here so the picker can be
+    //! invoked from THIS dialog's model context (the same inject PartTreeItem uses). testInvokeInstrumentPicker() proves the
+    //! invocation path end-to-end without the full UI. Resolved lazily (context attached after the ctor, like the others).
+    muse::ContextInject<mu::notation::ISelectInstrumentsScenario> selectInstrumentsScenario = { this };
+
     //! App-lifetime import snapshot (the skipped-pages report + provenance flags recorded on the just-finished import). Read in
     //! load() for the conditional banner; also carries the 0.19.0 modal guard (setConfirmActive), released here on dismiss.
     muse::GlobalInject<mu::reprise::IImportProgressTracker> importProgressTracker;
@@ -123,6 +140,11 @@ class ImportConfirmModel : public QObject, public muse::Contextable, public muse
     //! unregisters in its dtor, so the dev reprise.confirm-set-field / confirm-get-state / dismiss-dialog handlers can reach
     //! it with no concrete-type coupling (the same idiom the proofing-debug tools use). GlobalInject (not context-scoped).
     muse::GlobalInject<mu::reprise::IProofingViewControl> proofingViewControl;
+
+    //! 0.21.6 SECTION GROUPING (READ-ONLY use): the latest import's scan<->score coordinate map. Read in load() ONLY to map
+    //! each part's notated MEASURE span to a SOURCE-PAGE span, so the Instrument Names tab can group parts by the page they
+    //! appear on. Never written here (the import flow owns it); when no valid map is held, load() falls back to measure spans.
+    muse::GlobalInject<mu::reprise::IProofingMapService> proofingMapService;
 
 public:
     explicit ImportConfirmModel(QObject* parent = nullptr);
@@ -141,6 +163,22 @@ public:
 
     //! Dismiss without applying. Releases the modal guard; the QML closes the window.
     Q_INVOKABLE void cancel();
+
+    //! S1 KEYSTONE K1 (dev/--test only): invoke ISelectInstrumentsScenario::selectInstrument(key) for the part at
+    //! `partIndex`, from THIS model's context, and return a JSON read-out of the setup (scenarioPresent / scoreOpen /
+    //! partResolved / instrumentKey / promiseCreated). The async promise's resolve/reject is wired to log + record the
+    //! outcome; since the picker surface is created asynchronously (and the --test suppressor may hide it), the signal is
+    //! object existence + promise behavior, NOT pixel visibility. Returns "{...}" even on the no-score / bad-index paths.
+    Q_INVOKABLE QString testInvokeInstrumentPicker(int partIndex);
+
+    //! S1 instrument-list accessor for the instrumentRows property.
+    QAbstractItemModel* instrumentRows() const;
+
+    //! S1 (instrument selection): open muse's instrument picker for the part at `row` of the instrument list. Builds the
+    //! InstrumentKey for that part and invokes the context-scoped ISelectInstrumentsScenario::selectInstrument (the proven K1
+    //! path), then on resolve records the picked template on the row (guessState = UserPicked) so the live display updates and
+    //! applyAndContinue() will assign it. Async: a cancel leaves the row unchanged. A no-op if the row/score/scenario is absent.
+    Q_INVOKABLE void chooseInstrument(int row);
 
 signals:
     //! Fired once load() has filled every field, so the read-only (hasScore/skippedReport) bindings refresh together.
@@ -170,7 +208,25 @@ private:
     //! (Fork B). Returns true if anything was applied (so the caller re-saves the .repr).
     bool applyEditsToScore();
 
+    //! 0.21.7 NON-BLOCKING CONFIRM read-only guard: lock / unlock the current notation's undo stack while the dialog is open.
+    //! The dialog is now modeless (the user can scroll/zoom/pan the score behind it to inspect the import), so the score must be
+    //! held read-only so an inspect gesture can never edit the music before Save. A LOCKED undo stack makes NotationUndoStack::
+    //! prepareChanges a no-op, so every undoable edit (note input, delete, paste, edit-drag) is suppressed while navigation
+    //! (scroll/zoom/select-for-view -- none of which touch the undo stack) still works. Locked in load() when a score is open;
+    //! UNLOCKED in applyAndContinue() BEFORE applyEditsToScore writes the confirmed edits, in cancel(), and in the dtor
+    //! (catch-all for the header-X / Escape close that calls neither). m_scoreEditLocked tracks whether WE locked it, so unlock
+    //! never clears a lock we did not set. Pure reprise-side (calls the public INotationUndoStack API; no muse edit).
+    void setScoreEditLocked(bool locked);
+
+    //! S1 (instrument selection): the per-part instrument list model, owned by this model (created in the ctor, parented to
+    //! this). Populated in load(); read in applyEditsToScore() to assign the changed parts through the compensation engine.
+    PartInstrumentListModel* m_instruments = nullptr;
+
     bool m_hasScore = false;
+
+    //! 0.21.7: true while WE hold the notation undo stack locked for the modeless read-only guard (see setScoreEditLocked).
+    bool m_scoreEditLocked = false;
+
     QString m_title;
     QString m_composer;
     QString m_timeSignature;

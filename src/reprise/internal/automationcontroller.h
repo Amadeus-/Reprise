@@ -40,6 +40,7 @@
 
 #include "reprise/automationcommands.h"
 #include "iimportprogresstracker.h"
+#include "iproofingviewcontrol.h"
 #include "inputeventrecorder.h"
 
 class QWindow;
@@ -63,6 +64,7 @@ class AutomationController : public muse::Contextable, public muse::async::Async
     muse::GlobalInject<IImportProgressTracker> importProgressTracker;              // W3: import-cancel (reach the live OMR run)
     muse::GlobalInject<muse::IGlobalConfiguration> globalConfiguration;            // W3: read-log + capture dirs
     muse::GlobalInject<muse::io::IFileSystem> fileSystem;                          // W3: write capture PNGs
+    muse::GlobalInject<IProofingViewControl> proofingViewControl;                  // S1 K1: reach the live ImportConfirmModel
 
 public:
     explicit AutomationController(const muse::modularity::ContextPtr& iocCtx)
@@ -140,6 +142,17 @@ private:
 
     //! POWERFUL: cancel a running OMR import through the live progress model's real cancel path (--test-gated, mutating).
     muse::RetVal<ImportCancelCommand::Output> importCancel();
+
+    //! ---- S1 (instrument selection) KEYSTONE SCAFFOLDING ----
+
+    //! POWERFUL (K2): assign a real instrument to a part + apply the compensating DOWN transpose (--test-gated, mutating).
+    muse::RetVal<AssignInstrumentCommand::Output> assignInstrument(const AssignInstrumentCommand& cmd);
+
+    //! Read-only oracle: run the shipped F1 auto-guess on a bare part name (--test-gated).
+    muse::RetVal<GuessInstrumentForNameCommand::Output> guessInstrumentForName(const GuessInstrumentForNameCommand& cmd);
+
+    //! POWERFUL (K1): invoke the instrument picker from the live ImportConfirmModel's context (--test-gated, mutating).
+    muse::RetVal<TestInvokeInstrumentPickerCommand::Output> testInvokeInstrumentPicker(const TestInvokeInstrumentPickerCommand& cmd);
 
     //! The curated (test-only) allowlist of command PATHS reprise.dispatch-command may dispatch (nav/selection/undo).
     static const std::set<std::string>& dispatchAllowlist();

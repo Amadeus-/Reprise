@@ -63,8 +63,23 @@ StyledDialogView {
     property string mode: "bug"
 
     contentWidth: 540
-    contentHeight: mainColumn.implicitHeight
-    margins: 0
+
+    //! 0.21.10 FLOATING-SURFACE CHROME: a ~20px transparent gutter for the shared RepriseDialogSurface's drop shadow (the window
+    //! grows by 2*margins each dimension); the base background is neutralized below so the gutter is see-through.
+    margins: 20
+
+    Binding { target: root.background; property: "color"; value: "transparent" }
+    Binding { target: root.background; property: "border.width"; value: 0 }
+
+    //! 0.21.10 HEIGHT CLAMP + INTERNAL SCROLL: the fields column can overflow a short display (bug mode adds Severity + Steps +
+    //! the log notice + attachments). Clamp the dialog to the available screen height (budgeting the gutter) and scroll the
+    //! MIDDLE (the fields area) inside a Flickable, keeping the header + footer fixed. When the content fits, nothing scrolls.
+    readonly property real kHeaderHeight: 60
+    readonly property real kFooterHeight: footerRow.implicitHeight + 28
+    readonly property real kBodyPadding: 30   // 16 top + 14 bottom (matches the former body column margins)
+    readonly property real bodyContentHeight: bodyColumn.implicitHeight + root.kBodyPadding
+    readonly property real maxContentHeight: Math.max(360, Screen.desktopAvailableHeight - 2 * root.margins - 40)
+    contentHeight: Math.min(root.kHeaderHeight + root.bodyContentHeight + root.kFooterHeight, root.maxContentHeight)
 
     //! TRULY MODAL (blocks the main window); exits are Send / Cancel / the header X / Escape. A plain root.hide() close is safe.
     modal: true
@@ -197,19 +212,19 @@ StyledDialogView {
         { "text": qsTrc("reprise", "Critical"), "value": 3 }
     ]
 
-    Rectangle {
+    RepriseDialogSurface {
         id: container
 
         anchors.fill: parent
 
-        radius: 6
-        clip: true
-        color: root.cardBody
+        cardColor: root.cardBody
+        strokeColor: root.cardStroke
 
         ColumnLayout {
             id: mainColumn
 
-            width: parent.width
+            //! 0.21.10: fill the card so the header + footer pin and the scrollable middle (fillHeight) absorbs the clamp.
+            anchors.fill: parent
             spacing: 0
 
             // ===== Branded navy header =====
@@ -334,13 +349,22 @@ StyledDialogView {
                 }
             }
 
-            // ===== Body (cream) =====
-            ColumnLayout {
+            // ===== Body (cream) -- 0.21.10: scrollable middle; header + footer stay fixed =====
+            StyledFlickable {
+                id: bodyFlick
+
                 Layout.fillWidth: true
-                Layout.leftMargin: 20
-                Layout.rightMargin: 20
-                Layout.topMargin: 16
-                Layout.bottomMargin: 14
+                Layout.fillHeight: true
+
+                contentWidth: width
+                contentHeight: bodyColumn.implicitHeight + root.kBodyPadding
+
+                ColumnLayout {
+                id: bodyColumn
+
+                x: 20
+                y: 16
+                width: bodyFlick.width - 40
                 spacing: 12
 
                 //! LEAD: a calm prompt.
@@ -601,7 +625,8 @@ StyledDialogView {
                     horizontalAlignment: Text.AlignLeft
                     wrapMode: Text.Wrap
                 }
-            }
+                }   // bodyColumn
+            }       // bodyFlick
 
             // ===== Footer (cream) =====
             Rectangle {
