@@ -64,22 +64,84 @@ StyledDialogView {
 
     contentWidth: 540
 
-    //! 0.21.10 FLOATING-SURFACE CHROME: a ~20px transparent gutter for the shared RepriseDialogSurface's drop shadow (the window
-    //! grows by 2*margins each dimension); the base background is neutralized below so the gutter is see-through.
-    margins: 20
+    //! 0.21.10/0.21.13 FLOATING-SURFACE CHROME: a transparent gutter for the shared RepriseDialogSurface's drop shadow (the
+    //! window grows by 2*margins each dimension); the base background is neutralized below so the gutter is see-through. 0.21.13
+    //! TIGHTENED the gutter 20 -> 14 to match the slimmer shadow so the window no longer carries the old wide-halo empty border.
+    margins: 14
 
     Binding { target: root.background; property: "color"; value: "transparent" }
     Binding { target: root.background; property: "border.width"; value: 0 }
 
-    //! 0.21.10 HEIGHT CLAMP + INTERNAL SCROLL: the fields column can overflow a short display (bug mode adds Severity + Steps +
-    //! the log notice + attachments). Clamp the dialog to the available screen height (budgeting the gutter) and scroll the
-    //! MIDDLE (the fields area) inside a Flickable, keeping the header + footer fixed. When the content fits, nothing scrolls.
+    //! 0.21.10/0.21.13 HEIGHT CLAMP + INTERNAL SCROLL (now POSITION-AWARE). The fields column can overflow a short display (bug
+    //! mode adds Severity + Steps + the log notice + attachments), and the 0.21.10 clamp fit the DISPLAY height but ignored WHERE
+    //! the window sits -- a low window could push the Send/Cancel footer off the bottom. 0.21.13 makes the cap POSITION-AWARE: the
+    //! effective max = (work-area bottom - window top - a gap), recomputed on open and when the Bug/Suggestion toggle changes the
+    //! content height (reclampToScreen); the StyledFlickable scrolls any overflow with the header + footer pinned. If the window
+    //! sits too low for even a minimum height, it is NUDGED UP so the footer lands on-screen. In --test the window is parked
+    //! offscreen so reclampToScreen BAILS (display-height-only cap, never repositions). Mirrors ImportConfirmDialog. REPRISE DIVERGENCE.
     readonly property real kHeaderHeight: 60
     readonly property real kFooterHeight: footerRow.implicitHeight + 28
     readonly property real kBodyPadding: 30   // 16 top + 14 bottom (matches the former body column margins)
     readonly property real bodyContentHeight: bodyColumn.implicitHeight + root.kBodyPadding
-    readonly property real maxContentHeight: Math.max(360, Screen.desktopAvailableHeight - 2 * root.margins - 40)
-    contentHeight: Math.min(root.kHeaderHeight + root.bodyContentHeight + root.kFooterHeight, root.maxContentHeight)
+    readonly property real naturalContentHeight: root.kHeaderHeight + root.bodyContentHeight + root.kFooterHeight
+
+    //! The minimum the dialog may shrink to before it must scroll, and the gap kept clear of the work-area edges.
+    readonly property real kMinContentHeight: 360
+    readonly property real kScreenGap: 24
+
+    //! Imperative clamp result (NOT a live binding on window.y, to avoid a resize<->reposition loop): reclampToScreen() writes it
+    //! on open + when the Bug/Suggestion toggle changes the height. Initial value = the display-height-only cap so a short form
+    //! centres normally pre-open.
+    property real effectiveMaxContent: Math.max(root.kMinContentHeight, Screen.desktopAvailableHeight - 2 * root.margins - 40)
+    contentHeight: Math.min(root.naturalContentHeight, root.effectiveMaxContent)
+
+    //! Re-entrancy guard: the nudge writes window.y, which emits yChanged -- this keeps a stray re-entry from recomputing mid-flight.
+    property bool _reclamping: false
+
+    //! Position-aware height clamp + low-window nudge. Gated to the real (shown) window: in --test the window is pinned offscreen,
+    //! so keep the display-height-only cap and NEVER move it (the x/y pin below owns the position). Called from onOpened (after
+    //! WindowView::showView has centred the window, so window.y is real) and when feedbackModel.isBug toggles (the form height changes).
+    function reclampToScreen() {
+        if (root._reclamping) {
+            return
+        }
+
+        if (repriseTest.active || !root.window) {
+            root.effectiveMaxContent = Math.max(root.kMinContentHeight, Screen.desktopAvailableHeight - 2 * root.margins - 40)
+            return
+        }
+
+        root._reclamping = true
+
+        var gutter = 2 * root.margins
+        var workTop = Screen.virtualY
+        var workBottom = Screen.virtualY + Screen.desktopAvailableHeight
+
+        //! Tallest a window may be on this screen's work area, and the content that fits inside it.
+        var maxWindowH = (workBottom - workTop) - 2 * root.kScreenGap
+        var maxContentByScreen = Math.max(root.kMinContentHeight, maxWindowH - gutter)
+
+        //! What the content wants (capped to the screen's absolute max), and the window height that implies.
+        var wantContent = Math.min(root.naturalContentHeight, maxContentByScreen)
+        var wantWindowH = wantContent + gutter
+
+        //! If the window sits too low for that to fit below its current top, nudge it up so the footer lands on-screen.
+        var top = root.window.y
+        if (top + wantWindowH > workBottom - root.kScreenGap) {
+            var newTop = workBottom - root.kScreenGap - wantWindowH
+            if (newTop < workTop + root.kScreenGap) {
+                newTop = workTop + root.kScreenGap
+            }
+            root.window.y = newTop
+            top = newTop
+        }
+
+        //! Position-aware cap from the (possibly nudged) top -> the StyledFlickable scrolls anything beyond it.
+        var availBelow = (workBottom - root.kScreenGap) - top - gutter
+        root.effectiveMaxContent = Math.max(root.kMinContentHeight, availBelow)
+
+        root._reclamping = false
+    }
 
     //! TRULY MODAL (blocks the main window); exits are Send / Cancel / the header X / Escape. A plain root.hide() close is safe.
     modal: true
@@ -117,6 +179,25 @@ StyledDialogView {
 
         feedbackModel.setMode(root.mode)
         feedbackModel.load()
+    }
+
+    //! 0.21.13: run the position-aware clamp the moment the dialog finishes opening -- WindowView::showView centres the window
+    //! and emits opened() only AFTER that, so window.y holds the REAL on-screen top here (not yet set in Component.onCompleted).
+    //! A Connections (not an instance onOpened:) stays additive to the base StyledDialogView onOpened. Bails in --test.
+    Connections {
+        target: root
+        function onOpened() {
+            root.reclampToScreen()
+        }
+    }
+
+    //! 0.21.13: the Bug/Suggestion toggle changes the form height (bug mode adds Severity + Steps + the log notice), so recompute
+    //! the position-aware clamp after the layout settles (callLater) when it flips.
+    Connections {
+        target: feedbackModel
+        function onIsBugChanged() {
+            Qt.callLater(root.reclampToScreen)
+        }
     }
 
     //>>> 0.21.3 TAB FIX -- the dialog drives Tab order itself. The keyboard Tab CYCLE is the text fields + Send only: Subject ->

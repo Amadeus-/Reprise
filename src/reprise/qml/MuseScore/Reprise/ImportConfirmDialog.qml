@@ -68,29 +68,98 @@ StyledDialogView {
         if (confirmModel.currentTab !== root.currentTab) {
             confirmModel.currentTab = root.currentTab
         }
+
+        //! 0.21.13: the active tab's content height changes (Instrument Names is tallest) -> recompute the position-aware clamp
+        //! AFTER the layout settles (callLater) so switching to a taller tab re-clamps + scrolls (and nudges up when low) rather
+        //! than overflowing the footer off-screen.
+        Qt.callLater(root.reclampToScreen)
     }
 
     contentWidth: 520
 
-    //! 0.21.10 FLOATING-SURFACE CHROME: a ~20px transparent gutter for the shared RepriseDialogSurface's drop shadow (the window
-    //! grows by 2*margins each dimension); the base background is neutralized below so the gutter is see-through.
-    margins: 20
+    //! 0.21.10/0.21.13 FLOATING-SURFACE CHROME: a transparent gutter for the shared RepriseDialogSurface's drop shadow (the
+    //! window grows by 2*margins each dimension); the base background is neutralized below so the gutter is see-through. 0.21.13
+    //! TIGHTENED the gutter 20 -> 14 to match the slimmer shadow (blur 6 / offset.y 3 reaches ~9px) so the window no longer
+    //! carries the empty border the old wide halo needed.
+    margins: 14
 
     //! Neutralize the muse base dialog background so ONLY the RepriseDialogSurface card paints (transparent fill + no border),
     //! leaving the margins gutter see-through for the shadow. (StyledDialogView exposes `background` as contentBackground.)
     Binding { target: root.background; property: "color"; value: "transparent" }
     Binding { target: root.background; property: "border.width"; value: 0 }
 
-    //! 0.21.10 HEIGHT CLAMP + INTERNAL SCROLL: a long instrument list (or many skipped-page notices) could overflow a short
-    //! display. Clamp the dialog to the available screen height (budgeting the gutter) and scroll the MIDDLE (lead + banners +
-    //! tab strip + the active tab card) inside a Flickable, keeping the header + footer buttons fixed. Content that fits never
-    //! scrolls. muse nav auto-scrolls a Tab-focused panel into view, so a control scrolled off-screen stays Tab-reachable.
+    //! 0.21.10/0.21.13 HEIGHT CLAMP + INTERNAL SCROLL (now POSITION-AWARE). A long instrument list (or many skipped-page
+    //! notices) could overflow, and the 0.21.10 clamp fit the DISPLAY height but ignored WHERE the window sits -- switching to
+    //! the taller Instrument Names tab while the window sat low pushed the Save/Cancel footer off the bottom (user-reported).
+    //! 0.21.13 makes the cap POSITION-AWARE: the effective max = (work-area bottom - window top - a gap), recomputed on open and
+    //! on every tab switch (reclampToScreen); the StyledFlickable scrolls any overflow with the header + footer pinned. If the
+    //! window sits so low that even a minimum height won't fit, the window is NUDGED UP so the whole dialog (footer included)
+    //! lands in the work area. REAL-GUI behaviour: in --test the window is force-parked offscreen (reprisetestmode), so
+    //! reclampToScreen BAILS in test mode -- it falls back to the display-height-only cap and NEVER repositions (the offscreen
+    //! y pin below owns the position), and the tall-tab capture still renders + scrolls. REPRISE DIVERGENCE (src\reprise).
     readonly property real kHeaderHeight: 60
     readonly property real kFooterHeight: footerRow.implicitHeight + 28
     readonly property real kBodyPadding: 30   // 16 top + 14 bottom (matches the former body column margins)
     readonly property real bodyContentHeight: bodyColumn.implicitHeight + root.kBodyPadding
-    readonly property real maxContentHeight: Math.max(360, Screen.desktopAvailableHeight - 2 * root.margins - 40)
-    contentHeight: Math.min(root.kHeaderHeight + root.bodyContentHeight + root.kFooterHeight, root.maxContentHeight)
+    readonly property real naturalContentHeight: root.kHeaderHeight + root.bodyContentHeight + root.kFooterHeight
+
+    //! The minimum the dialog may shrink to before it must scroll, and the gap kept clear of the work-area edges.
+    readonly property real kMinContentHeight: 360
+    readonly property real kScreenGap: 24
+
+    //! Imperative clamp result (NOT a live binding on window.y, to avoid a resize<->reposition loop): reclampToScreen() writes
+    //! it on open + tab switch. Initial value = the display-height-only cap so the first (short) tab centres normally pre-open.
+    property real effectiveMaxContent: Math.max(root.kMinContentHeight, Screen.desktopAvailableHeight - 2 * root.margins - 40)
+    contentHeight: Math.min(root.naturalContentHeight, root.effectiveMaxContent)
+
+    //! Re-entrancy guard: the nudge writes window.y, which emits yChanged -- this keeps a stray re-entry from recomputing mid-flight.
+    property bool _reclamping: false
+
+    //! Position-aware height clamp + low-window nudge. Gated to the real (shown) window: in --test the window is pinned offscreen,
+    //! so keep the display-height-only cap and NEVER move it (the x/y pin below owns the position); the tall-tab capture then still
+    //! clamps + scrolls. Called from onOpened (after WindowView::showView has centred the window, so window.y is real) and from
+    //! onCurrentTabChanged (the content height changes between tabs -- Instrument Names is the tallest).
+    function reclampToScreen() {
+        if (root._reclamping) {
+            return
+        }
+
+        if (repriseTest.active || !root.window) {
+            root.effectiveMaxContent = Math.max(root.kMinContentHeight, Screen.desktopAvailableHeight - 2 * root.margins - 40)
+            return
+        }
+
+        root._reclamping = true
+
+        var gutter = 2 * root.margins
+        var workTop = Screen.virtualY
+        var workBottom = Screen.virtualY + Screen.desktopAvailableHeight
+
+        //! Tallest a window may be on this screen's work area, and the content that fits inside it.
+        var maxWindowH = (workBottom - workTop) - 2 * root.kScreenGap
+        var maxContentByScreen = Math.max(root.kMinContentHeight, maxWindowH - gutter)
+
+        //! What the content wants (capped to the screen's absolute max), and the window height that implies.
+        var wantContent = Math.min(root.naturalContentHeight, maxContentByScreen)
+        var wantWindowH = wantContent + gutter
+
+        //! If the window sits too low for that to fit below its current top, nudge it up so the footer lands on-screen.
+        var top = root.window.y
+        if (top + wantWindowH > workBottom - root.kScreenGap) {
+            var newTop = workBottom - root.kScreenGap - wantWindowH
+            if (newTop < workTop + root.kScreenGap) {
+                newTop = workTop + root.kScreenGap
+            }
+            root.window.y = newTop
+            top = newTop
+        }
+
+        //! Position-aware cap from the (possibly nudged) top -> the StyledFlickable scrolls anything beyond it.
+        var availBelow = (workBottom - root.kScreenGap) - top - gutter
+        root.effectiveMaxContent = Math.max(root.kMinContentHeight, availBelow)
+
+        root._reclamping = false
+    }
 
     //! 0.21.7 NON-BLOCKING CONFIRM (user-blocking fix #2): MODELESS now -- the user asked to look over the score behind the
     //! dialog (scroll/zoom/pan the proofing band/magnifier/score view) WHILE assigning instruments, so the dialog must NOT block
@@ -157,6 +226,17 @@ StyledDialogView {
         //! Seed the model's mirror from the (possibly initialTab-driven) display tab, so confirm-get-state reads the right
         //! tab even before any switch.
         confirmModel.currentTab = root.currentTab
+    }
+
+    //! 0.21.13: run the position-aware clamp the moment the dialog finishes opening -- WindowView::showView centres the window
+    //! on the same synchronous call stack and emits opened() only AFTER that, so window.y holds the REAL on-screen top here (it
+    //! is not yet set in Component.onCompleted). A Connections (not an instance onOpened:) stays additive to the base
+    //! StyledDialogView onOpened. Bails in --test (the window is parked offscreen). REPRISE DIVERGENCE (src\reprise).
+    Connections {
+        target: root
+        function onOpened() {
+            root.reclampToScreen()
+        }
     }
 
     //! Reused only for its Copy-to-clipboard helper on the skipped-pages banner (QtQuick has no clipboard binding).
@@ -1269,7 +1349,7 @@ StyledDialogView {
 
                                             StyledTextLabel {
                                                 Layout.alignment: Qt.AlignVCenter
-                                                text: qsTrc("reprise", "Name in score")
+                                                text: qsTrc("reprise", "Staff name")
                                                 color: root.inkMuted
                                                 font: ui.theme.bodyFont
                                                 horizontalAlignment: Text.AlignLeft

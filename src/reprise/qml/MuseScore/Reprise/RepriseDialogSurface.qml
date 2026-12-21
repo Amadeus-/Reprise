@@ -52,9 +52,20 @@ Item {
     property real cardRadius: 8
 
     data: [
+        //! 0.21.13: a CRISP, tight card elevation (Material/Win11), NOT the big diffuse halo of the muse default (blur 10 /
+        //! offset.y 2 / alpha 0.25 -- which read as a wide soft glow on the real GUI). These are INSTANCE overrides of the
+        //! inherited RectangularShadow params (muse\ StyledRectangularShadow stays byte-pristine): a short vertical drop, a
+        //! small blur, zero spread -> a soft but contained shadow that still separates the card from the same-coloured shell.
+        //! Shader-based, so the weight is confirmed in the real GUI, never from a headless grab. REPRISE DIVERGENCE (src\reprise).
         StyledRectangularShadow {
             anchors.fill: card
             radius: card.radius
+
+            offset.x: 0
+            offset.y: 3
+            blur: 6
+            spread: 0
+            color: Qt.rgba(0.0, 0.0, 0.0, 0.22)
         },
 
         Rectangle {
