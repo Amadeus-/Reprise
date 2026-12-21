@@ -142,7 +142,7 @@
 
 #include "../xmlreader.h"
 #include "../read206/read206.h"
-#include "../read500/tread.h"
+#include "../read480/tread.h"
 #include "../compat/compatutils.h"
 #include "../compat/tremolocompat.h"
 #include "readcontext.h"
@@ -522,7 +522,7 @@ void TRead::readProperty(EngravingItem* item, XmlReader& xml, ReadContext& ctx, 
     }
 
     if (pid == Pid::OFFSET) {
-        compat::CompatUtils::migrateOffset500(item, v);
+        compat::CompatUtils::migrateOffset480(item, v);
     }
 
     if (!ctx.shouldSkipProperty(pid)) {
@@ -859,6 +859,8 @@ void TRead::read(FretDiagram* d, XmlReader& e, ReadContext& ctx)
             TRead::readProperty(d, e, ctx, Pid::FRET_FRETS);
         } else if (tag == "fretOffset") {
             TRead::readProperty(d, e, ctx, Pid::FRET_OFFSET);
+        } else if (tag == "string" || tag == "barre") {
+            e.skipCurrentElement(); // obsolete pre-4.0 format, duplicated by <fretDiagram>
         } else if (tag == "mag") {
             TRead::readProperty(d, e, ctx, Pid::MAG);
         } else if (tag == "Harmony") {
@@ -998,9 +1000,9 @@ bool TRead::readProperties(Instrument* item, XmlReader& e, ReadContext& ctx, Par
     if (tag == "soundId") {
         item->setSoundId(e.readText());
     } else if (tag == "longName") {
-        item->setLongName(read500::TRead::readLegacyStaffName(e)); // Old implementation
+        item->setLongName(read480::TRead::readLegacyStaffName(e)); // Old implementation
     } else if (tag == "shortName") {
-        item->setShortName(read500::TRead::readLegacyStaffName(e)); // Old implementation
+        item->setShortName(read480::TRead::readLegacyStaffName(e)); // Old implementation
     } else if (tag == "trackName") {
         item->setTrackName(e.readText());
     } else if (tag == "minPitchA") {
@@ -2353,6 +2355,7 @@ void TRead::read(Symbol* sym, XmlReader& e, ReadContext& ctx)
     }
 
     sym->setPos(PointF());
+    compat::CompatUtils::useOversizedNoteheadSymbol(sym);
 }
 
 void TRead::read(SoundFlag* item, XmlReader& xml, ReadContext&)
@@ -3235,7 +3238,11 @@ bool TRead::readProperties(Note* n, XmlReader& e, ReadContext& ctx)
     } else if (tag == "ghost") {
         n->setGhost(e.readInt());
     } else if (tag == "dead") {
-        n->setDeadNote(e.readInt());
+        const bool dead = e.readInt();
+        n->setDeadNote(dead);
+        if (dead && n->staff() && !n->staff()->isDrumStaff(ctx.tick())) {
+            n->setHeadGroup(NoteHeadGroup::HEAD_CROSS);
+        }
     } else if (tag == "headType") {
         TRead::readProperty(n, e, ctx, Pid::HEAD_TYPE);
     } else if (tag == "veloType") {
@@ -3490,6 +3497,8 @@ bool TRead::readProperties(Part* p, XmlReader& e, ReadContext& ctx)
         e.skipCurrentElement(); // Unused
     } else if (tag == "shortName") {
         p->instrument()->setShortName(e.readText());
+    } else if (tag == "trackName") {
+        e.skipCurrentElement(); // obsolete: part name is derived from the instrument
     } else if (tag == "show") {
         p->setShow(e.readInt());
     } else if (tag == "soloist") {
@@ -3610,6 +3619,8 @@ bool TRead::readProperties(SLine* l, XmlReader& e, ReadContext& ctx)
         TRead::read(ls, e, ctx);
         ls->setVisible(l->visible());
     } else if (TRead::readProperty(l, tag, e, ctx, Pid::DIAGONAL)) {
+    } else if (tag == "anchor") {
+        e.skipCurrentElement(); // obsolete: anchor is fixed per spanner type
     } else if (TRead::readProperty(l, tag, e, ctx, Pid::LINE_WIDTH)) {
     } else if (TRead::readProperty(l, tag, e, ctx, Pid::LINE_STYLE)) {
     } else if (TRead::readProperty(l, tag, e, ctx, Pid::DASH_LINE_LEN)) {
@@ -3656,7 +3667,6 @@ bool TRead::readProperties(SlurTie* s, XmlReader& e, ReadContext& ctx)
     const AsciiStringView tag(e.name());
 
     if (TRead::readProperty(s, tag, e, ctx, Pid::SLUR_DIRECTION)) {
-    } else if (TRead::readProperty(s, tag, e, ctx, Pid::MASK_SLURTIE)) {
     } else if (tag == "lineType") {
         s->setStyleType(static_cast<SlurStyleType>(e.readInt()));
     } else if (tag == "SlurSegment" || tag == "TieSegment" || tag == "LaissezVibSegment" || tag == "PartialTieSegment"

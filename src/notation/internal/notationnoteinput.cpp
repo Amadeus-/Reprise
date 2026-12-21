@@ -39,7 +39,9 @@
 #include "engraving/dom/tuplet.h"
 #include "engraving/dom/utils.h"
 
+#include "engraving/editing/editerror.h"
 #include "engraving/editing/editnote.h"
+#include "engraving/editing/editstavesharing.h"
 #include "engraving/editing/edittie.h"
 #include "engraving/editing/noteinput.h"
 #include "engraving/editing/transaction/transaction.h"
@@ -70,16 +72,45 @@ TranslatableString nameOfNoteInputMethod(NoteInputMethod method)
     return TranslatableString("noteInputMethod", "Unknown note input mode");
 }
 
-static String pendingTupletAnnouncement(const PendingTuplet& pending)
+static String pendingTupletAnnouncement(const PendingTuplet& pending, bool fits)
 {
+    if (!pending.duration) {
+        //: %1 is a tuplet type, e.g. "Triplet"
+        return muse::mtrc("notation", "%1 waiting for a duration").arg(Tuplet::typeUserName(pending.ratio.numerator()));
+    }
+
+    // the innermost tuplet, and the one it is nested in
+    const PendingTuplet& inner = pending.nested.empty() ? pending : pending.nested.back();
+    String type = Tuplet::typeUserName(inner.ratio.numerator());
+    if (!pending.nested.empty()) {
+        const PendingTuplet& outer = pending.nested.size() > 1 ? pending.nested[pending.nested.size() - 2] : pending;
+        //: %1 is a tuplet type, e.g. "Triplet"; %2 is the tuplet it is nested in, in lower case, e.g. "triplet"
+        type = muse::mtrc("notation", "%1 in a %2").arg(type, Tuplet::typeUserName(outer.ratio.numerator()).toLower());
+    }
+    if (!fits) {
+        //: %1 is a tuplet type, e.g. "Triplet"
+        return muse::mtrc("notation", "%1 waiting for a note, doesn’t fit").arg(type);
+    }
     //: %1 is a tuplet type, e.g. "Triplet"
-    return muse::mtrc("notation", "%1 waiting for a duration").arg(Tuplet::typeUserName(pending.ratio.numerator()));
+    return muse::mtrc("notation", "%1 waiting for a note").arg(type);
 }
 
 static String cancelledTupletAnnouncement(const PendingTuplet& pending)
 {
     //: %1 is a tuplet type, e.g. "Triplet"
     return muse::mtrc("notation", "%1 cancelled").arg(Tuplet::typeUserName(pending.ratio.numerator()));
+}
+
+// the tuplet that `options` describe, not placed yet
+static PendingTuplet tupletFromOptions(const TupletOptions& options)
+{
+    PendingTuplet tuplet;
+    tuplet.ratio = options.ratio;
+    tuplet.numberType = options.numberType;
+    tuplet.bracketType = options.bracketType;
+    tuplet.autoBaseLen = options.autoBaseLen;
+    tuplet.durationAsSubdivision = options.selectedDurationAs == TupletSelectedDuration::SUBDIVISION;
+    return tuplet;
 }
 
 static bool noteInputMethodAvailable(NoteInputMethod method, const Staff* staff, const Fraction& tick)
@@ -96,6 +127,8 @@ NotationNoteInput::NotationNoteInput(const IGetScore* getScore, INotationInterac
     : muse::Contextable(iocCtx), m_getScore(getScore), m_interaction(interaction), m_undoStack(undoStack)
 {
     m_interaction->selectionChanged().onNotify(this, [this]() {
+        endNoteInputIfBlocked();
+
         if (!isNoteInputMode()) {
             updateInputState();
         } else if (shouldSetupInputNote()) {
@@ -116,6 +149,7 @@ NotationNoteInput::NotationNoteInput(const IGetScore* getScore, INotationInterac
     });
     if (m_undoStack) {
         m_undoStack->stackChanged().onNotify(this, [this]() {
+            endNoteInputIfBlocked();
             announcePendingTupletChange();
         });
     }
@@ -145,7 +179,7 @@ void NotationNoteInput::startNoteInput(NoteInputMethod method, bool focusNotatio
         return;
     }
 
-    if (Part* part = el->part(); part && part->isSharedPart()) {
+    if (EditStaveSharing::isSharedPartEnabled(el->part())) {
         return;
     }
 
@@ -162,7 +196,7 @@ void NotationNoteInput::startNoteInput(NoteInputMethod method, bool focusNotatio
     is.setRest(false);
     is.setNoteEntryMode(true);
 
-    const Staff* staff = score()->staff(is.track() / VOICES);
+    const Staff* staff = score()->staff(is.staffIdx());
 
     if (noteInputMethodAvailable(method, staff, is.tick())) {
         is.setNoteEntryMethod(method);
@@ -448,6 +482,18 @@ void NotationNoteInput::endNoteInput(bool resetState)
     announce(TranslatableString("noteInputMethod", "Normal mode").translated());
 }
 
+void NotationNoteInput::endNoteInputIfBlocked()
+{
+    if (!isNoteInputMode()) {
+        return;
+    }
+
+    const Staff* staff = state().staff();
+    if (EditStaveSharing::isSharedPartEnabled(staff ? staff->part() : nullptr)) {
+        endNoteInput(true);
+    }
+}
+
 Channel</*focusNotation*/ bool> NotationNoteInput::noteInputStarted() const
 {
     return m_noteInputStarted;
@@ -483,7 +529,7 @@ void NotationNoteInput::setNoteInputMethod(NoteInputMethod method)
         // the input method comes first, as when note input starts
         const String announcement = nameOfNoteInputMethod(method).translated() + u", "
                                     + cancelledTupletAnnouncement(*is.pendingTuplet());
-        is.setPendingTuplet(std::nullopt);
+        NoteInput::cancelPendingTuplet(score(), /*allLevels*/ true);
         m_tupletWasPending = false;
         announce(announcement);
     }
@@ -513,17 +559,19 @@ void NotationNoteInput::addNote(const NoteInputParams& params, NoteAddingMode ad
     bool addToUpOnCurrentChord = addingMode == NoteAddingMode::CurrentChord;
     bool insertNewChord = addingMode == NoteAddingMode::InsertChord;
 
-    if (addToUpOnCurrentChord) {
-        startEdit(TranslatableString("undoableAction", "Add note to chord"));
-    } else if (insertNewChord) {
-        startEdit(TranslatableString("undoableAction", "Insert note"));
-    } else {
-        startEdit(TranslatableString("undoableAction", "Enter note"));
-    }
-    NoteInput::addPitch(score()->transactionManager()->currentOrDummyTransaction(), score(), params, addToUpOnCurrentChord,
-                        insertNewChord);
+    const TranslatableString actionName = [&] {
+        if (addToUpOnCurrentChord) {
+            return TranslatableString("undoableAction", "Add note to chord");
+        } else if (insertNewChord) {
+            return TranslatableString("undoableAction", "Insert note");
+        } else {
+            return TranslatableString("undoableAction", "Enter note");
+        }
+    }();
 
-    apply();
+    transaction(actionName, [&](engraving::Transaction& tx) {
+        NoteInput::addPitch(tx, score(), params, addToUpOnCurrentChord, insertNewChord);
+    });
 
     if (shouldSetupInputNote()) {
         setupInputNote();
@@ -531,8 +579,6 @@ void NotationNoteInput::addNote(const NoteInputParams& params, NoteAddingMode ad
 
     notifyNoteAddedChanged();
     notifyAboutStateChanged();
-
-    m_interaction->checkAndShowError();
     m_interaction->showItem(state().cr());
 }
 
@@ -543,13 +589,9 @@ void NotationNoteInput::applyNoteValueChange(const muse::TranslatableString& act
 
     m_interaction->hideShadowNote();
 
-    startEdit(actionName);
-    change(score()->transactionManager()->currentOrDummyTransaction());
-    apply();
+    transaction(actionName, change);
 
     notifyAboutStateChanged();
-
-    m_interaction->checkAndShowError();
 }
 
 void NotationNoteInput::setDuration(DurationType duration)
@@ -599,8 +641,6 @@ Ret NotationNoteInput::putNote(const PointF& pos, bool replace, bool insert)
     notifyNoteAddedChanged();
     notifyAboutStateChanged();
 
-    m_interaction->checkAndShowError();
-
     return ret;
 }
 
@@ -618,8 +658,6 @@ void NotationNoteInput::removeNote(const PointF& pos)
     apply();
 
     notifyAboutStateChanged();
-
-    m_interaction->checkAndShowError();
 }
 
 void NotationNoteInput::setInputNote(const NoteInputParams& params)
@@ -743,8 +781,6 @@ void NotationNoteInput::setAccidental(AccidentalType accidentalType)
     EditNote::toggleAccidental(score(), accidentalType);
 
     notifyAboutStateChanged();
-
-    m_interaction->checkAndShowError();
 }
 
 void NotationNoteInput::setArticulation(SymbolId articulationSymbolId)
@@ -758,8 +794,6 @@ void NotationNoteInput::setArticulation(SymbolId articulationSymbolId)
     inputState.setArticulationIds(articulations);
 
     notifyAboutStateChanged();
-
-    m_interaction->checkAndShowError();
 }
 
 void NotationNoteInput::setDrumNote(int note)
@@ -802,50 +836,71 @@ void NotationNoteInput::setCurrentTrack(track_idx_t trackIndex)
     notifyAboutStateChanged();
 }
 
+Ret NotationNoteInput::canAddTuplet() const
+{
+    if (score()->inputState().usingNoteEntryMethod(NoteEntryMethod::TIMEWISE)
+        && NoteInput::insertTupletRemovesMeasureRepeat(score())) {
+        return make_ret(notation::Err::NoteInputRemovesMeasureRepeat);
+    }
+
+    return make_ok();
+}
+
 void NotationNoteInput::addTuplet(const TupletOptions& options)
 {
     TRACEFUNC;
 
     const InputState& inputState = score()->inputState();
 
+    // Insert input inserts the tuplet's time, so it needn't fit where the input position is
+    if (inputState.usingNoteEntryMethod(NoteEntryMethod::TIMEWISE)) {
+        m_interaction->hideShadowNote();
+        transaction(TranslatableString("undoableAction", "Add tuplet"), [&](Transaction& tx) {
+            if (Tuplet* inserted = NoteInput::insertTuplet(tx, score(), tupletFromOptions(options))) {
+                score()->selectNewTuplet(inserted);
+            }
+        });
+
+        notifyAboutStateChanged();
+        return;
+    }
+
     const bool durationAsSubdivision = options.selectedDurationAs == TupletSelectedDuration::SUBDIVISION;
     if (durationAsSubdivision
         && !score()->canAddTuplet(inputState.segment(), inputState.track(), options.ratio, inputState.duration())) {
-        MScore::setError(MsError::NO_SPACE_FOR_TUPLET);
-        m_interaction->checkAndShowError();
+        m_interaction->showError(EditError::NO_SPACE_FOR_TUPLET);
         return;
     }
 
     if (!durationAsSubdivision && !m_interaction->canAddTupletToSelectedChordRests()) {
-        MScore::setError(MsError::TUPLET_NOTE_VALUE_TOO_SHORT);
-        m_interaction->checkAndShowError();
+        m_interaction->showError(EditError::TUPLET_NOTE_VALUE_TOO_SHORT);
         return;
     }
 
-    startEdit(TranslatableString("undoableAction", "Add tuplet"));
-    score()->expandVoice();
-    ChordRest* chordRest = inputState.cr();
-    if (chordRest) {
+    transaction(TranslatableString("undoableAction", "Add tuplet"), [&](Transaction& tx) {
+        score()->expandVoice();
+        ChordRest* chordRest = inputState.cr();
+        if (!chordRest) {
+            return;
+        }
+
         Tuplet* tuplet = nullptr;
         if (durationAsSubdivision) {
-            tuplet = score()->addTuplet(chordRest, options.ratio, inputState.duration(), options.numberType, options.bracketType);
+            tuplet = score()->addTuplet(tx, chordRest, options.ratio, inputState.duration(), options.numberType, options.bracketType);
         } else {
             Fraction ratio = options.ratio;
             if (options.autoBaseLen) {
                 ratio.setDenominator(Tuplet::computeTupletDenominator(ratio.numerator(), inputState.ticks()));
             }
             score()->changeCRlen(chordRest, inputState.duration());
-            tuplet = score()->addTuplet(chordRest, ratio, options.numberType, options.bracketType);
+            tuplet = score()->addTuplet(tx, chordRest, ratio, options.numberType, options.bracketType);
         }
         if (tuplet) {
             score()->selectNewTuplet(tuplet);
         }
-    }
-    apply();
+    });
 
     notifyAboutStateChanged();
-
-    m_interaction->checkAndShowError();
 }
 
 bool NotationNoteInput::tupletPending() const
@@ -857,25 +912,28 @@ void NotationNoteInput::setPendingTuplet(const TupletOptions& options)
 {
     NoteInputState& is = score()->inputState();
 
-    // the tuplet waits in the voice the next drum goes into
-    NoteInput::useSelectedNoteForRhythm(score());
-    if (const std::optional<voice_idx_t> drumVoice = is.otherDrumVoice()) {
-        is.setVoice(*drumVoice);
+    PendingTuplet pending = tupletFromOptions(options);
+    if (is.usingNoteEntryMethod(NoteEntryMethod::BY_NOTE_NAME)) {
+        // sized by the input duration now
+        if (const muse::Ret ret = NoteInput::setPendingTuplet(score(), pending); !ret) {
+            m_interaction->showError(ret);
+            return;
+        }
+    } else {
+        // the tuplet waits in the voice the next drum goes into
+        NoteInput::useSelectedNoteForRhythm(score());
+        if (const std::optional<voice_idx_t> drumVoice = is.otherDrumVoice()) {
+            is.setVoice(*drumVoice);
+        }
+
+        pending.tick = is.tick();
+        pending.track = is.track();
+        pending.beyondScore = is.beyondScore();
+        is.setPendingTuplet(pending);
     }
 
-    PendingTuplet pending;
-    pending.ratio = options.ratio;
-    pending.numberType = options.numberType;
-    pending.bracketType = options.bracketType;
-    pending.autoBaseLen = options.autoBaseLen;
-    pending.durationAsSubdivision = options.selectedDurationAs == TupletSelectedDuration::SUBDIVISION;
-    pending.tick = is.tick();
-    pending.track = is.track();
-    pending.beyondScore = is.beyondScore();
-    is.setPendingTuplet(pending);
-
     m_tupletWasPending = true;
-    announce(pendingTupletAnnouncement(pending));
+    announce(pendingTupletAnnouncement(*is.pendingTuplet(), NoteInput::pendingTupletFitsHere(score())));
     notifyAboutStateChanged();
 }
 
@@ -886,11 +944,18 @@ void NotationNoteInput::cancelPendingTuplet()
         return;
     }
 
-    const String announcement = cancelledTupletAnnouncement(*is.pendingTuplet());
-    is.setPendingTuplet(std::nullopt);
+    // the innermost level
+    const PendingTuplet& pending = *is.pendingTuplet();
+    const bool nested = !pending.nested.empty();
+    const String type = Tuplet::typeUserName((nested ? pending.nested.back() : pending).ratio.numerator());
+    NoteInput::cancelPendingTuplet(score());
 
-    m_tupletWasPending = false;
-    announce(announcement);
+    m_tupletWasPending = is.pendingTuplet().has_value();
+    announce(nested
+             //: %1 is a tuplet type in lower case, e.g. "triplet"
+             ? muse::mtrc("notation", "Nested %1 cancelled").arg(type.toLower())
+             //: %1 is a tuplet type, e.g. "Triplet"
+             : muse::mtrc("notation", "%1 cancelled").arg(type));
     notifyAboutStateChanged();
 }
 
@@ -901,7 +966,8 @@ void NotationNoteInput::forgetPendingTuplets()
 
 String NotationNoteInput::pendingTupletInfo() const
 {
-    return tupletPending() ? pendingTupletAnnouncement(*score()->inputState().pendingTuplet()) : String();
+    return tupletPending() ? pendingTupletAnnouncement(*score()->inputState().pendingTuplet(),
+                                                       NoteInput::pendingTupletFitsHere(score())) : String();
 }
 
 // Moving the input position elsewhere cancels a pending tuplet
@@ -910,7 +976,7 @@ void NotationNoteInput::cancelPendingTupletIfMoved()
     NoteInputState& is = score()->inputState();
     if (is.pendingTuplet() && !is.pendingTupletHere()) {
         const String announcement = cancelledTupletAnnouncement(*is.pendingTuplet());
-        is.setPendingTuplet(std::nullopt);
+        NoteInput::cancelPendingTuplet(score(), /*allLevels*/ true);
         m_tupletWasPending = false;
         announce(announcement);
         notifyAboutStateChanged();
@@ -930,7 +996,8 @@ void NotationNoteInput::announcePendingTupletChange()
 {
     const bool pending = tupletPending();
     if (pending && !m_tupletWasPending) {
-        announce(pendingTupletAnnouncement(*score()->inputState().pendingTuplet()));
+        announce(pendingTupletAnnouncement(*score()->inputState().pendingTuplet(),
+                                           NoteInput::pendingTupletFitsHere(score())));
     }
     m_tupletWasPending = pending;
 }
@@ -1101,10 +1168,10 @@ void NotationNoteInput::addTie()
     TRACEFUNC;
 
     // Calls `startEdit` internally
-    EditTie::cmdAddTie(score());
+    const muse::Ret ret = EditTie::cmdAddTie(score());
 
     notifyAboutStateChanged();
-    m_interaction->checkAndShowError();
+    m_interaction->showError(ret);
 }
 
 void NotationNoteInput::addLaissezVib()
@@ -1115,7 +1182,6 @@ void NotationNoteInput::addLaissezVib()
     EditTie::cmdToggleLaissezVib(score());
 
     notifyAboutStateChanged();
-    m_interaction->checkAndShowError();
 }
 
 Notification NotationNoteInput::noteAdded() const
@@ -1138,6 +1204,17 @@ Score* NotationNoteInput::score() const
     return m_getScore->score();
 }
 
+void NotationNoteInput::transaction(const muse::TranslatableString& actionName, std::function<void(mu::engraving::Transaction&)> func)
+{
+    const muse::Ret ret = m_undoStack->transaction(actionName, func);
+
+    m_interaction->showError(ret);
+
+    if (ChordRest* chordRest = score()->inputState().cr()) {
+        m_interaction->showItem(chordRest);
+    }
+}
+
 void NotationNoteInput::startEdit(const muse::TranslatableString& actionName)
 {
     m_undoStack->prepareChanges(actionName);
@@ -1145,7 +1222,9 @@ void NotationNoteInput::startEdit(const muse::TranslatableString& actionName)
 
 void NotationNoteInput::apply()
 {
-    m_undoStack->commitChanges();
+    const muse::Ret ret = m_undoStack->commitChanges();
+
+    m_interaction->showError(ret);
 
     if (ChordRest* chordRest = score()->inputState().cr()) {
         m_interaction->showItem(chordRest);
@@ -1192,22 +1271,20 @@ void NotationNoteInput::doubleNoteInputDuration()
 {
     TRACEFUNC;
 
-    startEdit(TranslatableString("undoableAction", "Double note input duration"));
-    NoteInput::increaseDuration(score()->transactionManager()->currentOrDummyTransaction(), score());
-    apply();
+    transaction(TranslatableString("undoableAction", "Double note input duration"), [&](Transaction& tx) {
+        NoteInput::increaseDuration(tx, score());
+    });
 
     notifyAboutStateChanged();
-    m_interaction->checkAndShowError();
 }
 
 void NotationNoteInput::halveNoteInputDuration()
 {
     TRACEFUNC;
 
-    startEdit(TranslatableString("undoableAction", "Halve note input duration"));
-    NoteInput::decreaseDuration(score()->transactionManager()->currentOrDummyTransaction(), score());
-    apply();
+    transaction(TranslatableString("undoableAction", "Halve note input duration"), [&](Transaction& tx) {
+        NoteInput::decreaseDuration(tx, score());
+    });
 
     notifyAboutStateChanged();
-    m_interaction->checkAndShowError();
 }

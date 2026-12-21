@@ -93,11 +93,11 @@ void AppMenuModel::setupConnections()
 MenuItem* AppMenuModel::makeFileMenu()
 {
     MenuItemList fileItems {
-        makeMenuItem(PROJECT_OPEN_COMMAND),
+        makeMenuItem(OpenCommand::id),
         makeSeparator(),
-        makeMenuItem(PROJECT_SAVE_COMMAND),
+        makeMenuItem(SaveCommand::id),
         makeSeparator(),
-        makeMenuItem(PROJECT_EXPORT_COMMAND)
+        makeMenuItem(ExportCommand::id)
     };
 
     return makeMenu(TranslatableString("appshell/menu/file", "&File"), fileItems, "menu-file");
@@ -119,7 +119,7 @@ MenuItem* AppMenuModel::makeEditMenu()
         makeSeparator(),
         makeMenuItem(SelectAllCommand::id),
         makeMenuItem(SelectSectionCommand::id),
-        makeMenuItem(SHOW_SEARCH_COMMAND)
+        makeMenuItem(ShowSearchCommand::id)
     };
 
     return makeMenu(TranslatableString("appshell/menu/edit", "&Edit"), editItems, "menu-edit");
@@ -128,7 +128,7 @@ MenuItem* AppMenuModel::makeEditMenu()
 MenuItem* AppMenuModel::makeViewMenu()
 {
     MenuItemList viewItems {
-        makeMenuItem(TOGGLE_MASTER_PALETTE_COMMAND),
+        makeMenuItem(ToggleMasterPaletteCommand::id),
         makeSeparator(),
         makeMenu(TranslatableString("appshell/menu/view", "&Show"), {
             makeMenuItem(ShowInvisibleCommand::id),
@@ -146,11 +146,11 @@ MenuItem* AppMenuModel::makeViewMenu()
 MenuItem* AppMenuModel::makeDiagnosticsMenu()
 {
     MenuItemList items {
-        makeMenuItem(DIAGNOSTICS_SHOW_RCOMMANDS_COMMAND),
+        makeMenuItem(ShowRCommandsCommand::id),
         makeMenu(TranslatableString("appshell/menu/diagnostics", "&Engraving"), {
-            makeMenuItem(DIAGNOSTICS_SHOW_ENGRAVING_ELEMENTS_COMMAND),
-            makeMenuItem(DIAGNOSTICS_SHOW_ENGRAVING_UNDOSTACK_COMMAND),
-            makeMenuItem(DIAGNOSTICS_SHOW_ENGRAVING_STYLE_COMMAND),
+            makeMenuItem(ShowEngravingElementsCommand::id),
+            makeMenuItem(ShowEngravingUndoStackCommand::id),
+            makeMenuItem(ShowEngravingStyleCommand::id),
             makeSeparator(),
             makeMenuItem(SHOW_ELEMENT_BOUNDING_RECTS_COMMAND),
             makeMenuItem(COLOR_ELEMENT_SHAPES_COMMAND),
@@ -164,7 +164,7 @@ MenuItem* AppMenuModel::makeDiagnosticsMenu()
             makeMenuItem(MARK_EMPTY_STAFF_COMMAND),
             makeMenuItem(SHOW_ORIGIN_AND_COMBINED_COMMAND),
             makeMenuItem(MARK_CORRUPTED_MEASURES_COMMAND),
-            makeMenuItem(CHECK_FOR_SCORE_CORRUPTIONS_COMMAND)
+            makeMenuItem(CheckForScoreCorruptionsCommand::id)
         }, "menu-diagnostics-engraving")
     };
 
@@ -394,7 +394,7 @@ MenuItem* AppMenuModel::makeToolsMenu()
             makeMenuItem(SplitMeasureCommand::id),
             makeMenuItem(JoinMeasuresCommand::id)
         }, "menu-tools-measures"),
-        makeMenuItem(REMOVE_SELECTED_RANGE_COMMAND),
+        makeMenuItem(RemoveSelectedRangeCommand::id),
         makeSeparator(),
         makeMenuItem(SlashFillCommand::id),
         makeMenuItem(SlashRhythmCommand::id),
@@ -411,7 +411,7 @@ MenuItem* AppMenuModel::makeToolsMenu()
         makeMenuItem(ResequenceRehearsalMarksCommand::id),
         makeSeparator(),
         makeMenuItem(CopyLyricsCommand::id),
-        makeMenuItem(REMOVE_EMPTY_TRAILING_MEASURES_COMMAND),
+        makeMenuItem(RemoveEmptyTrailingMeasuresCommand::id),
     };
 
     return makeMenu(TranslatableString("appshell/menu/tools", "&Tools"), toolsItems, "menu-tools");

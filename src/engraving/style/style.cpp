@@ -41,7 +41,6 @@
 
 #include "log.h"
 
-using namespace mu;
 using namespace muse::io;
 using namespace mu::engraving;
 
@@ -248,6 +247,9 @@ bool MStyle::readProperties(XmlReader& e)
             case P_TYPE::MEASURE_NUMBER_PLACEMENT:
                 set(idx, TConv::fromXml(e.readAsciiText(), MeasureNumberPlacement::ABOVE_SYSTEM));
                 break;
+            case P_TYPE::MEASURE_NUMBER_AVOIDANCE:
+                set(idx, TConv::fromXml(e.readAsciiText(), MeasureNumberAvoidance::FIT_IN_GAPS));
+                break;
             case P_TYPE::INSTRUMENT_NAMES_ALIGN:
                 set(idx, TConv::fromXml(e.readAsciiText(), InstrumentNamesAlign::RIGHT_RIGHT));
                 break;
@@ -345,14 +347,17 @@ bool MStyle::readTextStyleValCompat(XmlReader& e)
 
 void MStyle::applyCompatStyleVals(int mscVersion)
 {
-    if (mscVersion < 500) {
+    if (mscVersion < 480) {
         set(Sid::windsNameByGroup, false);
         set(Sid::vocalsNameByGroup, false);
-        set(Sid::maskSlurs, false);
-        set(Sid::maskTies, false);
+        set(Sid::maskSlursOverSignatures, false);
+        set(Sid::maskTiesOverSignatures, false);
         set(Sid::dashBarWidth, value(Sid::barWidth));
         set(Sid::lyricsStackingOrder, int(LyricsStackingOrder::LYRICS_AFTER_PEDALS));
+        set(Sid::lyricsMoveVersesTogether, false);
         set(Sid::bendAlign, Align(AlignH::LEFT, AlignV::TOP));  // pre-5.0 this had no effect but was set incorrectly
+        set(Sid::measureNumberAvoidance, MeasureNumberAvoidance::MOVE_CLEAR);
+        compat::CompatUtils::setOversizedNoteheads480(*this);
     }
 
     if (mscVersion < 470) {
@@ -648,8 +653,22 @@ void MStyle::read(XmlReader& e, compat::ReadChordListHook* readChordListHook, in
                    || tag == "letRingBeginTextOffset"
                    || tag == "palmMuteBeginTextOffset"
                    || tag == "defaultFontSpatiumDependent"
-                   || tag == "usePre_3_6_defaults") {
+                   || tag == "usePre_3_6_defaults"
+                   || tag == "voltaY"
+                   || tag == "minStaffSizeForAutoStems"
+                   || tag == "smallStaffStemDirection"
+                   || tag == "repeatsMusicalSymbolsScale"
+                   || tag == "autoplaceVerticalAlignRange"
+                   || tag == "preferSameStringForTranspose"
+                   || tag == "stemLengthSmall") {
             e.skipCurrentElement(); // obsolete
+        } else if (tag == "timesigScale") { // renamed in 4.5
+            const ScaleF scale(e.doubleAttribute("w", 1.0), e.doubleAttribute("h", 1.0));
+            set(Sid::timeSigNormalScale, scale);
+            set(Sid::timeSigNormalScaleLock, muse::RealIsEqual(scale.width(), scale.height()));
+            e.readText();
+        } else if (tag == "headerSlurTieDistance") { // renamed in 4.4
+            set(Sid::headerToLineStartDistance, Spatium(e.readDouble()));
         } else if (tag == "articulationAnchorDefault" && mscVersion < 410) {
             set(Sid::articulationAnchorDefault, (int)compat::CompatUtils::translateToNewArticulationAnchor(e.readInt()));
         } else if (tag == "articulationAnchorLuteFingering" && mscVersion < 410) {
@@ -808,6 +827,8 @@ void MStyle::save(XmlWriter& xml, bool optimize)
             xml.tag(st.xmlName, TConv::toXml(value(idx).value<RepeatPlayCountPreset>()));
         } else if (P_TYPE::MEASURE_NUMBER_PLACEMENT == type) {
             xml.tag(st.xmlName, TConv::toXml(value(idx).value<MeasureNumberPlacement>()));
+        } else if (P_TYPE::MEASURE_NUMBER_AVOIDANCE == type) {
+            xml.tag(st.xmlName, TConv::toXml(value(idx).value<MeasureNumberAvoidance>()));
         } else if (P_TYPE::INSTRUMENT_NAMES_ALIGN == type) {
             xml.tag(st.xmlName, TConv::toXml(value(idx).value<InstrumentNamesAlign>()));
         } else if (P_TYPE::INSTRUMENT_NAMES_FORMAT == type) {

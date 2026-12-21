@@ -42,7 +42,7 @@
 #include "notation/inotationundostack.h"
 #include "notation/internal/notation.h"
 #include "notation/tests/mocks/notationconfigurationmock.h"
-#include "notationscene/tests/mocks/selectinstrumentsscenariomock.h"
+#include "notation/tests/mocks/selectinstrumentsscenariomock.h"
 
 using namespace ::testing;
 using namespace muse;
@@ -50,7 +50,7 @@ using namespace mu::engraving;
 using namespace mu::notation;
 
 namespace {
-const String TEST_SCORE_PATH(u"data/test.mscx");
+const muse::io::path_t TEST_SCORE_PATH("data/test.mscx");
 const std::string TEST_MODULE("notation_utests");
 const modularity::IoCID TEST_CONTEXT_ID = 1;
 }
@@ -276,7 +276,7 @@ TEST_F(Notation_NotationInteractionTests, DropInstrumentChange_WithTheChosenInst
     //! [WHEN] It is dropped with the chosen instrument
     const InstrumentTemplate* flute = searchTemplate(u"flute");
     ASSERT_TRUE(flute);
-    EXPECT_TRUE(m_notation->interaction()->dropSingle(PointF(), mu::engraving::NoModifier, *flute));
+    EXPECT_TRUE(m_notation->interaction()->dropSingle(PointF(), mu::notation::NoModifier, *flute));
     m_notation->interaction()->endDrop();
 
     //! [THEN] The instrument change to that instrument is added
@@ -377,4 +377,38 @@ TEST_F(Notation_NotationInteractionTests, SwapSelection_PasteChangesTheSelection
     ASSERT_TRUE(swapped.hasFormat(originalType));
     EXPECT_EQ(swapped.data(originalType), originalData);
     EXPECT_EQ(swapped.formats().size(), 1u);
+}
+
+TEST_F(Notation_NotationInteractionTests, ChangeLeadingSpace_NoteSelected)
+{
+    //! [GIVEN] A note is selected, its segment has no leading space
+    Segment* segment = score()->firstMeasure()->first(SegmentType::ChordRest);
+    ASSERT_TRUE(segment->element(0)->isChord());
+    m_notation->interaction()->select({ toChord(segment->element(0))->upNote() }, SelectType::SINGLE);
+    ASSERT_EQ(segment->extraLeadingSpace(), 0.0_sp);
+
+    //! [WHEN] Increasing the leading space twice
+    EXPECT_TRUE(m_notation->interaction()->changeLeadingSpace(MoveDirection::Right, false));
+    EXPECT_TRUE(m_notation->interaction()->changeLeadingSpace(MoveDirection::Right, false));
+
+    //! [THEN] The leading space of its segment grows by a nudge step each time
+    EXPECT_EQ(segment->extraLeadingSpace(), Spatium(2 * MScore::nudgeStep));
+
+    //! [WHEN] Decreasing it quickly
+    EXPECT_TRUE(m_notation->interaction()->changeLeadingSpace(MoveDirection::Left, true));
+
+    //! [THEN] It can go below zero, to tighten the spacing
+    EXPECT_EQ(segment->extraLeadingSpace(), Spatium(2 * MScore::nudgeStep - MScore::nudgeStep10));
+
+    //! [THEN] Each change is undone on its own
+    m_notation->undoStack()->undo(nullptr);
+    EXPECT_EQ(segment->extraLeadingSpace(), Spatium(2 * MScore::nudgeStep));
+}
+
+TEST_F(Notation_NotationInteractionTests, ChangeLeadingSpace_NothingSelected)
+{
+    m_notation->interaction()->clearSelection();
+
+    EXPECT_FALSE(m_notation->interaction()->changeLeadingSpace(MoveDirection::Right, false));
+    EXPECT_FALSE(m_notation->undoStack()->canUndo());
 }

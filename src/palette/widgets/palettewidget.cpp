@@ -67,7 +67,6 @@
 
 #include "log.h"
 
-using namespace mu;
 using namespace muse;
 using namespace muse::io;
 using namespace mu::palette;
@@ -202,6 +201,10 @@ PaletteCellPtr PaletteWidget::appendActionIcon(mu::engraving::ActionIconType typ
 void PaletteWidget::clear()
 {
     m_palette->clear();
+
+    setFixedHeight(heightForWidth(width()));
+    updateGeometry();
+    update();
 }
 
 // ====================================================

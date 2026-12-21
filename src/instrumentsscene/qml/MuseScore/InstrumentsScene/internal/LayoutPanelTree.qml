@@ -23,6 +23,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQml.Models
 
 import Muse.Ui
 import Muse.UiComponents
@@ -34,37 +35,12 @@ Item {
 
     required property LayoutPanelTreeModel model
 
-    property NavigationSection navigationSection: null
-    property int navigationOrder: 0
+    property alias navigationSection: treeNavigationPanel.section
+    property alias navigationOrder: treeNavigationPanel.order
 
     property int sideMargin: 0
 
-    function expandCollapseAll(expand) {
-        let groups = Object.assign({}, prv.expandedGroups)
-
-        for (let i = 0; i < root.model.rowCount(); ++i) {
-            const modelIndex = root.model.index(i, 0)
-            const item = root.model.modelIndexToItem(modelIndex)
-            if (!item.isExpandable) {
-                continue
-            }
-
-            if (item.type === LayoutPanelItemType.SHARED_PART) {
-                groups[item.id] = expand
-                continue
-            }
-
-            const row = layoutPanelTreeView.rowAtIndex(modelIndex)
-            if (expand) {
-                layoutPanelTreeView.expand(row)
-            } else {
-                layoutPanelTreeView.collapse(row)
-            }
-        }
-
-        prv.expandedGroups = groups
-        layoutPanelTreeView.forceLayout()
-    }
+    readonly property alias contentHeight: layoutPanelTreeView.contentHeight
 
     QtObject {
         id: prv
@@ -72,145 +48,67 @@ Item {
         property string currentItemNavigationName: ""
         property bool isPopupOpened: false
 
-        readonly property int cardRadius: 3
-        readonly property int rowContentHeight: 30
-
-        property LayoutPanelCard pressedDelegate: null
-
-        property AbstractLayoutPanelTreeItem draggedItem: null
-        property var draggedIndex: null
-        property int draggedDepth: 0
+        property LayoutPanelRowDelegate pressedDelegate: null
         property real dragStartY: 0
 
-        property int focusedRow: -1
-        property int focusedColumn: -1
-        property bool focusedHighlight: false
-
-        property var expandedGroups: ({})
-
-        // Rows clear it only if it's still theirs, as enter/leave can come in either order
-        property LayoutPanelTreeDelegate hoveredGroupRow: null
-        property PartTreeItem pressedGroupHeader: null
-
-        //! NOTE Only combined groups can be collapsed
-        function isGroupCollapsed(part) {
-            const header = part?.sharedGroupHeader ?? null
-            return Boolean(header) && header.isEnabled && !prv.expandedGroups[header.id]
-        }
-
-        function setExpanded(delegate, expand) {
-            if (treeNavigationPanel.active) {
-                const navigation = prv.findNavigation(delegate, function(nav) { return nav.active })
-                if (navigation) {
-                    prv.focusedRow = delegate.row
-                    prv.focusedColumn = navigation.column
-                    prv.focusedHighlight = navigation.highlight
-                }
-            }
-
-            if (delegate.type === LayoutPanelItemType.SHARED_PART) {
-                let groups = Object.assign({}, prv.expandedGroups)
-                groups[delegate.item.id] = expand
-                prv.expandedGroups = groups
-
-                layoutPanelTreeView.forceLayout()
+        function updateHoveredItem() {
+            if (!treeHover.hovered) {
+                prv.setHoveredItem(null)
+                sharedRowCtx.hoveredGroupHeader = null
                 return
             }
 
-            if (expand) {
-                layoutPanelTreeView.expand(delegate.row)
-            } else {
-                layoutPanelTreeView.collapse(delegate.row)
-            }
+            const position = treeHover.point.position
+            const cell = layoutPanelTreeView.cellAtPosition(position, true)
+            const delegate = layoutPanelTreeView.itemAtCell(cell) as LayoutPanelRowDelegate
+            const delegatePosition = delegate?.mapFromItem(layoutPanelTreeView.contentItem, position)
+            prv.setHoveredItem(delegate?.contentContains(delegatePosition) ? delegate.item : null)
+
+            const groupedDelegate = delegate as LayoutPanelGroupedRowDelegate
+            sharedRowCtx.hoveredGroupHeader = groupedDelegate?.groupHeaderAt(delegatePosition) ?? null
         }
 
-        //! NOTE Expanding or collapsing doesn't move the toggled row
-        function restoreFocus() {
-            const row = prv.focusedRow
-            prv.focusedRow = -1
-            if (row < 0) {
+        function setHoveredItem(item) {
+            if (sharedRowCtx.hoveredItem === item) {
                 return
             }
 
-            const cell = layoutPanelTreeView.itemAtCell(Qt.point(0, row))
-            if (!cell) {
-                return
+            const oldStaff = sharedRowCtx.hoveredItem as StaffTreeItem
+            const oldPart = oldStaff?.parentItem as PartTreeItem
+            if (oldPart && oldPart.hoveredStaffId === oldStaff.id) {
+                oldPart.hoveredStaffId = ""
             }
 
-            const column = prv.focusedColumn
-            const navigation = prv.findNavigation(cell, function(nav) { return nav.column === column })
-            if (navigation) {
-                navigation.requestActive(prv.focusedHighlight)
-            }
-        }
+            sharedRowCtx.hoveredItem = item
 
-        //! NOTE Walks the row's items, so that VisibilityControls' buttons are found too
-        function findNavigation(item, predicate) {
-            const navigation = item.navigation
-            if (navigation && navigation.panel === treeNavigationPanel && predicate(navigation)) {
-                return navigation
-            }
-
-            for (let i = 0; i < item.children.length; ++i) {
-                const found = prv.findNavigation(item.children[i], predicate)
-                if (found) {
-                    return found
-                }
-            }
-
-            return null
-        }
-
-        function releasePressedDelegate() {
-            if (!rowDragHandler.active) {
-                prv.pressedDelegate = null
+            const staff = item as StaffTreeItem
+            const part = staff?.parentItem as PartTreeItem
+            if (part) {
+                part.hoveredStaffId = staff.id
             }
         }
 
         function startDrag() {
-            const delegate = prv.pressedDelegate
-            if (!delegate) {
-                return
-            }
-
-            prv.draggedIndex = delegate.modelIndex
-            prv.draggedDepth = delegate.depth
-            prv.dragStartY = delegate.mapToItem(layoutPanelTreeView.contentItem, 0, 0).y
-            prv.draggedItem = delegate.item
-
-            root.model.startActiveDrag()
-
-            if (delegate.isExpanded) {
-                layoutPanelTreeView.collapse(delegate.row)
+            if (prv.pressedDelegate) {
+                prv.dragStartY = prv.pressedDelegate.mapToItem(layoutPanelTreeView.contentItem, 0, prv.pressedDelegate.topInset).y
+                root.model.startActiveDrag(prv.modelIndex(prv.pressedDelegate.row))
             }
         }
 
-        function endDrag() {
-            const wasDragging = Boolean(prv.draggedItem)
-
-            prv.draggedItem = null
-            prv.draggedIndex = null
-            prv.pressedDelegate = null
-
-            if (wasDragging) {
-                root.model.endActiveDrag()
-            }
+        function modelIndex(row) {
+            return layoutPanelTreeView.index(row, 0)
         }
 
-        function cancelDrag() {
-            prv.draggedItem = null
-            prv.draggedIndex = null
-        }
-
-        function moveDraggedItem(targetIndex) {
-            const sourceIndex = prv.draggedIndex
-            if (!sourceIndex || sourceIndex.row < 0 || targetIndex.row < 0) {
-                return
+        function delegateFor(type) {
+            switch (type) {
+            case LayoutPanelItemType.SYSTEM_OBJECTS_LAYER: return systemObjectsDelegateComp
+            case LayoutPanelItemType.SHARED_PART: return sharedGroupDelegateComp
+            case LayoutPanelItemType.PART: return partDelegateComp
+            case LayoutPanelItemType.STAFF: return staffDelegateComp
+            case LayoutPanelItemType.CONTROL_ADD_STAFF: return addStaffDelegateComp
             }
 
-            if (root.model.moveRows(sourceIndex.parent, sourceIndex.row, 1, targetIndex.parent, targetIndex.row)) {
-                prv.draggedIndex = root.model.index(targetIndex.row, 0, targetIndex.parent)
-            }
+            return null
         }
     }
 
@@ -218,10 +116,8 @@ Item {
         id: treeNavigationPanel
 
         name: "LayoutPanelTree"
-        section: root.navigationSection
         direction: NavigationPanel.Both
         enabled: root.enabled && root.visible
-        order: root.navigationOrder
 
         onNavigationEvent: function(event) {
             if (event.type === NavigationEvent.AboutActive) {
@@ -242,21 +138,37 @@ Item {
             if (rowDragHandler.active) {
                 prv.startDrag()
             } else {
-                prv.endDrag()
+                prv.pressedDelegate = null
+                root.model.endActiveDrag()
             }
         }
+    }
+
+    StyledMenuLoader {
+        id: rowContextMenu
+
+        menuAnchorItem: root.Window.window?.contentItem ?? null
+
+        onHandleMenuItem: function(itemId) {
+            root.model.handleRowContextMenuItem(itemId)
+        }
+    }
+
+    // Shared by all rows; moves onto the clicked cog
+    LayoutPanelItemSettingsPopup {
+        id: settingsPopup
     }
 
     Connections {
         target: root.model
 
-        function onModelAboutToBeReset() {
-            prv.cancelDrag()
-        }
-
-        //! NOTE Combining a group on or off changes no rows, so the view isn't relaid out by itself
-        function onSharedGroupEnabledChanged() {
-            Qt.callLater(layoutPanelTreeView.forceLayout)
+        function onExpandedChanged(index, expanded) {
+            const row = layoutPanelTreeView.rowAtIndex(index)
+            if (expanded) {
+                layoutPanelTreeView.expand(row)
+            } else {
+                layoutPanelTreeView.collapse(row)
+            }
         }
     }
 
@@ -265,25 +177,24 @@ Item {
 
         anchors.fill: parent
 
-        interactive: !prv.pressedDelegate && !rowDragHandler.active && !prv.isPopupOpened
+        interactive: !prv.pressedDelegate && !rowDragHandler.active && !prv.isPopupOpened && !settingsPopup.isOpened
 
         model: root.model
 
         onLayoutChanged: {
-            prv.restoreFocus()
+            root.model.restoreNavigation()
+            prv.updateHoveredItem()
+        }
+
+        HoverHandler {
+            id: treeHover
+
+            onPointChanged: prv.updateHoveredItem()
+            onHoveredChanged: prv.updateHoveredItem()
         }
 
         columnWidthProvider: function(column) {
             return layoutPanelTreeView.width
-        }
-
-        // 0 hides a collapsed group's instruments and their staves; -1 keeps the delegate's implicitHeight
-        rowHeightProvider: function(row) {
-            const index = layoutPanelTreeView.index(row, 0)
-            const part = root.model.modelIndexToItem(index.parent.valid ? index.parent : index) as PartTreeItem
-            const isMember = Boolean(part) && part.type === LayoutPanelItemType.PART
-
-            return isMember && prv.isGroupCollapsed(part) ? 0 : -1
         }
 
         // Blank space below the last row; sits behind the rows
@@ -295,87 +206,186 @@ Item {
             onClicked: root.model.clearSelection()
         }
 
-        Loader {
-            id: draggedItemLoader
+        LayoutPanelDragPreview {
+            id: dragPreview
 
-            active: Boolean(prv.draggedItem)
+            readonly property int inset: root.sideMargin - dragPreview.padding
 
-            width: layoutPanelTreeView.width
-            height: prv.rowContentHeight
-            y: prv.dragStartY + rowDragHandler.centroid.position.y - rowDragHandler.centroid.pressPosition.y
+            rowContext: sharedRowCtx
+            delegateFor: prv.delegateFor
+
+            x: dragPreview.inset
+            width: layoutPanelTreeView.width - 2 * dragPreview.inset
+            height: sharedRowCtx.contentHeight + 2 * dragPreview.padding
+            y: prv.dragStartY - dragPreview.padding + rowDragHandler.centroid.position.y - rowDragHandler.centroid.pressPosition.y
             z: 2 // above the rows
 
-            Drag.active: rowDragHandler.active
-            Drag.source: draggedItemLoader
-            Drag.hotSpot.x: draggedItemLoader.width / 2
-            Drag.hotSpot.y: draggedItemLoader.height / 2
-
-            sourceComponent: LayoutPanelCard {
-                treeView: layoutPanelTreeView
-                item: prv.draggedItem
-                modelIndex: prv.draggedIndex
-                row: -1
-                depth: prv.draggedDepth
-                isExpanded: false
-                isDragged: true
-
-                sideMargin: root.sideMargin
-                cardRadius: prv.cardRadius
-
-                navigation.enabled: false
-            }
+            // Not rowDragHandler.active: rows must exit after endActiveDrag()
+            Drag.active: Boolean(sharedRowCtx.draggedItem)
+            Drag.source: dragPreview
+            Drag.hotSpot.x: dragPreview.width / 2
+            Drag.hotSpot.y: dragPreview.height / 2
         }
 
-        delegate: LayoutPanelTreeDelegate {
-            id: treeDelegate
+        // A pool per type, so recycled rows keep their content
+        delegate: DelegateChooser {
+            role: "itemType"
 
-            treeModel: root.model
-            navigationPanel: treeNavigationPanel
+            DelegateChoice {
+                roleValue: LayoutPanelItemType.SYSTEM_OBJECTS_LAYER
+                delegate: systemObjectsDelegateComp
+            }
 
-            draggedItem: prv.draggedItem
-            isGroupCollapsed: prv.isGroupCollapsed(treeDelegate.item as PartTreeItem)
-            hoveredGroupHeader: prv.hoveredGroupRow?.groupHeader ?? null
-            pressedGroupHeader: prv.pressedGroupHeader
+            DelegateChoice {
+                roleValue: LayoutPanelItemType.SHARED_PART
+                delegate: sharedGroupDelegateComp
+            }
 
-            sideMargin: root.sideMargin
-            cardRadius: prv.cardRadius
-            cardHeight: prv.rowContentHeight
+            DelegateChoice {
+                roleValue: LayoutPanelItemType.PART
+                delegate: partDelegateComp
+            }
 
-            onGroupHoverChanged: function(hovered) {
-                if (hovered) {
-                    prv.hoveredGroupRow = treeDelegate
-                } else if (prv.hoveredGroupRow === treeDelegate) {
-                    prv.hoveredGroupRow = null
+            DelegateChoice {
+                roleValue: LayoutPanelItemType.STAFF
+                delegate: staffDelegateComp
+            }
+
+            DelegateChoice {
+                roleValue: LayoutPanelItemType.CONTROL_ADD_STAFF
+                delegate: addStaffDelegateComp
+            }
+        }
+    }
+
+    Component {
+        id: systemObjectsDelegateComp
+        LayoutPanelSystemObjectsDelegate { rowContext: sharedRowCtx }
+    }
+
+    Component {
+        id: sharedGroupDelegateComp
+
+        LayoutPanelSharedGroupDelegate {
+            id: sharedGroupDelegate
+
+            rowContext: sharedRowCtx
+            isStaveSharingEnabled: root.model.isStaveSharingEnabled
+
+            onCombinedRequested: function(combined) {
+                if (sharedGroupDelegate.isSelected) {
+                    root.model.setSelectedSharedGroupsCombined(combined)
+                    return
                 }
+
+                root.model.setSharedGroupCombined(prv.modelIndex(sharedGroupDelegate.row), combined)
             }
 
-            onGroupPressChanged: function(pressed) {
-                prv.pressedGroupHeader = pressed ? treeDelegate.groupHeader : null
+            onUngroupRequested: {
+                Qt.callLater(root.model.ungroupSharedGroup, sharedGroupDelegate.item.id)
             }
 
-            onCardPressed: function(card) {
-                prv.pressedDelegate = card
-            }
-
-            onCardReleased: {
-                Qt.callLater(prv.releasePressedDelegate)
-            }
-
-            onExpandRequested: function(card, expand) {
-                prv.setExpanded(card, expand)
-            }
-
-            onPopupOpenedChanged: function(opened) {
+            onMenuOpenedChanged: function(opened) {
                 prv.isPopupOpened = opened
             }
+        }
+    }
 
-            onNavigationActivated: function(name) {
-                prv.currentItemNavigationName = name
+    Component {
+        id: partDelegateComp
+        LayoutPanelPartDelegate { rowContext: sharedRowCtx }
+    }
+
+    Component {
+        id: staffDelegateComp
+        LayoutPanelStaffDelegate { rowContext: sharedRowCtx }
+    }
+
+    Component {
+        id: addStaffDelegateComp
+        LayoutPanelAddStaffDelegate { rowContext: sharedRowCtx }
+    }
+
+    LayoutPanelRowContext {
+        id: sharedRowCtx
+
+        navigationPanel: treeNavigationPanel
+        sideMargin: root.sideMargin
+
+        draggedItem: root.model.draggedItem
+        dropTarget: root.model.dropTarget
+        pressedItem: prv.pressedDelegate?.item ?? null
+        settingsItem: settingsPopup.openedItem
+
+        onRowPressed: function(delegate) {
+            prv.pressedDelegate = delegate
+        }
+
+        // Also on drag start; the drag clears pressedDelegate itself
+        onRowReleased: {
+            Qt.callLater(function() {
+                if (!rowDragHandler.active) {
+                    prv.pressedDelegate = null
+                }
+            })
+        }
+
+        onSelectRequested: function(delegate, extend) {
+            root.model.selectRow(prv.modelIndex(delegate.row), extend)
+        }
+
+        onClearSelectionRequested: {
+            root.model.clearSelection()
+        }
+
+        onRemoveSelectedRowsRequested: {
+            root.model.removeSelectedRows()
+        }
+
+        onVisibilityRequested: function(delegate, visible) {
+            if (delegate.isSelected) {
+                root.model.changeVisibilityOfSelectedRows(visible)
+                return
             }
 
-            onDropRequested: {
-                Qt.callLater(prv.moveDraggedItem, treeDelegate.modelIndex)
+            root.model.changeVisibility(prv.modelIndex(delegate.row), visible)
+        }
+
+        onExpandRequested: function(delegate, expand) {
+            root.model.setExpanded(prv.modelIndex(delegate.row), expand)
+        }
+
+        onSettingsRequested: function(delegate, button) {
+            settingsPopup.toggle(delegate.item, button)
+        }
+
+        onNavigationActivated: function(delegate, name) {
+            prv.currentItemNavigationName = name
+            layoutPanelTreeView.positionViewAtRow(delegate.row, TableView.Contain)
+        }
+
+        onDragMoved: function(delegate, position) {
+            root.model.dragEnter(prv.modelIndex(delegate.row), position)
+        }
+
+        onDragLeft: function(delegate) {
+            root.model.dragLeave(prv.modelIndex(delegate.row))
+        }
+
+        onContextMenuRequested: function(delegate, x, y) {
+            if (delegate.isSelectable && !delegate.isSelected) {
+                root.model.selectRow(prv.modelIndex(delegate.row))
             }
+
+            const pos = delegate.mapToItem(root, x, y)
+
+            // Once the click is handled
+            Qt.callLater(function() {
+                const items = root.model.rowContextMenuItems()
+                if (items.length > 0) {
+                    rowContextMenu.open(items, pos.x, pos.y)
+                }
+            })
         }
     }
 }

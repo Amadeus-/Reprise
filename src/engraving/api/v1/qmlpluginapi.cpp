@@ -257,7 +257,7 @@ PluginAPI::PluginAPI(const muse::modularity::ContextPtr& ctx)
 apiv1::Score* PluginAPI::curScore() const
 {
     if (currentScore()) {
-        return wrap<apiv1::Score>(currentScore(), Ownership::SCORE);
+        return wrap<apiv1::Score>(currentScore());
     }
 
     return nullptr;
@@ -324,7 +324,7 @@ apiv1::Score* PluginAPI::readScore(const QString& name, bool noninteractive)
 
     mu::engraving::Score* score = helper()->readScore(name);
     if (score) {
-        return wrap<apiv1::Score>(score, Ownership::SCORE);
+        return wrap<apiv1::Score>(score);
     }
     return nullptr;
 }
@@ -376,7 +376,7 @@ apiv1::EngravingItem* PluginAPI::newElement(int elementType)
 
     const ElementType type = ElementType(elementType);
     mu::engraving::EngravingItem* e = Factory::createItem(type, score->dummy());
-    return wrap(e, Ownership::PLUGIN);
+    return wrap(e, false);
 }
 
 //---------------------------------------------------------
@@ -417,7 +417,7 @@ apiv1::Score* PluginAPI::newScore(const QString& /*name*/, const QString& part, 
     qApp->processEvents();
     Q_ASSERT(currentScore() == score);
     score->startCmd(TranslatableString("undoableAction", "New score"));
-    return wrap<Score>(score, Ownership::SCORE);
+    return wrap<Score>(score);
 }
 
 void PluginAPI::cmd(const QString& s)
@@ -431,12 +431,31 @@ void PluginAPI::cmd(const QString& s)
         { "paste-double", notation::PasteDoubleCommand::id },
         { "select-all", notation::SelectAllCommand::id },
         { "delete", notation::DeleteCommand::id },
-        { "next-chord", notation::MOVE_RIGHT_COMMAND },
-        { "prev-chord", notation::MOVE_LEFT_COMMAND },
-        { "prev-measure", notation::MOVE_LEFT_QUICKLY_COMMAND }
+        { "next-chord", notation::MoveRightCommand::id },
+        { "prev-chord", notation::MoveLeftCommand::id },
+        { "prev-measure", notation::MoveLeftQuicklyCommand::id }
     };
 
-    commandDispatcher()->dispatch(COMPAT_CMD_MAP.value(s, muse::rcommand::Command(s.toStdString())));
+    auto it = COMPAT_CMD_MAP.constFind(s);
+    if (it != COMPAT_CMD_MAP.cend()) {
+        commandDispatcher()->dispatch(it.value());
+        return;
+    }
+
+    const std::string code = s.toStdString();
+    const muse::rcommand::Command command(code);
+    if (command.scheme() == muse::rcommand::COMMAND_SCHEME) {
+        commandDispatcher()->dispatch(command);
+        return;
+    }
+
+    std::optional<muse::rcommand::CompatAction> action = compatActionsMapping()->compatAction(code);
+    if (!action) {
+        LOGW() << "Unknown command: " << code;
+        return;
+    }
+
+    commandDispatcher()->dispatch(action->command);
 }
 
 void PluginAPI::openLog(const QString&)

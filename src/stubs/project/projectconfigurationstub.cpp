@@ -292,6 +292,11 @@ QUrl ProjectConfigurationStub::supportForumUrl() const
     return QUrl();
 }
 
+QUrl ProjectConfigurationStub::dotComUrl(const QString&) const
+{
+    return QUrl();
+}
+
 QUrl ProjectConfigurationStub::dotComBugReportUrl() const
 {
     return QUrl();
@@ -356,6 +361,11 @@ muse::async::Channel<int> ProjectConfigurationStub::numberOfSavesToGenerateAudio
 }
 
 muse::io::path_t ProjectConfigurationStub::temporaryMp3FilePathTemplate() const
+{
+    return muse::io::path_t();
+}
+
+muse::io::path_t ProjectConfigurationStub::temporaryDownloadedFilePathTemplate(const std::string&) const
 {
     return muse::io::path_t();
 }

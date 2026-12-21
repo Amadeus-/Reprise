@@ -25,17 +25,22 @@ target_sources(notationscene PRIVATE
     notationscenemodule.h
 
     inotationsceneconfiguration.h
-    iselectinstrumentscenario.h
+
+    notationmenus.h
 
     internal/notationsceneconfiguration.cpp
     internal/notationsceneconfiguration.h
     internal/midiinputoutputcontroller.cpp
     internal/midiinputoutputcontroller.h
+    internal/notationsceneactioncontroller.cpp
+    internal/notationsceneactioncontroller.h
     internal/qt/qtclipboard.cpp
     internal/qt/qtclipboard.h
     internal/qt/qtconvert.h
     internal/notationviewconfiguration.cpp
     internal/notationviewconfiguration.h
+    internal/notationviewplayback.cpp
+    internal/notationviewplayback.h
     internal/wallpaperloader.h
 
     utilities/engravingitempreviewpainter.cpp

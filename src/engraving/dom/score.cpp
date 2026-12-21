@@ -48,6 +48,8 @@
 #include "editing/transpose.h"
 #include "editing/editstaffbrackets.h"
 
+#include "infrastructure/smufl.h"
+
 #include "rendering/iscorerenderer.h"
 
 #include "style/style.h"
@@ -121,7 +123,6 @@
 
 #include "log.h"
 
-using namespace mu;
 using namespace muse;
 using namespace mu::engraving;
 
@@ -1066,7 +1067,7 @@ void Score::spatiumChanged(double oldValue, double newValue)
     for (Staff* staff : m_staves) {
         staff->spatiumChanged(oldValue, newValue);
     }
-    m_layoutOptions.noteHeadWidth = m_engravingFont->width(SymId::noteheadBlack, newValue / style().defaultSpatium());
+    m_layoutOptions.noteHeadWidth = m_engravingFont->width(resolveSym(SymId::noteheadBlack), newValue / style().defaultSpatium());
     updatePaddingTables();
 }
 
@@ -1160,6 +1161,7 @@ void Score::addElement(EngravingItem* element)
     case ElementType::VOLTA:
     case ElementType::TRILL:
     case ElementType::VIBRATO:
+    case ElementType::BOXLINE:
     case ElementType::PEDAL:
     case ElementType::TEXTLINE:
     case ElementType::HAIRPIN:
@@ -1356,6 +1358,7 @@ void Score::removeElement(EngravingItem* element)
     case ElementType::VOLTA:
     case ElementType::TRILL:
     case ElementType::VIBRATO:
+    case ElementType::BOXLINE:
     case ElementType::PEDAL:
     case ElementType::LET_RING:
     case ElementType::GRADUAL_TEMPO_CHANGE:
@@ -1634,6 +1637,12 @@ double Score::utick2utime(int tick) const
 int Score::utime2utick(double utime) const
 {
     return tempoTimeline(/*expandRepeats*/ true).utime2utick(utime);
+}
+
+double Score::utickToPlayedTime(int utick, bool expandRepeats) const
+{
+    const int playedTick = expandRepeats ? utick : expandedRepeatList().utick2tick(utick);
+    return tempoTimeline(expandRepeats).utick2utime(playedTick);
 }
 
 const TempoTimeline& Score::tempoTimeline() const
@@ -2368,11 +2377,12 @@ void Score::adjustKeySigs(track_idx_t sidx, track_idx_t eidx, KeyList km)
             if (staff->isDrumStaff(tick)) {
                 continue;
             }
+            Part* part = staff->originPart(tick);
             KeySigEvent key = i->second;
-            Interval v = staff->part()->instrument(tick)->transpose();
+            Interval v = part->instrument(tick)->transpose();
             if (!v.isZero() && !style().styleB(Sid::concertPitch) && !key.isAtonal()) {
                 v.flip();
-                key.setKey(Transpose::transposeKey(key.concertKey(), v, staff->part()->preferSharpFlat()));
+                key.setKey(Transpose::transposeKey(key.concertKey(), v, part->preferSharpFlat()));
             }
             staff->setKey(tick, key);
 
@@ -3810,7 +3820,7 @@ void Score::appendMeasures(int n)
     options.createMeasureRests = false;
 
     for (int i = 0; i < n; ++i) {
-        insertMeasure(ElementType::MEASURE, nullptr, options);
+        insertMeasure(transactionManager()->currentOrDummyTransaction(), ElementType::MEASURE, nullptr, options);
     }
 }
 
@@ -4638,6 +4648,43 @@ void Score::setStyle(const MStyle& s, const bool overlap)
 }
 
 //---------------------------------------------------------
+//   resolveSym
+//---------------------------------------------------------
+
+SymId Score::resolveSym(SymId id) const
+{
+    if (!style().styleB(Sid::oversizedNoteheads) || !m_engravingFont || !m_engravingFont->hasOversizedNoteheadsSupport()) {
+        return id;
+    }
+
+    for (const auto& [regular, oversized] : Smufl::OVERSIZED_NOTEHEADS) {
+        if (id == regular) {
+            return oversized;
+        }
+    }
+
+    return id;
+}
+
+//---------------------------------------------------------
+//   resolveSyms
+//---------------------------------------------------------
+
+SymIdList Score::resolveSyms(const SymIdList& symbols) const
+{
+    if (!style().styleB(Sid::oversizedNoteheads) || !m_engravingFont || !m_engravingFont->hasOversizedNoteheadsSupport()) {
+        return symbols;
+    }
+
+    SymIdList resolved;
+    resolved.reserve(symbols.size());
+    for (SymId id : symbols) {
+        resolved.push_back(resolveSym(id));
+    }
+    return resolved;
+}
+
+//---------------------------------------------------------
 //   getTextStyleUserName
 //---------------------------------------------------------
 
@@ -4995,7 +5042,7 @@ void Score::doLayoutRange(const Fraction& st, const Fraction& et)
     }
 
     m_engravingFont = engravingFonts()->fontByName(style().value(Sid::musicalSymbolFont).value<String>().toStdString());
-    m_layoutOptions.noteHeadWidth = m_engravingFont->width(SymId::noteheadBlack, style().spatium() / style().defaultSpatium());
+    m_layoutOptions.noteHeadWidth = m_engravingFont->width(resolveSym(SymId::noteheadBlack), style().spatium() / style().defaultSpatium());
 
     if (this->cmdState().layoutFlags & LayoutFlag::REBUILD_MIDI_MAPPING) {
         if (this->isMaster()) {

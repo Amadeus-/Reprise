@@ -31,9 +31,10 @@ set(MODULE_TEST_SRC
     ${PROJECT_SOURCE_DIR}/src/notation/tests/mocks/notationselectionmock.h
     ${PROJECT_SOURCE_DIR}/src/notation/tests/mocks/notationstylemock.h
     ${PROJECT_SOURCE_DIR}/src/notation/tests/mocks/notationundostackmock.h
-    ${PROJECT_SOURCE_DIR}/src/notationscene/tests/mocks/selectinstrumentsscenariomock.h
+    ${PROJECT_SOURCE_DIR}/src/notation/tests/mocks/selectinstrumentsscenariomock.h
     ${PROJECT_SOURCE_DIR}/src/project/tests/mocks/projectsessionmock.h
     ${CMAKE_CURRENT_LIST_DIR}/environment.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/layoutpaneltestutils.h
     ${CMAKE_CURRENT_LIST_DIR}/roottreeitem_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/parttreeitem_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/sharedparttreeitem_tests.cpp

@@ -31,6 +31,7 @@
 #include "global/types/translatablestring.h"
 #include "global/types/flags.h"
 
+#include "draw/types/bezier.h"
 #include "draw/types/color.h"
 #include "draw/types/geometry.h"
 #include "draw/types/painterpath.h"
@@ -152,6 +153,8 @@ enum class ElementType : unsigned char {
     GRADUAL_TEMPO_CHANGE_SEGMENT,
     VIBRATO,
     VIBRATO_SEGMENT,
+    BOXLINE,
+    BOXLINE_SEGMENT,
     PALM_MUTE,
     PALM_MUTE_SEGMENT,
     WHAMMY_BAR,
@@ -259,6 +262,8 @@ constexpr bool autoplaceAppliesToType(ElementType type)
     case ElementType::GRADUAL_TEMPO_CHANGE_SEGMENT:
     case ElementType::VIBRATO:
     case ElementType::VIBRATO_SEGMENT:
+    case ElementType::BOXLINE:
+    case ElementType::BOXLINE_SEGMENT:
     case ElementType::PALM_MUTE:
     case ElementType::PALM_MUTE_SEGMENT:
     case ElementType::WHAMMY_BAR:
@@ -386,6 +391,7 @@ using PainterPath = muse::draw::PainterPath; // P_TYPE::PATH
 using ScaleF = muse::ScaleF;              // P_TYPE::SCALE
 using PairF = muse::PairF;                // P_TYPE::PAIR_REAL
 using PolygonF = muse::PolygonF;
+using Bezier = muse::draw::Bezier;
 
 // --- Draw ---
 using Color = muse::draw::Color;        // P_TYPE::COLOR
@@ -598,6 +604,11 @@ enum class MeasureNumberPlacement {
     BELOW_SYSTEM,
     ON_SYSTEM_OBJECT_STAVES,
     ON_ALL_STAVES
+};
+
+enum class MeasureNumberAvoidance : unsigned char {
+    MOVE_CLEAR,  // < v4.8
+    FIT_IN_GAPS  // >= v4.8
 };
 
 // P_TYPE::NOTEHEAD_TYPE
@@ -1391,8 +1402,8 @@ enum class LyricsDashSystemStart : unsigned char {
 };
 
 enum class LyricsStackingOrder : unsigned char {
-    LYRICS_AFTER_PEDALS,    // < v5.0
-    LYRICS_BEFORE_DYNAMICS  // >= v5.0
+    LYRICS_AFTER_PEDALS,    // < v4.8
+    LYRICS_BEFORE_DYNAMICS  // >= v4.8
 };
 
 enum class NoteLineEndPlacement : unsigned char {

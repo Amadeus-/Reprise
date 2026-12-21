@@ -33,12 +33,10 @@
 #include "engraving/dom/slur.h"
 #include "engraving/dom/spanner.h"
 #include "engraving/dom/repeatlist.h"
-#include "engraving/dom/stafftext.h"
 #include "engraving/dom/tempotimeline.h"
 #include "engraving/dom/measure.h"
 #include "engraving/dom/page.h"
 #include "engraving/dom/score.h"
-#include "engraving/dom/system.h"
 #include "engraving/dom/segment.h"
 #include "engraving/dom/timesig.h"
 #include "engraving/dom/tuplet.h"
@@ -61,7 +59,7 @@ Cursor::Cursor(mu::engraving::Score* s)
 
 Score* Cursor::score() const
 {
-    return wrap<Score>(m_score, Ownership::SCORE);
+    return wrap<Score>(m_score);
 }
 
 //---------------------------------------------------------
@@ -290,6 +288,7 @@ static bool prepareCursorSpanner(mu::engraving::Spanner* spanner, mu::engraving:
     case ElementType::RASGUEADO:
     case ElementType::HARMONIC_MARK:
     case ElementType::PICK_SCRAPE:
+    case ElementType::BOXLINE:
         break;
     default:
         return false;
@@ -368,8 +367,7 @@ void Cursor::add(EngravingItem* wrapped)
         return;
     }
 
-    // Ensure that the object has the expected ownership
-    if (wrapped->ownership() == Ownership::SCORE) {
+    if (wrapped->addedToScore()) {
         LOGW("Cursor::add: Cannot add this element. The element is already part of the score.");
         return;            // Don't allow operation.
     }
@@ -382,12 +380,12 @@ void Cursor::add(EngravingItem* wrapped)
             LOGW("Cursor::add: Cannot anchor %s at this position", s->typeName());
             return;
         }
-        wrapped->setOwnership(Ownership::SCORE);
+        wrapped->setAddedToScore(true);
         m_score->undoAddElement(s);
         return;
     }
 
-    wrapped->setOwnership(Ownership::SCORE);
+    wrapped->setAddedToScore(true);
     s->setScore(m_score);
     s->setTrack(m_track);
     s->setOwnershipParent(_segment);
@@ -578,7 +576,7 @@ void Cursor::addRest()
     if (!inputState().duration().isValid()) {
         setDuration(1, 4);
     }
-    m_score->enterRest(inputState().duration(), is.get());
+    m_score->enterRest(m_score->transactionManager()->currentOrDummyTransaction(), inputState().duration(), is.get());
 }
 
 //---------------------------------------------------------
@@ -663,10 +661,11 @@ void Cursor::addTuplet(Fraction* ratio, Fraction* duration)
         return;
     }
 
+    Transaction& tx = m_score->transactionManager()->currentOrDummyTransaction();
     const mu::engraving::MStyle& style = m_score->style();
     const auto numberType = mu::engraving::TupletNumberType(style.styleI(mu::engraving::Sid::tupletNumberType));
     const auto bracketType = mu::engraving::TupletBracketType(style.styleI(mu::engraving::Sid::tupletBracketType));
-    if (!m_score->addTuplet(cr, fRatio, TDuration(baseLen), numberType, bracketType)) {
+    if (!m_score->addTuplet(tx, cr, fRatio, TDuration(baseLen), numberType, bracketType)) {
         return;
     }
 
@@ -756,7 +755,7 @@ mu::engraving::EngravingItem* Cursor::currentElement() const
 Segment* Cursor::qmlSegment() const
 {
     mu::engraving::Segment* seg = segment();
-    return seg ? wrap<Segment>(seg, Ownership::SCORE) : nullptr;
+    return seg ? wrap<Segment>(seg) : nullptr;
 }
 
 //---------------------------------------------------------
@@ -769,7 +768,7 @@ EngravingItem* Cursor::element() const
     if (!e) {
         return nullptr;
     }
-    return wrap(e, Ownership::SCORE);
+    return wrap(e);
 }
 
 //---------------------------------------------------------
@@ -779,7 +778,7 @@ EngravingItem* Cursor::element() const
 Measure* Cursor::measure() const
 {
     mu::engraving::Segment* seg = segment();
-    return seg ? wrap<Measure>(seg->measure(), Ownership::SCORE) : nullptr;
+    return seg ? wrap<Measure>(seg->measure()) : nullptr;
 }
 
 //---------------------------------------------------------
@@ -838,7 +837,7 @@ int Cursor::staffIdx() const
 
 Staff* Cursor::staff() const
 {
-    return wrap<Staff>(inputState().staff(), Ownership::SCORE);
+    return wrap<Staff>(inputState().staff());
 }
 
 //---------------------------------------------------------

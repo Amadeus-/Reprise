@@ -34,15 +34,34 @@
 
 using namespace mu::engraving;
 
-static const String SYSTEM_LOCKS_DATA_DIR("system_locks_data/");
+static const muse::io::path_t SYSTEM_LOCKS_DATA_DIR("system_locks_data/");
 
 class Engraving_SystemLocksTests : public ::testing::Test
 {
+protected:
+    void removeAllSystemLocks(MasterScore* score)
+    {
+        score->startCmd(TranslatableString::untranslatable("Engraving system locks tests"));
+        score->cmdSelectAll();
+        score->endCmd();
+
+        score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving system locks tests"), [&](auto& tx) {
+            EditSystemLocks::addRemoveSystemLocks(tx, score, 0, false);
+        });
+        ASSERT_TRUE(score->systemLocks()->allLocks().empty());
+    }
+
+    void moveMeasureToNextSystem(MasterScore* score, MeasureBase* m)
+    {
+        score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving system locks tests"), [&](auto& tx) {
+            EditSystemLocks::moveMeasureToNextSystem(tx, score, m);
+        });
+    }
 };
 
 TEST_F(Engraving_SystemLocksTests, readLocksFromFile)
 {
-    MasterScore* score = ScoreRW::readScore(SYSTEM_LOCKS_DATA_DIR + u"system_locks-1.mscx");
+    MasterScore* score = ScoreRW::readScore(SYSTEM_LOCKS_DATA_DIR + "system_locks-1.mscx");
     ASSERT_TRUE(score);
 
     std::vector<const RangeLock*> locks = score->systemLocks()->allLocks();
@@ -69,7 +88,7 @@ TEST_F(Engraving_SystemLocksTests, readLocksFromFile)
 
 TEST_F(Engraving_SystemLocksTests, lockMeasuresPerSystem)
 {
-    MasterScore* score = ScoreRW::readScore(SYSTEM_LOCKS_DATA_DIR + u"system_locks-1.mscx");
+    MasterScore* score = ScoreRW::readScore(SYSTEM_LOCKS_DATA_DIR + "system_locks-1.mscx");
     ASSERT_TRUE(score);
 
     const RangeLocks* systemLocks = score->systemLocks();
@@ -123,7 +142,7 @@ TEST_F(Engraving_SystemLocksTests, lockMeasuresPerSystem)
 
 TEST_F(Engraving_SystemLocksTests, makeIntoSystem)
 {
-    MasterScore* score = ScoreRW::readScore(SYSTEM_LOCKS_DATA_DIR + u"system_locks-1.mscx");
+    MasterScore* score = ScoreRW::readScore(SYSTEM_LOCKS_DATA_DIR + "system_locks-1.mscx");
     ASSERT_TRUE(score);
 
     MeasureBase* thirdMeasure = score->first()->next()->next();
@@ -149,7 +168,7 @@ TEST_F(Engraving_SystemLocksTests, makeIntoSystem)
 
 TEST_F(Engraving_SystemLocksTests, moveToPreviousNext)
 {
-    MasterScore* score = ScoreRW::readScore(SYSTEM_LOCKS_DATA_DIR + u"system_locks-1.mscx");
+    MasterScore* score = ScoreRW::readScore(SYSTEM_LOCKS_DATA_DIR + "system_locks-1.mscx");
     ASSERT_TRUE(score);
 
     MeasureBase* thirdMeasure = score->first()->next()->next();
@@ -176,9 +195,98 @@ TEST_F(Engraving_SystemLocksTests, moveToPreviousNext)
     delete score;
 }
 
+TEST_F(Engraving_SystemLocksTests, moveToNextSystemAtScoreEndLocked)
+{
+    MasterScore* score = ScoreRW::readScore(SYSTEM_LOCKS_DATA_DIR + "system_locks-1.mscx");
+    ASSERT_TRUE(score);
+
+    MeasureBase* lastSystemStart = score->systems().back()->first();
+    MeasureBase* m = lastSystemStart->next();
+    ASSERT_TRUE(m);
+    ASSERT_EQ(m->system(), lastSystemStart->system());
+
+    moveMeasureToNextSystem(score, m);
+
+    EXPECT_TRUE(lastSystemStart->isStartOfSystemLock());
+    EXPECT_TRUE(lastSystemStart->isEndOfSystemLock());
+    EXPECT_NE(m->system(), lastSystemStart->system());
+    EXPECT_EQ(m->system(), score->systems().back());
+
+    delete score;
+}
+
+TEST_F(Engraving_SystemLocksTests, moveToNextSystemAtScoreEndUnlocked)
+{
+    MasterScore* score = ScoreRW::readScore(SYSTEM_LOCKS_DATA_DIR + "system_locks-1.mscx");
+    ASSERT_TRUE(score);
+    ASSERT_NO_FATAL_FAILURE(removeAllSystemLocks(score));
+
+    MeasureBase* lastSystemStart = score->systems().back()->first();
+    MeasureBase* m = lastSystemStart->next();
+    ASSERT_TRUE(m);
+    ASSERT_EQ(m->system(), lastSystemStart->system());
+
+    moveMeasureToNextSystem(score, m);
+
+    EXPECT_TRUE(lastSystemStart->lineBreak());
+    EXPECT_NE(m->system(), lastSystemStart->system());
+    EXPECT_EQ(m->system(), score->systems().back());
+
+    delete score;
+}
+
+TEST_F(Engraving_SystemLocksTests, moveLastSystemStartToNextSystem)
+{
+    MasterScore* score = ScoreRW::readScore(SYSTEM_LOCKS_DATA_DIR + "system_locks-1.mscx");
+    ASSERT_TRUE(score);
+
+    MeasureBase* lastSystemStart = score->systems().back()->first();
+    MeasureBase* lastSystemEnd = score->systems().back()->last();
+    const size_t lockCount = score->systemLocks()->allLocks().size();
+
+    moveMeasureToNextSystem(score, lastSystemStart);
+
+    // Nothing to move: the bar already starts the last system
+    const RangeLock* lock = lastSystemStart->systemLock();
+    ASSERT_TRUE(lock);
+    EXPECT_EQ(lock->startMB(), lastSystemStart);
+    EXPECT_EQ(lock->endMB(), lastSystemEnd);
+    EXPECT_EQ(score->systemLocks()->allLocks().size(), lockCount);
+
+    delete score;
+}
+
+TEST_F(Engraving_SystemLocksTests, moveToNextSystemBeforeVerticalFrame)
+{
+    MasterScore* score = ScoreRW::readScore(SYSTEM_LOCKS_DATA_DIR + "system_locks-1.mscx");
+    ASSERT_TRUE(score);
+    ASSERT_GE(score->systems().size(), 2u);
+
+    MeasureBase* systemStart = score->systems().front()->first();
+    MeasureBase* nextSystemStart = score->systems().at(1)->first();
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving system locks tests"), [&](auto& tx) {
+        score->insertBox(tx, ElementType::VBOX, nextSystemStart);
+    });
+
+    MeasureBase* m = systemStart->next();
+    ASSERT_TRUE(m);
+    ASSERT_EQ(m->system(), systemStart->system());
+    ASSERT_TRUE(m->system()->last()->next()->isVBox());
+
+    moveMeasureToNextSystem(score, m);
+
+    // m starts a new system, still above the frame
+    EXPECT_TRUE(systemStart->isStartOfSystemLock());
+    EXPECT_TRUE(systemStart->isEndOfSystemLock());
+    EXPECT_EQ(m->system()->first(), m);
+    EXPECT_TRUE(m->system()->last()->next()->isVBox());
+
+    delete score;
+}
+
 TEST_F(Engraving_SystemLocksTests, toggleSystemLock)
 {
-    MasterScore* score = ScoreRW::readScore(SYSTEM_LOCKS_DATA_DIR + u"system_locks-1.mscx");
+    MasterScore* score = ScoreRW::readScore(SYSTEM_LOCKS_DATA_DIR + "system_locks-1.mscx");
     ASSERT_TRUE(score);
 
     EXPECT_TRUE(score->systems().front()->isLocked());
@@ -219,7 +327,7 @@ TEST_F(Engraving_SystemLocksTests, toggleSystemLock)
 // Create a new system with a range starting/ending on frames (boxes)...
 TEST_F(Engraving_SystemLocksTests, systemLockFrameRange)
 {
-    MasterScore* score = ScoreRW::readScore(SYSTEM_LOCKS_DATA_DIR + u"system_locks-frames.mscx");
+    MasterScore* score = ScoreRW::readScore(SYSTEM_LOCKS_DATA_DIR + "system_locks-frames.mscx");
     EXPECT_TRUE(score);
 
     HBox* startBox = nullptr;

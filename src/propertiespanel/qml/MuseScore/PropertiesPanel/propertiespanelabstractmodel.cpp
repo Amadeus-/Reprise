@@ -56,6 +56,8 @@ static const QMap<mu::engraving::ElementType, PropertiesPanelModelType> NOTATION
     { mu::engraving::ElementType::GLISSANDO_SEGMENT, PropertiesPanelModelType::TYPE_GLISSANDO },
     { mu::engraving::ElementType::VIBRATO, PropertiesPanelModelType::TYPE_VIBRATO },
     { mu::engraving::ElementType::VIBRATO_SEGMENT, PropertiesPanelModelType::TYPE_VIBRATO },
+    { mu::engraving::ElementType::BOXLINE, PropertiesPanelModelType::TYPE_BOXLINE },
+    { mu::engraving::ElementType::BOXLINE_SEGMENT, PropertiesPanelModelType::TYPE_BOXLINE },
     { mu::engraving::ElementType::SLUR, PropertiesPanelModelType::TYPE_SLUR },
     { mu::engraving::ElementType::SLUR_SEGMENT, PropertiesPanelModelType::TYPE_SLUR },
     { mu::engraving::ElementType::HAMMER_ON_PULL_OFF, PropertiesPanelModelType::TYPE_HAMMER_ON_PULL_OFF },
@@ -884,6 +886,110 @@ void PropertiesPanelAbstractModel::loadPropertyItem(PropertyItem* propertyItem, 
 
     propertyItem->updateCurrentValue(propertyValue);
     propertyItem->setIsModified(isModified);
+}
+
+void PropertiesPanelAbstractModel::loadPositionPropertyItem(PropertyItem* propertyItem)
+{
+    IF_ASSERT_FAILED(propertyItem) {
+        return;
+    }
+
+    QVariant value;
+    bool isUndefined = false;
+    bool isModified = false;
+
+    for (const EngravingItem* item : m_elementList) {
+        IF_ASSERT_FAILED(item) {
+            continue;
+        }
+
+        Position position = Position::POSITION_CENTER;
+        if (!item->getProperty(Pid::CENTER_ON_STAFF).toBool()) {
+            const PlacementV placement = item->getProperty(Pid::PLACEMENT).value<PlacementV>();
+            position = placement == PlacementV::ABOVE ? Position::POSITION_ABOVE : Position::POSITION_BELOW;
+        }
+
+        if (!value.isValid()) {
+            value = static_cast<int>(position);
+        } else if (value.toInt() != static_cast<int>(position)) {
+            isUndefined = true;
+        }
+
+        for (Pid pid : { Pid::PLACEMENT, Pid::CENTER_ON_STAFF }) {
+            if (item->propertyFlags(pid) == PropertyFlags::UNSTYLED
+                || item->getProperty(pid) != item->propertyDefault(pid)) {
+                isModified = true;
+            }
+        }
+
+        if (isUndefined && isModified) {
+            break;
+        }
+    }
+
+    // Above/Below can be saved to the placement style (if any); Center has no style value
+    const bool isCenter = !isUndefined && value.toInt() == static_cast<int>(Position::POSITION_CENTER);
+    propertyItem->setStyleId(isCenter ? Sid::NOSTYLE : styleIdByPropertyId(Pid::PLACEMENT));
+
+    propertyItem->setIsEnabled(value.isValid());
+    propertyItem->updateCurrentValue(isUndefined ? QVariant() : value);
+    propertyItem->setIsModified(isModified);
+}
+
+void PropertiesPanelAbstractModel::setPosition(PropertyItem* propertyItem, Position position)
+{
+    if (m_elementList.empty()) {
+        return;
+    }
+
+    beginCommand(TranslatableString("undoableAction", "Edit %1").arg(propertyUserName(Pid::PLACEMENT)));
+
+    const bool center = position == Position::POSITION_CENTER;
+    for (EngravingItem* item : m_elementList) {
+        IF_ASSERT_FAILED(item) {
+            continue;
+        }
+
+        if (item->getProperty(Pid::CENTER_ON_STAFF).isValid()) {
+            item->undoChangeProperty(Pid::CENTER_ON_STAFF, center);
+        }
+        if (!center) {
+            const PlacementV placement = position == Position::POSITION_ABOVE ? PlacementV::ABOVE : PlacementV::BELOW;
+            PropertyFlags flags = item->propertyFlags(Pid::PLACEMENT);
+            if (flags == PropertyFlags::STYLED) {
+                flags = PropertyFlags::UNSTYLED;
+            }
+            item->undoChangeProperty(Pid::PLACEMENT, placement, flags);
+        }
+    }
+
+    updateNotation();
+    endCommand();
+    loadPositionPropertyItem(propertyItem);
+}
+
+void PropertiesPanelAbstractModel::resetPosition(PropertyItem* propertyItem)
+{
+    if (m_elementList.empty()) {
+        return;
+    }
+
+    beginCommand(TranslatableString("undoableAction", "Reset %1").arg(propertyUserName(Pid::PLACEMENT)));
+
+    for (EngravingItem* item : m_elementList) {
+        IF_ASSERT_FAILED(item) {
+            continue;
+        }
+
+        if (item->getProperty(Pid::CENTER_ON_STAFF).isValid()) {
+            item->undoResetProperty(Pid::CENTER_ON_STAFF);
+        }
+        item->undoResetProperty(Pid::PLACEMENT);
+    }
+
+    updateNotation();
+    endCommand();
+    loadPositionPropertyItem(propertyItem);
 }
 
 bool PropertiesPanelAbstractModel::isNotationExisting() const

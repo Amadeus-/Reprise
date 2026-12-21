@@ -631,20 +631,20 @@ void ImportPdfController::init()
                                    [this](const muse::rcommand::Params&) { return editImportDetails(); });
 
     //! Read-only MCP/API queries. Always callable (not gated on a running import): they report the latest snapshot.
-    commandDispatcher()->onRequest<GetImportProgressCommand>(this, std::function<muse::RetVal<GetImportProgressCommand::Output>(const GetImportProgressCommand&)>(
-                                                                 [this](const GetImportProgressCommand&) { return getImportProgress(); }));
-    commandDispatcher()->onRequest<GetImportErrorsCommand>(this, std::function<muse::RetVal<GetImportErrorsCommand::Output>(const GetImportErrorsCommand&)>(
-                                                               [this](const GetImportErrorsCommand&) { return getImportErrors(); }));
-    commandDispatcher()->onRequest<GetProofingMapCommand>(this, std::function<muse::RetVal<GetProofingMapCommand::Output>(const GetProofingMapCommand&)>(
-                                                              [this](const GetProofingMapCommand&) { return getProofingMap(); }));
+    commandDispatcher()->onRequest<GetImportProgressCommand>(this, std::function<muse::RetVal<GetImportProgressCommand::Output>()>(
+                                                                 [this]() { return getImportProgress(); }));
+    commandDispatcher()->onRequest<GetImportErrorsCommand>(this, std::function<muse::RetVal<GetImportErrorsCommand::Output>()>(
+                                                               [this]() { return getImportErrors(); }));
+    commandDispatcher()->onRequest<GetProofingMapCommand>(this, std::function<muse::RetVal<GetProofingMapCommand::Output>()>(
+                                                              [this]() { return getProofingMap(); }));
 
     //! Dev tool: open + capture the intake dialog to a PNG (headless verification of the modal dialog).
     commandDispatcher()->onRequest<CaptureImportDialogCommand>(this, std::function<muse::RetVal<CaptureImportDialogCommand::Output>(const CaptureImportDialogCommand&)>(
                                                                    [this](const CaptureImportDialogCommand& c) { return captureImportDialog(c); }));
 
     //! OCR language-pack helpers (list / add / remove), sharing the Preferences pack-manager code path.
-    commandDispatcher()->onRequest<ListLanguagesCommand>(this, std::function<muse::RetVal<ListLanguagesCommand::Output>(const ListLanguagesCommand&)>(
-                                                             [this](const ListLanguagesCommand&) { return listLanguages(); }));
+    commandDispatcher()->onRequest<ListLanguagesCommand>(this, std::function<muse::RetVal<ListLanguagesCommand::Output>()>(
+                                                             [this]() { return listLanguages(); }));
     commandDispatcher()->onRequest<AddLanguageCommand>(this, std::function<muse::RetVal<AddLanguageCommand::Output>(const AddLanguageCommand&)>(
                                                            [this](const AddLanguageCommand& c) { return addLanguage(c); }));
     commandDispatcher()->onRequest<RemoveLanguageCommand>(this, std::function<muse::RetVal<RemoveLanguageCommand::Output>(const RemoveLanguageCommand&)>(
@@ -663,8 +663,8 @@ void ImportPdfController::init()
                                                         [this](const NavigateCommand& c) { return navigate(c); }));
 
     //! Dev read-only diagnostic (0.19.5): report which fork dialogs are open + the top window, so an agent can SEE a modal.
-    commandDispatcher()->onRequest<ListDialogsCommand>(this, std::function<muse::RetVal<ListDialogsCommand::Output>(const ListDialogsCommand&)>(
-                                                           [this](const ListDialogsCommand&) { return listDialogs(); }));
+    commandDispatcher()->onRequest<ListDialogsCommand>(this, std::function<muse::RetVal<ListDialogsCommand::Output>()>(
+                                                           [this]() { return listDialogs(); }));
 
     //! Dev tool: drive the Two-Pane Proofing follow band -- select a measure by global index and report its map rect.
     commandDispatcher()->onRequest<ProofingDebugGotoCommand>(this, std::function<muse::RetVal<ProofingDebugGotoCommand::Output>(const ProofingDebugGotoCommand&)>(
@@ -689,8 +689,8 @@ void ImportPdfController::init()
     //! Dev "drive" tools for the post-import Confirm dialog: set a field, read the state, dismiss (apply = Save and Continue / cancel).
     commandDispatcher()->onRequest<ConfirmSetFieldCommand>(this, std::function<muse::RetVal<ConfirmSetFieldCommand::Output>(const ConfirmSetFieldCommand&)>(
                                                                [this](const ConfirmSetFieldCommand& c) { return confirmSetField(c); }));
-    commandDispatcher()->onRequest<ConfirmGetStateCommand>(this, std::function<muse::RetVal<ConfirmGetStateCommand::Output>(const ConfirmGetStateCommand&)>(
-                                                               [this](const ConfirmGetStateCommand&) { return confirmGetState(); }));
+    commandDispatcher()->onRequest<ConfirmGetStateCommand>(this, std::function<muse::RetVal<ConfirmGetStateCommand::Output>()>(
+                                                               [this]() { return confirmGetState(); }));
     commandDispatcher()->onRequest<DismissDialogCommand>(this, std::function<muse::RetVal<DismissDialogCommand::Output>(const DismissDialogCommand&)>(
                                                              [this](const DismissDialogCommand& c) { return dismissDialog(c); }));
 

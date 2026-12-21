@@ -55,7 +55,7 @@ public:
     MOCK_METHOD(void, setHoveredNote, (const HoveredNoteInfo&), (override));
     MOCK_METHOD(muse::async::Channel<HoveredNoteInfo>, hoveredNoteChanged, (), (const, override));
 
-    MOCK_METHOD(muse::Ret, select, (const std::vector<EngravingItem*>&, SelectType, engraving::staff_idx_t, engraving::KeyboardModifiers),
+    MOCK_METHOD(muse::Ret, select, (const std::vector<EngravingItem*>&, SelectType, engraving::staff_idx_t, KeyboardModifiers),
                 (override));
     MOCK_METHOD(muse::Ret, select, (SelectionTarget), (override));
     MOCK_METHOD(muse::Ret, addToSelection, (SelectionTarget), (override));
@@ -69,8 +69,8 @@ public:
 
     MOCK_METHOD(bool, isDragStarted, (), (const, override));
     MOCK_METHOD(void, startDrag, (const std::vector<EngravingItem*>&, const muse::PointF&, const IsDraggable&,
-                                  engraving::KeyboardModifiers), (override));
-    MOCK_METHOD(void, drag, (const muse::PointF&, const muse::PointF&, DragMode, engraving::KeyboardModifiers), (override));
+                                  KeyboardModifiers), (override));
+    MOCK_METHOD(void, drag, (const muse::PointF&, const muse::PointF&, DragMode, KeyboardModifiers), (override));
     MOCK_METHOD(void, endDrag, (), (override));
     MOCK_METHOD(muse::async::Notification, dragChanged, (), (const, override));
 
@@ -82,11 +82,11 @@ public:
     MOCK_METHOD(bool, startDropRange, (const muse::ByteArray&), (override));
     MOCK_METHOD(bool, startDropRange, (const Fraction&, const Fraction&, engraving::staff_idx_t, size_t, bool), (override));
     MOCK_METHOD(bool, startDropImage, (const muse::io::path_t&), (override));
-    MOCK_METHOD(bool, updateDropSingle, (const muse::PointF&, engraving::KeyboardModifiers), (override));
+    MOCK_METHOD(bool, updateDropSingle, (const muse::PointF&, KeyboardModifiers), (override));
     MOCK_METHOD(bool, updateDropRange, (const muse::PointF&, std::optional<bool>), (override));
     MOCK_METHOD(muse::Ret, canDropSingle, (const muse::PointF&), (override));
     MOCK_METHOD(bool, isDroppingInstrumentChange, (), (const, override));
-    MOCK_METHOD(bool, dropSingle, (const muse::PointF&, engraving::KeyboardModifiers, const std::optional<InstrumentTemplate>&),
+    MOCK_METHOD(bool, dropSingle, (const muse::PointF&, KeyboardModifiers, const std::optional<InstrumentTemplate>&),
                 (override));
     MOCK_METHOD(bool, dropRange, (const muse::ByteArray&, const muse::PointF&, bool), (override));
     MOCK_METHOD(void, setDropTarget, (EngravingItem*, bool), (override));
@@ -95,7 +95,7 @@ public:
     MOCK_METHOD(muse::async::Notification, dropChanged, (), (const, override));
 
     MOCK_METHOD(muse::Ret, canApplyPaletteElement, (mu::engraving::EngravingItem*), (const, override));
-    MOCK_METHOD(bool, applyPaletteElement, (mu::engraving::EngravingItem*, engraving::KeyboardModifiers), (override));
+    MOCK_METHOD(bool, applyPaletteElement, (mu::engraving::EngravingItem*, KeyboardModifiers), (override));
 
     MOCK_METHOD(void, undo, (), (override));
     MOCK_METHOD(void, redo, (), (override));
@@ -110,6 +110,7 @@ public:
     MOCK_METHOD(void, movePitch, (MoveDirection, PitchMode), (override));
     MOCK_METHOD(void, moveChordRestToStaff, (MoveDirection), (override));
     MOCK_METHOD(void, swapChordRest, (MoveDirection), (override));
+    MOCK_METHOD(bool, changeLeadingSpace, (MoveDirection, bool), (override));
     MOCK_METHOD(void, toggleSnapTo, (SnapDirection), (override));
 
     MOCK_METHOD(bool, isTextSelected, (), (const, override));
@@ -169,6 +170,7 @@ public:
     MOCK_METHOD(void, addOttavaToSelection, (OttavaType), (override));
     MOCK_METHOD(void, addHairpinOnGripDrag, (engraving::EditData&, bool), (override));
     MOCK_METHOD(void, addHairpinsToSelection, (HairpinType), (override));
+    MOCK_METHOD(void, addBoxLineToSelection, (), (override));
     MOCK_METHOD(void, putRestToSelection, (), (override));
     MOCK_METHOD(void, putRest, (Duration), (override));
     MOCK_METHOD(void, addBracketsToSelection, (BracketsType), (override));
@@ -200,9 +202,12 @@ public:
     MOCK_METHOD(void, togglePageLock, (), (override));
     MOCK_METHOD(void, makeIntoPage, (), (override));
     MOCK_METHOD(void, applyPageLock, (), (override));
+    MOCK_METHOD(void, toggleScorePageLock, (), (override));
+    MOCK_METHOD(void, lockAllSystemsAndPages, (), (override));
+    MOCK_METHOD(void, removeLayoutBreaksAndLocks, (), (override));
 
     MOCK_METHOD(void, addRemoveSystemLocks, (AddRemoveSystemLockType, int), (override));
-    MOCK_METHOD(bool, transpose, (const TransposeOptions&), (override));
+    MOCK_METHOD(muse::Ret, transpose, (const TransposeOptions&), (override));
     MOCK_METHOD(void, swapVoices, (voice_idx_t, voice_idx_t), (override));
     MOCK_METHOD(void, addIntervalToSelectedNotes, (int), (override));
     MOCK_METHOD(muse::Ret, canAddFret, (), (const, override));
@@ -292,7 +297,8 @@ public:
     MOCK_METHOD(muse::async::Channel<ShowItemRequest>, showItemRequested, (), (const, override));
 
     MOCK_METHOD(void, setGetViewRectFunc, (const std::function<muse::RectF()>&), (override));
-    MOCK_METHOD(void, checkAndShowError, (), (override));
+    MOCK_METHOD(void, showError, (mu::engraving::EditError), (override));
+    MOCK_METHOD(void, showError, (const muse::Ret&), (override));
     MOCK_METHOD(void, toggleDebugShowGapRests, (), (override));
 };
 }

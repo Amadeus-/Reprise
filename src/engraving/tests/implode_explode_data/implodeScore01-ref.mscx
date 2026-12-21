@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<museScore version="5.00">
+<museScore version="4.80">
   <Score>
     <eid>B_B</eid>
     <Division>480</Division>
@@ -8,6 +8,7 @@
       <vocalsNameByGroup>0</vocalsNameByGroup>
       <lyricsMinBottomDistance>4</lyricsMinBottomDistance>
       <lyricsStackingOrder>0</lyricsStackingOrder>
+      <lyricsMoveVersesTogether>0</lyricsMoveVersesTogether>
       <maskBarlinesForText>0</maskBarlinesForText>
       <dividerLeftAlignToSystemBarline>0</dividerLeftAlignToSystemBarline>
       <dividerRightAlignToSystemBarline>0</dividerRightAlignToSystemBarline>
@@ -18,8 +19,9 @@
       <verticallyAlignChordSymbols>0</verticallyAlignChordSymbols>
       <concertPitch>1</concertPitch>
       <minMMRestWidth>0</minMMRestWidth>
-      <maskSlurs>0</maskSlurs>
-      <maskTies>0</maskTies>
+      <maskSlursOverSignatures>0</maskSlursOverSignatures>
+      <maskTiesOverSignatures>0</maskTiesOverSignatures>
+      <measureNumberAvoidance>move-clear</measureNumberAvoidance>
       <changesBeforeBarlineRepeats>0</changesBeforeBarlineRepeats>
       <changesBeforeBarlineOtherJumps>0</changesBeforeBarlineOtherJumps>
       <showCourtesiesRepeats>0</showCourtesiesRepeats>

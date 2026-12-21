@@ -36,7 +36,6 @@
 
 #include "log.h"
 
-using namespace mu;
 using namespace mu::project;
 using namespace mu::notation;
 using namespace muse;
@@ -655,13 +654,24 @@ QUrl ProjectConfiguration::supportForumUrl() const
     return QUrl();
 }
 
+QUrl ProjectConfiguration::dotComUrl(const QString& utmContent) const
+{
+    return QUrl(QStringLiteral("https://musescore.com/redirect/af?mu_target=https%3A%2F%2Fmusescore.com%2F"
+                               "%3Futm_medium%3DReferral%26utm_source%3Dmss%26utm_campaign%3DMU_WW_REF_MSS_DESKTOP_ALL_261026_crosslink"
+                               "%26utm_content%3D") + utmContent
+                + QStringLiteral("&utm_medium=Referral&utm_source=mss&utm_campaign=MU_WW_REF_MSS_DESKTOP_ALL_261026_crosslink&utm_content=")
+                + utmContent);
+}
+
 QUrl ProjectConfiguration::dotComBugReportUrl() const
 {
+    // Reprise: no outbound Muse URLs.
     return QUrl();
 }
 
 QUrl ProjectConfiguration::scoreUploadingGuidelinesUrl() const
 {
+    // Reprise: no outbound Muse URLs.
     return QUrl();
 }
 
@@ -723,6 +733,11 @@ muse::async::Channel<int> ProjectConfiguration::numberOfSavesToGenerateAudioChan
 muse::io::path_t ProjectConfiguration::temporaryMp3FilePathTemplate() const
 {
     return globalConfiguration()->userAppDataPath() + "/audioFile_XXXXXX.mp3";
+}
+
+muse::io::path_t ProjectConfiguration::temporaryDownloadedFilePathTemplate(const std::string& suffix) const
+{
+    return globalConfiguration()->userAppDataPath() + "/downloadedFile_XXXXXX." + suffix.c_str();
 }
 
 muse::io::path_t ProjectConfiguration::projectBackupPath(const muse::io::path_t& projectPath) const

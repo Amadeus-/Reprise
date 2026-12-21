@@ -25,6 +25,7 @@
 #include <string>
 #include <vector>
 
+#include <QContextMenuEvent>
 #include <QDropEvent>
 #include <QHoverEvent>
 #include <QImage>
@@ -42,33 +43,33 @@
 //! NOTE Conversion of the Qt events and types to the types of the notation view, and back.
 //! The numeric values of keys, modifiers and buttons are the same as in Qt
 namespace mu::notation {
-inline engraving::KeyboardModifiers fromQtModifiers(Qt::KeyboardModifiers modifiers)
+inline KeyboardModifiers fromQtModifiers(Qt::KeyboardModifiers modifiers)
 {
-    return engraving::KeyboardModifiers(muse::Flag(int(modifiers)));
+    return KeyboardModifiers(muse::Flag(int(modifiers)));
 }
 
-inline Qt::KeyboardModifiers toQtModifiers(engraving::KeyboardModifiers modifiers)
+inline Qt::KeyboardModifiers toQtModifiers(KeyboardModifiers modifiers)
 {
     return Qt::KeyboardModifiers::fromInt(int(modifiers));
 }
 
 //! NOTE Only the buttons that the engraving knows. The others (BackButton, ForwardButton, ...) are ignored
-inline engraving::MouseButtons fromQtMouseButtons(Qt::MouseButtons buttons)
+inline MouseButtons fromQtMouseButtons(Qt::MouseButtons buttons)
 {
     constexpr int known = Qt::LeftButton | Qt::RightButton | Qt::MiddleButton;
-    return engraving::MouseButtons(muse::Flag(int(buttons) & known));
+    return MouseButtons(muse::Flag(int(buttons) & known));
 }
 
-inline engraving::MouseButton fromQtMouseButton(Qt::MouseButton button)
+inline MouseButton fromQtMouseButton(Qt::MouseButton button)
 {
     switch (button) {
-    case Qt::LeftButton: return engraving::LeftButton;
-    case Qt::RightButton: return engraving::RightButton;
-    case Qt::MiddleButton: return engraving::MiddleButton;
+    case Qt::LeftButton: return LeftButton;
+    case Qt::RightButton: return RightButton;
+    case Qt::MiddleButton: return MiddleButton;
     default: break;
     }
 
-    return engraving::NoButton;
+    return NoButton;
 }
 
 inline KeyEvent fromQtKeyEvent(const QKeyEvent* event)
@@ -111,6 +112,28 @@ inline PointerEvent fromQtMouseEvent(const QMouseEvent* event)
     result.position = muse::PointF::fromQPointF(QPointF(event->position().toPoint()));
     result.button = fromQtMouseButton(event->button());
     result.buttons = fromQtMouseButtons(event->buttons());
+    result.modifiers = fromQtModifiers(event->modifiers());
+    result.setAccepted(event->isAccepted());
+    return result;
+}
+
+//! NOTE The position of QContextMenuEvent is relative to the window, so the caller maps it to the view.
+//! The mouse event always has a position, even (0, 0). The other events (e.g. sent by the menu key)
+//! have no position if Qt gives a null one
+inline ContextMenuEvent fromQtContextMenuEvent(const QContextMenuEvent* event, const QPointF& viewPosition)
+{
+    ContextMenuEvent result;
+    switch (event->reason()) {
+    case QContextMenuEvent::Mouse: result.reason = ContextMenuEvent::Reason::Mouse;
+        break;
+    case QContextMenuEvent::Keyboard: result.reason = ContextMenuEvent::Reason::Keyboard;
+        break;
+    default: result.reason = ContextMenuEvent::Reason::Other;
+        break;
+    }
+    if (event->reason() == QContextMenuEvent::Mouse || !event->pos().isNull()) {
+        result.position = muse::PointF::fromQPointF(viewPosition);
+    }
     result.modifiers = fromQtModifiers(event->modifiers());
     result.setAccepted(event->isAccepted());
     return result;

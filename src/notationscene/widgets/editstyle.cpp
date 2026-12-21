@@ -51,7 +51,7 @@
 #include "notation/inotationelements.h" // IWYU pragma: keep
 #include "notation/inotationstyle.h" // IWYU pragma: keep
 #include "notation/inotationundostack.h" // IWYU pragma: keep
-#include "notation/inotationviewstate.h" // IWYU pragma: keep
+#include "notation/view/inotationviewstate.h" // IWYU pragma: keep
 #include "notation/utilities/offsetutilities.h"
 
 #include "ui/view/widgetstatestore.h"
@@ -60,7 +60,6 @@
 #include "defer.h"
 #include "log.h"
 
-using namespace mu;
 using namespace mu::notation;
 using namespace mu::engraving;
 using namespace muse::ui;
@@ -428,6 +427,7 @@ void EditStyle::classBegin()
         { StyleId::lyricsLimitDashCount, false, limitDashCount, 0 },
         { StyleId::lyricsMaxDashCount, false, lyricsMaxDashCount, resetLyricsMaxDashCount },
         { StyleId::lyricsCenterDashedSyllables, false, lyricsCenterDashedSyllables, lyricsResetCenterDashedSyllables },
+        { StyleId::lyricsMoveVersesTogether, false, lyricsMoveVersesTogether, resetLyricsMoveVersesTogether },
 
         { StyleId::systemFrameDistance,     false, systemFrameDistance,     resetSystemFrameDistance },
         { StyleId::frameSystemDistance,     false, frameSystemDistance,     resetFrameSystemDistance },
@@ -587,6 +587,7 @@ void EditStyle::classBegin()
         { StyleId::tupletDirection,         false, tupletDirection,         resetTupletDirection },
         { StyleId::tupletNumberType,        false, tupletNumberType,        resetTupletNumberType },
         { StyleId::tupletBracketType,       false, tupletBracketType,       resetTupletBracketType },
+        { StyleId::tupletNestedOppositeSide, false, tupletNestedOppositeSide, 0 },
         { StyleId::tupletMaxSlope,          true,  tupletMaxSlope,          resetTupletMaxSlope },
         { StyleId::tupletOutOfStaff,        false, tupletOutOfStaff,        0 },
         { StyleId::tupletUseSymbols,        false, tupletUseSymbols,        resetTupletUseSymbols },
@@ -611,6 +612,7 @@ void EditStyle::classBegin()
         // { StyleId::chordsXmlFile,            false, chordsXmlFile,                0 },
         { StyleId::dotMag,                   true,  dotMag,                       0 },
         { StyleId::articulationMag,          true,  articulationMag,              resetArticulationMag },
+        { StyleId::oversizedNoteheads,       false, oversizedNoteheads,           0 },
         { StyleId::shortenStem,              false, shortenStem,                  0 },
         { StyleId::showHeader,               false, showHeader,                   0 },
         { StyleId::headerFirstPage,          false, showHeaderFirstPage,          0 },
@@ -2169,6 +2171,7 @@ void EditStyle::setValues()
                                            != defaultStyleValue(StyleId::lyricsDashMaxDistance));
 
     updateParenthesisIndicatingTiesGroupState();
+    updateOversizedNoteheadsState();
 
     bool textBracketRight = styleValue(StyleId::groupBracketTextAlign).value<DirectionH>() == DirectionH::RIGHT;
     bool vertical = styleValue(StyleId::groupBracketTextOrientation).value<mu::engraving::Orientation>()
@@ -2407,8 +2410,8 @@ void EditStyle::valueChanged(int i)
         if (!overrideDynamicsFont) {
             setStyleValue(StyleId::dynamicsFont, val); // Match dynamics font
         }
+        IEngravingFontPtr scoreFont = engravingFonts()->fontByName(val.value<String>().toStdString());
         if (optimizeStyleCheckbox->isChecked()) {
-            IEngravingFontPtr scoreFont = engravingFonts()->fontByName(val.value<String>().toStdString());
             if (scoreFont) {
                 for (auto j : scoreFont->engravingDefaults()) {
                     setStyleValue(j.first, j.second);
@@ -2419,6 +2422,9 @@ void EditStyle::valueChanged(int i)
     }
 
     setStyleValue(idx, val);
+    if (idx == StyleId::musicalSymbolFont) {
+        updateOversizedNoteheadsState();
+    }
     if (setValue) {
         setValues();
     }
@@ -2708,4 +2714,16 @@ void EditStyle::resetUserStyleName()
 void EditStyle::updateParenthesisIndicatingTiesGroupState()
 {
     tieParen->setEnabled(tabShowTies->isChecked() || tabShowNone->isChecked());
+}
+
+// Without oversized noteheads in the font, show the box unticked; the style value stays
+void EditStyle::updateOversizedNoteheadsState()
+{
+    const IEngravingFontPtr font = engravingFonts()->fontByName(styleValue(StyleId::musicalSymbolFont).value<String>().toStdString());
+    const bool canChoose = font && font->hasOversizedNoteheadsSupport();
+
+    oversizedNoteheads->blockSignals(true);
+    oversizedNoteheads->setEnabled(canChoose);
+    oversizedNoteheads->setChecked(canChoose && styleValue(StyleId::oversizedNoteheads).toBool());
+    oversizedNoteheads->blockSignals(false);
 }

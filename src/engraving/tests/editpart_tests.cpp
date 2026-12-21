@@ -44,6 +44,7 @@
 #include "engraving/editing/editpart.h"
 #include "engraving/editing/editstavesharing.h"
 #include "engraving/editing/transaction/transaction.h"
+#include "engraving/editing/transaction/undostack.h"
 
 using namespace mu::engraving;
 using namespace muse;
@@ -915,14 +916,14 @@ TEST_F(Engraving_EditPartTests, SetInstrumentNumber_ChangesNumber)
     delete score;
 }
 
-TEST_F(Engraving_EditPartTests, SetSharedPartEnabled_DisablesSharedPart)
+TEST_F(Engraving_EditPartTests, SetSharedPartEnabled_DisablesSharedPartOnly)
 {
     // [GIVEN] Two flutes sharing a staff
     MasterScore* score = createMasterScore({ u"flute", u"flute" });
     const std::vector<Part*>& parts = score->parts();
     ASSERT_EQ(parts.size(), 2u);
 
-    const Part* flute = parts.at(0);
+    Part* flute = parts.at(0);
 
     edit(score, [score](Transaction& tx) {
         EditStaveSharing::toggleStaveSharing(tx, score, true);
@@ -939,6 +940,15 @@ TEST_F(Engraving_EditPartTests, SetSharedPartEnabled_DisablesSharedPart)
 
     // [THEN] It's disabled
     EXPECT_FALSE(sharedPart->enabled());
+
+    // [WHEN] A flute is enabled as if it were a shared part
+    const size_t undoStackSize = score->undoStack()->size();
+    edit(score, [score, flute](Transaction& tx) {
+        EditPart::setSharedPartEnabled(tx, score, flute, true);
+    });
+
+    // [THEN] Nothing is recorded
+    EXPECT_EQ(score->undoStack()->size(), undoStackSize);
 
     delete score;
 }
@@ -1598,6 +1608,86 @@ TEST_F(Engraving_EditPartTests, MovePartsToSharedPart_MovesAndJoins)
     delete score;
 }
 
+TEST_F(Engraving_EditPartTests, MovePartsToSharedPart_FromAbove_JoinsAtTop)
+{
+    // [GIVEN] Oboe, piano and flute, the flute in a shared part
+    MasterScore* score = createMasterScore({ u"oboe", u"piano", u"flute" });
+    ASSERT_EQ(score->parts().size(), 3u);
+
+    Part* oboe = score->parts().at(0);
+    Part* piano = score->parts().at(1);
+    Part* flute = score->parts().at(2);
+
+    SharedPart* sharedPart = nullptr;
+    edit(score, [flute, &sharedPart](Transaction& tx) {
+        sharedPart = EditStaveSharing::createSharedPart(tx, { flute });
+    });
+    ASSERT_TRUE(sharedPart);
+    ASSERT_EQ(score->parts(), std::vector<Part*>({ oboe, piano, sharedPart, flute }));
+
+    // [WHEN] The oboe is moved to the shared part
+    edit(score, [score, sharedPart, oboe](Transaction& tx) {
+        EditPart::movePartsToSharedPart(tx, score, { oboe }, sharedPart);
+    });
+
+    // [THEN] The oboe is before the flute, at the top of the shared part
+    EXPECT_EQ(score->parts(), std::vector<Part*>({ piano, sharedPart, oboe, flute }));
+    EXPECT_EQ(sharedPart->originParts(), std::vector<Part*>({ oboe, flute }));
+    EXPECT_EQ(sharedPart->nstaves(), 2u);
+
+    // [WHEN] Undo once
+    undo(score);
+
+    // [THEN] Both the order and the shared part are restored
+    EXPECT_EQ(score->parts(), std::vector<Part*>({ oboe, piano, sharedPart, flute }));
+    EXPECT_EQ(sharedPart->originParts(), std::vector<Part*>({ flute }));
+    EXPECT_FALSE(oboe->sharedPart());
+    EXPECT_EQ(sharedPart->nstaves(), 1u);
+
+    delete score;
+}
+
+TEST_F(Engraving_EditPartTests, MovePartsToSharedPart_FromBothSides_JoinsAtTopAndBottom)
+{
+    // [GIVEN] Oboe, flute, piano and clarinet, the flute in a shared part
+    MasterScore* score = createMasterScore({ u"oboe", u"flute", u"piano", u"clarinet" });
+    ASSERT_EQ(score->parts().size(), 4u);
+
+    Part* oboe = score->parts().at(0);
+    Part* flute = score->parts().at(1);
+    Part* piano = score->parts().at(2);
+    Part* clarinet = score->parts().at(3);
+
+    SharedPart* sharedPart = nullptr;
+    edit(score, [flute, &sharedPart](Transaction& tx) {
+        sharedPart = EditStaveSharing::createSharedPart(tx, { flute });
+    });
+    ASSERT_TRUE(sharedPart);
+    ASSERT_EQ(score->parts(), std::vector<Part*>({ oboe, sharedPart, flute, piano, clarinet }));
+
+    // [WHEN] The clarinet and the oboe are moved to the shared part
+    edit(score, [score, sharedPart, oboe, clarinet](Transaction& tx) {
+        EditPart::movePartsToSharedPart(tx, score, { clarinet, oboe }, sharedPart);
+    });
+
+    // [THEN] The oboe is at the top of the shared part and the clarinet at the bottom
+    EXPECT_EQ(score->parts(), std::vector<Part*>({ sharedPart, oboe, flute, clarinet, piano }));
+    EXPECT_EQ(sharedPart->originParts(), std::vector<Part*>({ oboe, flute, clarinet }));
+    EXPECT_EQ(sharedPart->nstaves(), 3u);
+
+    // [WHEN] Undo once
+    undo(score);
+
+    // [THEN] Both the order and the shared part are restored
+    EXPECT_EQ(score->parts(), std::vector<Part*>({ oboe, sharedPart, flute, piano, clarinet }));
+    EXPECT_EQ(sharedPart->originParts(), std::vector<Part*>({ flute }));
+    EXPECT_FALSE(oboe->sharedPart());
+    EXPECT_FALSE(clarinet->sharedPart());
+    EXPECT_EQ(sharedPart->nstaves(), 1u);
+
+    delete score;
+}
+
 TEST_F(Engraving_EditPartTests, MovePartsToSharedPart_MultiStaff_SkipsPart)
 {
     // [GIVEN] Flute, piano and flute, the first flute in a shared part
@@ -1629,35 +1719,91 @@ TEST_F(Engraving_EditPartTests, MovePartsToSharedPart_MultiStaff_SkipsPart)
     delete score;
 }
 
-TEST_F(Engraving_EditPartTests, MovePartsToNewSharedPart_MovesAndCreates)
+TEST_F(Engraving_EditPartTests, MovePartsToSharedPartChangesScore_DetectsNewMembers)
 {
-    // [GIVEN] Flute, oboe and clarinet
-    MasterScore* score = createMasterScore({ u"flute", u"oboe", u"clarinet" });
+    // [GIVEN] Flute, piano and flute, the first flute in a shared part
+    MasterScore* score = createMasterScore({ u"flute", u"piano", u"flute" });
     ASSERT_EQ(score->parts().size(), 3u);
 
-    Part* flute = score->parts().at(0);
-    Part* oboe = score->parts().at(1);
-    Part* clarinet = score->parts().at(2);
+    Part* flute1 = score->parts().at(0);
+    Part* piano = score->parts().at(1);
+    Part* flute2 = score->parts().at(2);
 
-    // [WHEN] The clarinet and the flute are moved to a new shared part
     SharedPart* sharedPart = nullptr;
-    edit(score, [score, flute, clarinet, &sharedPart](Transaction& tx) {
-        sharedPart = EditPart::movePartsToNewSharedPart(tx, score, { clarinet, flute });
+    edit(score, [flute1, &sharedPart](Transaction& tx) {
+        sharedPart = EditStaveSharing::createSharedPart(tx, { flute1 });
+    });
+    ASSERT_TRUE(sharedPart);
+
+    // [THEN] Members, the shared part itself and parts that can't share staves change nothing
+    EXPECT_FALSE(EditPart::movePartsToSharedPartChangesScore({ flute1 }, sharedPart));
+    EXPECT_FALSE(EditPart::movePartsToSharedPartChangesScore({ sharedPart, piano }, sharedPart));
+    EXPECT_FALSE(EditPart::movePartsToSharedPartChangesScore({}, sharedPart));
+
+    // [THEN] A part that can join does
+    EXPECT_TRUE(EditPart::movePartsToSharedPartChangesScore({ flute1, flute2 }, sharedPart));
+
+    delete score;
+}
+
+TEST_F(Engraving_EditPartTests, MovePartsToNewSharedPart_MovesAndCreates)
+{
+    // [GIVEN] Two flutes, oboe and clarinet, stave sharing off
+    MasterScore* score = createMasterScore({ u"flute", u"flute", u"oboe", u"clarinet" });
+    ASSERT_EQ(score->parts().size(), 4u);
+    ASSERT_FALSE(score->style().styleB(Sid::enableStaveSharing));
+
+    Part* flute1 = score->parts().at(0);
+    Part* flute2 = score->parts().at(1);
+    Part* oboe = score->parts().at(2);
+    Part* clarinet = score->parts().at(3);
+
+    // [WHEN] The clarinet and the first flute are moved to a new shared part
+    SharedPart* sharedPart = nullptr;
+    edit(score, [score, flute1, clarinet, &sharedPart](Transaction& tx) {
+        sharedPart = EditPart::movePartsToNewSharedPart(tx, score, { clarinet, flute1 });
     });
 
-    // [THEN] The clarinet is after the flute, and both are in the new shared part, before them
+    // [THEN] Stave sharing is on, the clarinet is after the first flute, and both are in the new shared part, before them
+    // [THEN] The second flute stays out of any shared part
     ASSERT_TRUE(sharedPart);
-    EXPECT_EQ(score->parts(), std::vector<Part*>({ sharedPart, flute, clarinet, oboe }));
-    EXPECT_EQ(sharedPart->originParts(), std::vector<Part*>({ flute, clarinet }));
+    EXPECT_TRUE(score->style().styleB(Sid::enableStaveSharing));
+    EXPECT_EQ(score->parts(), std::vector<Part*>({ sharedPart, flute1, clarinet, flute2, oboe }));
+    EXPECT_EQ(sharedPart->originParts(), std::vector<Part*>({ flute1, clarinet }));
     EXPECT_EQ(sharedPart->nstaves(), 2u);
+    EXPECT_EQ(score->sharedParts().size(), 1u);
+    EXPECT_FALSE(flute2->sharedPart());
 
     // [WHEN] Undo once
     undo(score);
 
-    // [THEN] The order is restored and the shared part is gone
-    EXPECT_EQ(score->parts(), std::vector<Part*>({ flute, oboe, clarinet }));
-    EXPECT_FALSE(flute->sharedPart());
+    // [THEN] The order is restored, the shared part is gone and stave sharing is off again
+    EXPECT_EQ(score->parts(), std::vector<Part*>({ flute1, flute2, oboe, clarinet }));
+    EXPECT_FALSE(flute1->sharedPart());
     EXPECT_FALSE(clarinet->sharedPart());
+    EXPECT_FALSE(score->style().styleB(Sid::enableStaveSharing));
+
+    delete score;
+}
+
+TEST_F(Engraving_EditPartTests, MovePartsToNewSharedPart_NoSharableParts_KeepsSharingOff)
+{
+    // [GIVEN] Piano, stave sharing off
+    MasterScore* score = createMasterScore({ u"piano" });
+    ASSERT_EQ(score->parts().size(), 1u);
+
+    Part* piano = score->parts().at(0);
+
+    // [WHEN] The piano is moved to a new shared part
+    SharedPart* sharedPart = nullptr;
+    edit(score, [score, piano, &sharedPart](Transaction& tx) {
+        sharedPart = EditPart::movePartsToNewSharedPart(tx, score, { piano });
+    });
+
+    // [THEN] No shared part is created, and stave sharing stays off
+    EXPECT_FALSE(sharedPart);
+    EXPECT_FALSE(score->style().styleB(Sid::enableStaveSharing));
+    EXPECT_EQ(score->parts(), std::vector<Part*>({ piano }));
 
     delete score;
 }

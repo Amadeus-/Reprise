@@ -200,16 +200,16 @@ struct SelectPrevItemCommand {
 
 struct SelectNextSegmentCommand {
     cprop_decl id = Command("command://notation/select/next-segment");
-    cprop_decl title = MnemonicString("action", "Next segment element");
-    cprop_decl description = TranslatableString("action", "Select next segment element");
+    cprop_decl title = MnemonicString("action", "Accessibility: Next segment element");
+    cprop_decl description = TranslatableString("action", "Select next in-staff element");
     cprop_decl availabilities = Availability::UI;
     cprop_decl redirect = SelectCommand(SelectionTarget::NextSegment, PlayMode::PlayNote);
 };
 
 struct SelectPrevSegmentCommand {
     cprop_decl id = Command("command://notation/select/prev-segment");
-    cprop_decl title = MnemonicString("action", "Previous segment element");
-    cprop_decl description = TranslatableString("action", "Select previous segment element");
+    cprop_decl title = MnemonicString("action", "Accessibility: Previous segment element");
+    cprop_decl description = TranslatableString("action", "Select previous in-staff element");
     cprop_decl availabilities = Availability::UI;
     cprop_decl redirect = SelectCommand(SelectionTarget::PrevSegment, PlayMode::PlayNote);
 };
@@ -423,16 +423,16 @@ struct AddToSelectionBelowStaffCommand {
 
 struct AddToSelectionBeginSystemCommand {
     cprop_decl id = Command("command://notation/add-to-selection/begin-system");
-    cprop_decl title = MnemonicString("action", "Select to beginning of system");
-    cprop_decl description = TranslatableString("action", "Add to selection: beginning of system");
+    cprop_decl title = MnemonicString("action", "Select to beginning of line");
+    cprop_decl description = TranslatableString("action", "Select to beginning of line");
     cprop_decl availabilities = Availability::UI;
     cprop_decl redirect = AddToSelectionCommand(SelectionTarget::BeginSystem);
 };
 
 struct AddToSelectionEndSystemCommand {
     cprop_decl id = Command("command://notation/add-to-selection/end-system");
-    cprop_decl title = MnemonicString("action", "Select to end of system");
-    cprop_decl description = TranslatableString("action", "Add to selection: end of system");
+    cprop_decl title = MnemonicString("action", "Select to end of line");
+    cprop_decl description = TranslatableString("action", "Select to end of line");
     cprop_decl availabilities = Availability::UI;
     cprop_decl redirect = AddToSelectionCommand(SelectionTarget::EndSystem);
 };
@@ -455,15 +455,15 @@ struct AddToSelectionEndScoreCommand {
 
 struct OpenSelectionOptionsCommand {
     cprop_decl id = Command("command://notation/open-selection-options");
-    cprop_decl title = MnemonicString("action", "Selection options");
-    cprop_decl description = TranslatableString("action", "Open selection options");
+    cprop_decl title = MnemonicString("action", "More…");
+    cprop_decl description = TranslatableString("action", "Select similar elements with more options");
     cprop_decl availabilities = Availability::UI;
 };
 
 struct ShowLocationCommand {
     cprop_decl id = Command("command://notation/show-location");
-    cprop_decl title = MnemonicString("action", "Show location");
-    cprop_decl description = TranslatableString("action", "Show current location in score");
+    cprop_decl title = MnemonicString("action", "Accessibility: Get location");
+    cprop_decl description = TranslatableString("action", "Accessibility: get location");
     cprop_decl availabilities = Availability::UI;
 };
 
@@ -493,8 +493,8 @@ struct ToggleNoteInputDefaultCommand {
 
 struct ToggleNoteInputByNameCommand {
     cprop_decl id = Command("command://notation/toggle-note-input/by-note-name");
-    cprop_decl title = MnemonicString("action", "Note input by note name");
-    cprop_decl description = TranslatableString("action", "Toggle note input mode by note name");
+    cprop_decl title = MnemonicString("action", "Input by note name");
+    cprop_decl description = TranslatableString("action", "Toggle note input mode: input by note name");
     cprop_decl decoration = Decoration(muse::ui::IconCode::Code::EDIT, Checkable::Yes);
     cprop_decl availabilities = Availability::UI;
     cprop_decl redirect = ToggleNoteInputCommand(NoteInputMethod::BY_NOTE_NAME);
@@ -809,18 +809,16 @@ struct ToggleRestCommand {
 
 struct EnterRestCommand {
     cprop_decl id = Command("command://notation/enter-rest");
-    cprop_decl title = MnemonicString("action", "Enter rest");
-    cprop_decl description = TranslatableString("action",
-                                                "Enter a rest of the current duration and advance; in duration and rhythm input, toggle rest mode");
+    cprop_decl title = MnemonicString("action", "Rest");
+    cprop_decl description = TranslatableString("action", "Enter rest");
     cprop_decl decoration = Decoration(muse::ui::IconCode::Code::REST);
     cprop_decl availabilities = Availability::All;
 };
 
 struct EnterRestTabCommand {
     cprop_decl id = Command("command://notation/enter-rest-tab");
-    cprop_decl title = MnemonicString("action", "Enter rest (TAB)");
-    cprop_decl description = TranslatableString("action",
-                                                "Enter a rest of the current duration and advance (TAB); in duration and rhythm input, toggle rest mode");
+    cprop_decl title = MnemonicString("action", "Rest (TAB)");
+    cprop_decl description = TranslatableString("action", "Enter rest (TAB)");
     cprop_decl availabilities = Availability::All;
 };
 
@@ -2564,24 +2562,24 @@ struct TextNavigateCommand {
 
 struct TextNavigateNextWordCommand {
     cprop_decl id = Command("command://notation/text-navigate/next-word");
-    cprop_decl title = MnemonicString("action", "Edit next word");
-    cprop_decl description = TranslatableString("action", "Go to edit next notation word");
+    cprop_decl title = MnemonicString("action", "Next word");
+    cprop_decl description = TranslatableString("action", "Go to next word");
     cprop_decl availabilities = Availability::UI;
     cprop_decl redirect = TextNavigateCommand(TextMoveDirection::Next, TextNavigationMode::Word);
 };
 
 struct TextNavigateNextElementCommand {
     cprop_decl id = Command("command://notation/text-navigate/next-element");
-    cprop_decl title = MnemonicString("action", "Edit next text element");
-    cprop_decl description = TranslatableString("action", "Go to edit next notation text element");
+    cprop_decl title = MnemonicString("action", "Next text element");
+    cprop_decl description = TranslatableString("action", "Go to next text element");
     cprop_decl availabilities = Availability::UI;
     cprop_decl redirect = TextNavigateCommand(TextMoveDirection::Next, TextNavigationMode::Element);
 };
 
 struct TextNavigatePrevElementCommand {
     cprop_decl id = Command("command://notation/text-navigate/prev-element");
-    cprop_decl title = MnemonicString("action", "Edit previous text element");
-    cprop_decl description = TranslatableString("action", "Go to edit previous notation text element");
+    cprop_decl title = MnemonicString("action", "Previous text element");
+    cprop_decl description = TranslatableString("action", "Go to previous text element");
     cprop_decl availabilities = Availability::UI;
     cprop_decl redirect = TextNavigateCommand(TextMoveDirection::Prev, TextNavigationMode::Element);
 };
@@ -2854,6 +2852,13 @@ struct AddNoteLineCommand {
     cprop_decl availabilities = Availability::All;
 };
 
+struct AddBoxLineCommand {
+    cprop_decl id = Command("command://notation/add-boxline");
+    cprop_decl title = MnemonicString("action", "Box (staff-attached)");
+    cprop_decl description = TranslatableString("action", "Add box (staff-attached)");
+    cprop_decl availabilities = Availability::All;
+};
+
 struct AddImageCommand {
     cprop_decl id = Command("command://notation/add-image");
     cprop_decl title = MnemonicString("action", "Image");
@@ -2981,23 +2986,238 @@ struct AddFullMeasureRestCommand {
 };
 
 // move commands
-inline static const muse::rcommand::Command MOVE_RIGHT_COMMAND("command://notation/move-right");
-inline static const muse::rcommand::Command MOVE_LEFT_COMMAND("command://notation/move-left");
-inline static const muse::rcommand::Command MOVE_RIGHT_QUICKLY_COMMAND("command://notation/move-right-quickly");
-inline static const muse::rcommand::Command MOVE_LEFT_QUICKLY_COMMAND("command://notation/move-left-quickly");
-inline static const muse::rcommand::Command MOVE_UP_COMMAND("command://notation/move-up");
-inline static const muse::rcommand::Command MOVE_DOWN_COMMAND("command://notation/move-down");
-inline static const muse::rcommand::Command SWAP_LEFT_COMMAND("command://notation/swap-left");
-inline static const muse::rcommand::Command SWAP_RIGHT_COMMAND("command://notation/swap-right");
 
-inline static const muse::rcommand::Command PITCH_UP_COMMAND("command://notation/pitch-up");
-inline static const muse::rcommand::Command PITCH_DOWN_COMMAND("command://notation/pitch-down");
-inline static const muse::rcommand::Command PITCH_UP_OCTAVE_COMMAND("command://notation/pitch-up-octave");
-inline static const muse::rcommand::Command PITCH_DOWN_OCTAVE_COMMAND("command://notation/pitch-down-octave");
-inline static const muse::rcommand::Command PITCH_UP_DIATONIC_COMMAND("command://notation/pitch-up-diatonic");
-inline static const muse::rcommand::Command PITCH_DOWN_DIATONIC_COMMAND("command://notation/pitch-down-diatonic");
-inline static const muse::rcommand::Command PITCH_UP_DIATONIC_ALTERATIONS_COMMAND("command://notation/pitch-up-diatonic-alterations");
-inline static const muse::rcommand::Command PITCH_DOWN_DIATONIC_ALTERATIONS_COMMAND("command://notation/pitch-down-diatonic-alterations");
+struct MoveHorizontalCommand {
+    cprop_decl id = Command("command://notation/move-horizontal");
+    cprop_decl title = MnemonicString("action", "Move horizontally");
+    cprop_decl description = TranslatableString("action", "Go to the next or previous notation element");
+    cprop_decl availabilities = Availability::API;
+
+    HorizontalDirection direction = HorizontalDirection::Right;
+    HorizontalMoveStep step = HorizontalMoveStep::Element;
+
+    cprop_decl input = FieldsScheme {
+        Field{ "direction", &MoveHorizontalCommand::direction, "Direction" },
+        Field{ "step", &MoveHorizontalCommand::step, "How far to move" },
+    };
+};
+
+struct MoveRightCommand {
+    cprop_decl id = Command("command://notation/move-horizontal/right");
+    cprop_decl title = MnemonicString("action", "Next chord / Shift text right");
+    cprop_decl description = TranslatableString("action", "Select next chord / move text right");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = MoveHorizontalCommand(HorizontalDirection::Right, HorizontalMoveStep::Element);
+};
+
+struct MoveLeftCommand {
+    cprop_decl id = Command("command://notation/move-horizontal/left");
+    cprop_decl title = MnemonicString("action", "Previous chord / Shift text left");
+    cprop_decl description = TranslatableString("action", "Select previous chord / move text left");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = MoveHorizontalCommand(HorizontalDirection::Left, HorizontalMoveStep::Element);
+};
+
+struct MoveRightQuicklyCommand {
+    cprop_decl id = Command("command://notation/move-horizontal/right-quick");
+    cprop_decl title = MnemonicString("action", "Next measure / Shift text right quickly");
+    cprop_decl description = TranslatableString("action", "Go to next measure / move text right quickly");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = MoveHorizontalCommand(HorizontalDirection::Right, HorizontalMoveStep::Quick);
+};
+
+struct MoveLeftQuicklyCommand {
+    cprop_decl id = Command("command://notation/move-horizontal/left-quick");
+    cprop_decl title = MnemonicString("action", "Previous measure / Shift text left quickly");
+    cprop_decl description = TranslatableString("action", "Go to previous measure / move text left quickly");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = MoveHorizontalCommand(HorizontalDirection::Left, HorizontalMoveStep::Quick);
+};
+
+struct CrossStaffMoveCommand {
+    cprop_decl id = Command("command://notation/cross-staff-move");
+    cprop_decl title = MnemonicString("action", "Move to staff");
+    cprop_decl description = TranslatableString("action", "Move selected note/rest to the staff above or below");
+    cprop_decl availabilities = Availability::API;
+
+    VerticalDirection direction = VerticalDirection::Up;
+
+    cprop_decl input = FieldsScheme {
+        Field{ "direction", &CrossStaffMoveCommand::direction, "Staff direction" },
+    };
+};
+
+struct CrossStaffMoveUpCommand {
+    cprop_decl id = Command("command://notation/cross-staff-move/up");
+    cprop_decl title = MnemonicString("action", "Move to staff above");
+    cprop_decl description = TranslatableString("action", "Move selected note/rest to staff above");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = CrossStaffMoveCommand(VerticalDirection::Up);
+};
+
+struct CrossStaffMoveDownCommand {
+    cprop_decl id = Command("command://notation/cross-staff-move/down");
+    cprop_decl title = MnemonicString("action", "Move to staff below");
+    cprop_decl description = TranslatableString("action", "Move selected note/rest to staff below");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = CrossStaffMoveCommand(VerticalDirection::Down);
+};
+struct SwapChordRestCommand {
+    cprop_decl id = Command("command://notation/swap-chord-rest");
+    cprop_decl title = MnemonicString("action", "Move chord/rest");
+    cprop_decl description = TranslatableString("action", "Move chord/rest left or right");
+    cprop_decl availabilities = Availability::API;
+
+    SwapDirection direction = SwapDirection::Right;
+
+    cprop_decl input = FieldsScheme {
+        Field{ "direction", &SwapChordRestCommand::direction, "Direction to move the chord or rest" },
+    };
+};
+
+struct SwapChordRestLeftCommand {
+    cprop_decl id = Command("command://notation/swap-chord-rest/left");
+    cprop_decl title = MnemonicString("action", "Move chord/rest left");
+    cprop_decl description = TranslatableString("action", "Move chord/rest left");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = SwapChordRestCommand(SwapDirection::Left);
+};
+
+struct SwapChordRestRightCommand {
+    cprop_decl id = Command("command://notation/swap-chord-rest/right");
+    cprop_decl title = MnemonicString("action", "Move chord/rest right");
+    cprop_decl description = TranslatableString("action", "Move chord/rest right");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = SwapChordRestCommand(SwapDirection::Right);
+};
+
+struct ChangeLeadingSpaceCommand {
+    cprop_decl id = Command("command://notation/change-leading-space");
+    cprop_decl title = MnemonicString("action", "Change leading space");
+    cprop_decl description = TranslatableString("action", "Change the leading space of the selected notes or rests");
+    cprop_decl availabilities = Availability::API;
+
+    HorizontalDirection direction = HorizontalDirection::Right;
+    HorizontalMoveStep step = HorizontalMoveStep::Element;
+
+    cprop_decl input = FieldsScheme {
+        Field{ "direction", &ChangeLeadingSpaceCommand::direction, "Right increases the leading space, left decreases it" },
+        Field{ "step", &ChangeLeadingSpaceCommand::step, "Step size: element (normal) or quick (larger)", Presence::Optional },
+    };
+};
+
+struct IncreaseLeadingSpaceCommand {
+    cprop_decl id = Command("command://notation/change-leading-space/increase");
+    cprop_decl title = MnemonicString("action", "Increase leading space");
+    cprop_decl description = TranslatableString("action", "Increase the leading space of the selected notes or rests");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = ChangeLeadingSpaceCommand(HorizontalDirection::Right);
+};
+
+struct DecreaseLeadingSpaceCommand {
+    cprop_decl id = Command("command://notation/change-leading-space/decrease");
+    cprop_decl title = MnemonicString("action", "Decrease leading space");
+    cprop_decl description = TranslatableString("action", "Decrease the leading space of the selected notes or rests");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = ChangeLeadingSpaceCommand(HorizontalDirection::Left);
+};
+
+struct ChangePitchCommand {
+    cprop_decl id = Command("command://notation/change-pitch");
+    cprop_decl title = MnemonicString("action", "Change pitch");
+    cprop_decl description = TranslatableString("action", "Change pitch by a chromatic step, a diatonic step, or an octave");
+    cprop_decl availabilities = Availability::API;
+
+    VerticalDirection direction = VerticalDirection::Up;
+    PitchStep step = PitchStep::Chromatic;
+    DiatonicAlterationMode alterations = DiatonicAlterationMode::Respell;
+
+    cprop_decl input = FieldsScheme {
+        Field{ "direction", &ChangePitchCommand::direction, "Direction" },
+        Field{ "step", &ChangePitchCommand::step, "Pitch step" },
+        Field{ "alterations", &ChangePitchCommand::alterations, "How a diatonic step treats accidentals", Presence::Optional },
+    };
+};
+
+struct PitchUpCommand {
+    cprop_decl id = Command("command://notation/change-pitch/up");
+    cprop_decl title = MnemonicString("action", "Pitch up");
+    cprop_decl description = TranslatableString("action", "Pitch up the current note");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = ChangePitchCommand(VerticalDirection::Up, PitchStep::Chromatic);
+};
+
+struct PitchDownCommand {
+    cprop_decl id = Command("command://notation/change-pitch/down");
+    cprop_decl title = MnemonicString("action", "Pitch down");
+    cprop_decl description = TranslatableString("action", "Pitch down the current note");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = ChangePitchCommand(VerticalDirection::Down, PitchStep::Chromatic);
+};
+
+struct PitchUpOctaveCommand {
+    cprop_decl id = Command("command://notation/change-pitch/up-octave");
+    cprop_decl title = MnemonicString("action", "Pitch up octave");
+    cprop_decl description = TranslatableString("action", "Pitch up the current note by an octave");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = ChangePitchCommand(VerticalDirection::Up, PitchStep::Octave);
+};
+
+struct PitchDownOctaveCommand {
+    cprop_decl id = Command("command://notation/change-pitch/down-octave");
+    cprop_decl title = MnemonicString("action", "Pitch down octave");
+    cprop_decl description = TranslatableString("action", "Pitch down the current note by an octave");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = ChangePitchCommand(VerticalDirection::Down, PitchStep::Octave);
+};
+
+struct GotoStringAboveCommand {
+    cprop_decl id = Command("command://notation/change-pitch/string-above");
+    cprop_decl title = MnemonicString("action", "String above (TAB)");
+    cprop_decl description = TranslatableString("action", "Go to string above (TAB)");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = ChangePitchCommand(VerticalDirection::Up, PitchStep::Chromatic);
+};
+
+struct GotoStringBelowCommand {
+    cprop_decl id = Command("command://notation/change-pitch/string-below");
+    cprop_decl title = MnemonicString("action", "String below (TAB)");
+    cprop_decl description = TranslatableString("action", "Go to string below (TAB)");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = ChangePitchCommand(VerticalDirection::Down, PitchStep::Chromatic);
+};
+
+struct PitchUpDiatonicCommand {
+    cprop_decl id = Command("command://notation/change-pitch/up-diatonic");
+    cprop_decl title = MnemonicString("action", "Diatonic pitch up");
+    cprop_decl description = TranslatableString("action", "Move pitch up diatonically");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = ChangePitchCommand(VerticalDirection::Up, PitchStep::Diatonic, DiatonicAlterationMode::Respell);
+};
+
+struct PitchDownDiatonicCommand {
+    cprop_decl id = Command("command://notation/change-pitch/down-diatonic");
+    cprop_decl title = MnemonicString("action", "Diatonic pitch down");
+    cprop_decl description = TranslatableString("action", "Move pitch down diatonically");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = ChangePitchCommand(VerticalDirection::Down, PitchStep::Diatonic, DiatonicAlterationMode::Respell);
+};
+
+struct PitchUpDiatonicAlterationsCommand {
+    cprop_decl id = Command("command://notation/change-pitch/up-diatonic-keep-alterations");
+    cprop_decl title = MnemonicString("action", "Diatonic pitch up (keep degree alterations)");
+    cprop_decl description = TranslatableString("action", "Move pitch up diatonically (keep degree alterations)");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = ChangePitchCommand(VerticalDirection::Up, PitchStep::Diatonic, DiatonicAlterationMode::KeepAlterations);
+};
+
+struct PitchDownDiatonicAlterationsCommand {
+    cprop_decl id = Command("command://notation/change-pitch/down-diatonic-keep-alterations");
+    cprop_decl title = MnemonicString("action", "Diatonic pitch down (keep degree alterations)");
+    cprop_decl description = TranslatableString("action", "Move pitch down diatonically (keep degree alterations)");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = ChangePitchCommand(VerticalDirection::Down, PitchStep::Diatonic, DiatonicAlterationMode::KeepAlterations);
+};
 
 // properties commands
 
@@ -3046,8 +3266,36 @@ struct ToggleSnapToNextCommand {
 // layout commands
 
 // layout commands: measure
-inline static const muse::rcommand::Command MOVE_MEASURE_TO_PREV_SYSTEM_COMMAND("command://notation/move-measure-to-prev-system");
-inline static const muse::rcommand::Command MOVE_MEASURE_TO_NEXT_SYSTEM_COMMAND("command://notation/move-measure-to-next-system");
+struct MoveMeasureToSystemCommand {
+    cprop_decl id = Command("command://notation/move-measure-to-system");
+    cprop_decl title = MnemonicString("action", "Move measure to system");
+    cprop_decl description = TranslatableString("action", "Move measure to the previous or next system");
+    cprop_decl availabilities = Availability::API;
+
+    AdjacentDirection direction = AdjacentDirection::Next;
+
+    cprop_decl input = FieldsScheme {
+        Field{ "direction", &MoveMeasureToSystemCommand::direction, "System direction" },
+    };
+};
+
+struct MoveMeasureToPrevSystemCommand {
+    cprop_decl id = Command("command://notation/move-measure-to-system/previous");
+    cprop_decl title = MnemonicString("action", "Move measure to previous system");
+    cprop_decl description = TranslatableString("action", "Move measure to previous system");
+    cprop_decl decoration = Decoration(muse::ui::IconCode::Code::ARROW_UP);
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = MoveMeasureToSystemCommand(AdjacentDirection::Previous);
+};
+
+struct MoveMeasureToNextSystemCommand {
+    cprop_decl id = Command("command://notation/move-measure-to-system/next");
+    cprop_decl title = MnemonicString("action", "Move measure to next system");
+    cprop_decl description = TranslatableString("action", "Move measure to next system");
+    cprop_decl decoration = Decoration(muse::ui::IconCode::Code::ARROW_DOWN);
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = MoveMeasureToSystemCommand(AdjacentDirection::Next);
+};
 struct SplitMeasureCommand {
     cprop_decl id = Command("command://notation/split-measure");
     cprop_decl title = MnemonicString("action", "&Split measure before selected note/rest");
@@ -3125,8 +3373,36 @@ struct MakeIntoSystemCommand {
     cprop_decl availabilities = Availability::All;
 };
 
-inline static const muse::rcommand::Command MOVE_SYSTEM_TO_PREV_PAGE_COMMAND("command://notation/move-system-to-prev-page");
-inline static const muse::rcommand::Command MOVE_SYSTEM_TO_NEXT_PAGE_COMMAND("command://notation/move-system-to-next-page");
+struct MoveSystemToPageCommand {
+    cprop_decl id = Command("command://notation/move-system-to-page");
+    cprop_decl title = MnemonicString("action", "Move system to page");
+    cprop_decl description = TranslatableString("action", "Move system to the previous or next page");
+    cprop_decl availabilities = Availability::API;
+
+    AdjacentDirection direction = AdjacentDirection::Next;
+
+    cprop_decl input = FieldsScheme {
+        Field{ "direction", &MoveSystemToPageCommand::direction, "Page direction" },
+    };
+};
+
+struct MoveSystemToPrevPageCommand {
+    cprop_decl id = Command("command://notation/move-system-to-page/previous");
+    cprop_decl title = MnemonicString("action", "Move system to previous page");
+    cprop_decl description = TranslatableString("action", "Move system to previous page");
+    cprop_decl decoration = Decoration(muse::ui::IconCode::Code::ARROW_UP);
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = MoveSystemToPageCommand(AdjacentDirection::Previous);
+};
+
+struct MoveSystemToNextPageCommand {
+    cprop_decl id = Command("command://notation/move-system-to-page/next");
+    cprop_decl title = MnemonicString("action", "Move system to next page");
+    cprop_decl description = TranslatableString("action", "Move system to next page");
+    cprop_decl decoration = Decoration(muse::ui::IconCode::Code::ARROW_DOWN);
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = MoveSystemToPageCommand(AdjacentDirection::Next);
+};
 
 // layout commands: page
 
@@ -3157,6 +3433,29 @@ struct ToggleScoreLockCommand {
     cprop_decl id = Command("command://notation/toggle-score-lock");
     cprop_decl title = MnemonicString("action", "Lock/unlock all systems");
     cprop_decl description = TranslatableString("action", "Lock/unlock all systems");
+    cprop_decl availabilities = Availability::All;
+};
+
+struct LockAllSystemsAndPagesCommand {
+    cprop_decl id = Command("command://notation/lock-all-systems-and-pages");
+    cprop_decl title = MnemonicString("action", "Lock all systems and pages");
+    cprop_decl description = TranslatableString("action",
+                                                "Lock all systems and pages in the selection, or in the whole score if nothing is selected");
+    cprop_decl availabilities = Availability::All;
+};
+
+struct RemoveLayoutBreaksAndLocksCommand {
+    cprop_decl id = Command("command://notation/remove-layout-breaks-and-locks");
+    cprop_decl title = MnemonicString("action", "Remove all layout breaks and locks");
+    cprop_decl description = TranslatableString("action",
+                                                "Remove all layout breaks and locks from the selection, or from the whole score if nothing is selected");
+    cprop_decl availabilities = Availability::All;
+};
+
+struct ToggleScorePageLockCommand {
+    cprop_decl id = Command("command://notation/toggle-score-page-lock");
+    cprop_decl title = MnemonicString("action", "Lock/unlock all pages");
+    cprop_decl description = TranslatableString("action", "Lock/unlock all pages");
     cprop_decl availabilities = Availability::All;
 };
 
@@ -3223,8 +3522,8 @@ struct OpenBreaksCommand {
 
 struct OpenStaffPropertiesCommand {
     cprop_decl id = Command("command://notation/open-staff-properties");
-    cprop_decl title = MnemonicString("action", "Instrument / Staff properties…");
-    cprop_decl description = TranslatableString("action", "Instrument / Staff properties");
+    cprop_decl title = MnemonicString("action", "Staff/Part properties…");
+    cprop_decl description = TranslatableString("action", "Staff/Part properties");
     cprop_decl availabilities = Availability::All;
 };
 
@@ -3258,8 +3557,8 @@ struct OpenTransposeCommand {
 
 struct OpenPartsCommand {
     cprop_decl id = Command("command://notation/open-parts");
-    cprop_decl title = MnemonicString("action", "&Parts…");
-    cprop_decl description = TranslatableString("action", "Parts");
+    cprop_decl title = MnemonicString("action", "Parts");
+    cprop_decl description = TranslatableString("action", "Manage parts");
     cprop_decl decoration = Decoration(muse::ui::IconCode::Code::PAGE);
     cprop_decl availabilities = Availability::All;
 };
@@ -3301,7 +3600,7 @@ struct OpenEditStyleCommand {
     cprop_decl availabilities = Availability::UI;
 
     std::string pageCode;
-    std::string subPageCode;
+    std::string subPageCode = {};
 
     cprop_decl input = FieldsScheme {
         Field{ "page_code", &OpenEditStyleCommand::pageCode, "Page code", Presence::Optional },
@@ -3456,8 +3755,19 @@ struct StaffImplodeCommand {
 };
 
 // remove commands
-inline static const muse::rcommand::Command REMOVE_SELECTED_RANGE_COMMAND("command://notation/remove-selected-range");
-inline static const muse::rcommand::Command REMOVE_EMPTY_TRAILING_MEASURES_COMMAND("command://notation/remove-empty-trailing-measures");
+struct RemoveSelectedRangeCommand {
+    cprop_decl id = Command("command://notation/remove-selected-range");
+    cprop_decl title = MnemonicString("action", "Remove selected ran&ge");
+    cprop_decl description = TranslatableString("action", "Delete selected measures");
+    cprop_decl decoration = Decoration(muse::ui::IconCode::Code::DELETE_TANK);
+    cprop_decl availabilities = Availability::All;
+};
+struct RemoveEmptyTrailingMeasuresCommand {
+    cprop_decl id = Command("command://notation/remove-empty-trailing-measures");
+    cprop_decl title = MnemonicString("action", "Remove empty trailing meas&ures");
+    cprop_decl description = TranslatableString("action", "Remove empty trailing measures");
+    cprop_decl availabilities = Availability::All;
+};
 
 // slash commands
 
@@ -3543,17 +3853,63 @@ struct ChangeEnharmonicSpellingCurrentCommand {
 };
 
 // screen commands
-inline static const muse::rcommand::Command SCREEN_PUT_NOTE_COMMAND("command://notation/screen-put-note"); // with params
-inline static const muse::rcommand::Command SCREEN_REMOVE_NOTE_COMMAND("command://notation/screen-remove-note"); // with params
-inline static const muse::rcommand::Command SCREEN_EDIT_TEXT_COMMAND("command://notation/screen-edit-text"); // with params
+
+struct ScreenPutNoteCommand {
+    cprop_decl id = Command("command://notation/screen-put-note");
+    cprop_decl title = MnemonicString("action", "Put note");
+    cprop_decl description = TranslatableString("action", "Put note");
+    cprop_decl availabilities = Availability::Internal;
+
+    double posX = 0.0;
+    double posY = 0.0;
+    bool replace = false;
+    bool insert = false;
+
+    cprop_decl input = FieldsScheme {
+        Field{ "pos_x", &ScreenPutNoteCommand::posX, "X position" },
+        Field{ "pos_y", &ScreenPutNoteCommand::posY, "Y position" },
+        Field{ "replace", &ScreenPutNoteCommand::replace, "Replace", Presence::Optional },
+        Field{ "insert", &ScreenPutNoteCommand::insert, "Insert", Presence::Optional },
+    };
+};
+
+struct ScreenRemoveNoteCommand {
+    cprop_decl id = Command("command://notation/screen-remove-note");
+    cprop_decl title = MnemonicString("action", "Remove note");
+    cprop_decl description = TranslatableString("action", "Remove note");
+    cprop_decl availabilities = Availability::Internal;
+
+    double posX = 0.0;
+    double posY = 0.0;
+
+    cprop_decl input = FieldsScheme {
+        Field{ "pos_x", &ScreenRemoveNoteCommand::posX, "X position" },
+        Field{ "pos_y", &ScreenRemoveNoteCommand::posY, "Y position" },
+    };
+};
+
+struct ScreenEditTextCommand {
+    cprop_decl id = Command("command://notation/screen-edit-text");
+    cprop_decl title = MnemonicString("action", "Edit text");
+    cprop_decl description = TranslatableString("action", "Edit text");
+    cprop_decl availabilities = Availability::Internal;
+
+    double posX = 0.0;
+    double posY = 0.0;
+
+    cprop_decl input = FieldsScheme {
+        Field{ "pos_x", &ScreenEditTextCommand::posX, "X cursor position", Presence::Optional },
+        Field{ "pos_y", &ScreenEditTextCommand::posY, "Y cursor position", Presence::Optional },
+    };
+};
 struct ScreenEditElementCommand {
     cprop_decl id = Command("command://notation/screen-edit-element");
     cprop_decl title = MnemonicString("action", "Edit element");
     cprop_decl description = TranslatableString("action", "Edit screen element");
     cprop_decl availabilities = Availability::Internal;
 
-    float posX = 0.f;
-    float posY = 0.f;
+    double posX = 0.0;
+    double posY = 0.0;
 
     cprop_decl input = FieldsScheme {
         Field{ "pos_x", &ScreenEditElementCommand::posX, "X cursor position" },
@@ -3700,8 +4056,8 @@ struct ToggleAutoplaceSelectionCommand {
 
 struct ToggleAutoplaceAllCommand {
     cprop_decl id = Command("command://notation/toggle-autoplace/all");
-    cprop_decl title = MnemonicString("action", "Toggle automatic placement for all");
-    cprop_decl description = TranslatableString("action", "Toggle automatic placement for all");
+    cprop_decl title = MnemonicString("action", "Toggle automatic placement for entire score");
+    cprop_decl description = TranslatableString("action", "Toggle automatic placement for entire score");
     cprop_decl availabilities = Availability::UI;
     cprop_decl redirect = ToggleAutoplaceCommand(AutoplaceScope::All);
 };
@@ -3726,18 +4082,178 @@ struct SelectAutomationTypeCommand {
     };
 };
 
-// TAB commands
-inline static const muse::rcommand::Command SET_DURATION_WHOLE_TAB_COMMAND("command://notation/set-duration-whole-tab");
-inline static const muse::rcommand::Command SET_DURATION_HALF_TAB_COMMAND("command://notation/set-duration-half-tab");
-inline static const muse::rcommand::Command SET_DURATION_QUARTER_TAB_COMMAND("command://notation/set-duration-quarter-tab");
-inline static const muse::rcommand::Command SET_DURATION_EIGHTH_TAB_COMMAND("command://notation/set-duration-eighth-tab");
-inline static const muse::rcommand::Command SET_DURATION_16TH_TAB_COMMAND("command://notation/set-duration-16th-tab");
-inline static const muse::rcommand::Command SET_DURATION_32ND_TAB_COMMAND("command://notation/set-duration-32nd-tab");
-inline static const muse::rcommand::Command SET_DURATION_64TH_TAB_COMMAND("command://notation/set-duration-64th-tab");
-inline static const muse::rcommand::Command SET_DURATION_128TH_TAB_COMMAND("command://notation/set-duration-128th-tab");
-inline static const muse::rcommand::Command SET_DURATION_256TH_TAB_COMMAND("command://notation/set-duration-256th-tab");
-inline static const muse::rcommand::Command SET_DURATION_512TH_TAB_COMMAND("command://notation/set-duration-512th-tab");
-inline static const muse::rcommand::Command SET_DURATION_1024TH_TAB_COMMAND("command://notation/set-duration-1024th-tab");
+struct AutomationNavigateCommand {
+    cprop_decl id = Command("command://notation/automation-navigate");
+    cprop_decl title = MnemonicString("action", "Navigate automation nodes");
+    cprop_decl description = TranslatableString("action", "Select an automation node relative to the selected one");
+    cprop_decl availabilities = Availability::API;
+
+    MoveDirection direction = MoveDirection::Right;
+    bool toTopBottom = false;
+
+    cprop_decl input = FieldsScheme {
+        Field{ "direction", &AutomationNavigateCommand::direction, "Direction in which to move" },
+        Field{ "to-top-bottom", &AutomationNavigateCommand::toTopBottom,
+               "When moving up or down, move to the top or bottom staff", Presence::Optional },
+    };
+};
+
+struct AutomationNudgeCommand {
+    cprop_decl id = Command("command://notation/automation-nudge");
+    cprop_decl title = MnemonicString("action", "Nudge automation node");
+    cprop_decl description = TranslatableString("action", "Nudge the selected automation node");
+    cprop_decl availabilities = Availability::API;
+
+    MoveDirection direction = MoveDirection::Up;
+    bool more = false;
+
+    cprop_decl input = FieldsScheme {
+        Field{ "direction", &AutomationNudgeCommand::direction, "Direction in which to nudge: up and down change the value, "
+                                                                "left and right change the position" },
+        Field{ "more", &AutomationNudgeCommand::more, "Nudge by a larger amount", Presence::Optional },
+    };
+};
+
+struct AutomationDeleteCommand {
+    cprop_decl id = Command("command://notation/automation-delete");
+    cprop_decl title = MnemonicString("action", "Delete automation node");
+    cprop_decl description = TranslatableString("action", "Delete the selected automation node and select an adjacent node");
+    cprop_decl availabilities = Availability::API;
+
+    HorizontalDirection selectDirection = HorizontalDirection::Right;
+
+    cprop_decl input = FieldsScheme {
+        Field{ "select-direction", &AutomationDeleteCommand::selectDirection, "Direction of the node to select after deleting" },
+    };
+};
+
+struct AutomationNextNodeCommand {
+    cprop_decl id = Command("command://notation/automation-navigate/next-node");
+    cprop_decl title = MnemonicString("action", "Next node");
+    cprop_decl description = TranslatableString("action", "Select next automation node");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = AutomationNavigateCommand(MoveDirection::Right);
+};
+
+struct AutomationPrevNodeCommand {
+    cprop_decl id = Command("command://notation/automation-navigate/prev-node");
+    cprop_decl title = MnemonicString("action", "Previous node");
+    cprop_decl description = TranslatableString("action", "Select previous automation node");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = AutomationNavigateCommand(MoveDirection::Left);
+};
+
+struct AutomationClosestNodeAboveCommand {
+    cprop_decl id = Command("command://notation/automation-navigate/closest-node-above");
+    cprop_decl title = MnemonicString("action", "Closest node above");
+    cprop_decl description = TranslatableString("action", "Select the closest automation node on a staff above");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = AutomationNavigateCommand(MoveDirection::Up);
+};
+
+struct AutomationClosestNodeBelowCommand {
+    cprop_decl id = Command("command://notation/automation-navigate/closest-node-below");
+    cprop_decl title = MnemonicString("action", "Closest node below");
+    cprop_decl description = TranslatableString("action", "Select the closest automation node on a staff below");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = AutomationNavigateCommand(MoveDirection::Down);
+};
+
+struct AutomationClosestNodeTopCommand {
+    cprop_decl id = Command("command://notation/automation-navigate/closest-node-top");
+    cprop_decl title = MnemonicString("action", "Closest node top staff");
+    cprop_decl description = TranslatableString("action", "Select the closest automation node on the top staff");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = AutomationNavigateCommand(MoveDirection::Up, true);
+};
+
+struct AutomationClosestNodeBottomCommand {
+    cprop_decl id = Command("command://notation/automation-navigate/closest-node-bottom");
+    cprop_decl title = MnemonicString("action", "Closest node bottom staff");
+    cprop_decl description = TranslatableString("action", "Select the closest automation node on the bottom staff");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = AutomationNavigateCommand(MoveDirection::Down, true);
+};
+
+struct AutomationNudgeUpCommand {
+    cprop_decl id = Command("command://notation/automation-nudge/up");
+    cprop_decl title = MnemonicString("action", "Nudge node up");
+    cprop_decl description = TranslatableString("action", "Nudge the selected automation node up");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = AutomationNudgeCommand(MoveDirection::Up);
+};
+
+struct AutomationNudgeDownCommand {
+    cprop_decl id = Command("command://notation/automation-nudge/down");
+    cprop_decl title = MnemonicString("action", "Nudge node down");
+    cprop_decl description = TranslatableString("action", "Nudge the selected automation node down");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = AutomationNudgeCommand(MoveDirection::Down);
+};
+
+struct AutomationNudgeUpMoreCommand {
+    cprop_decl id = Command("command://notation/automation-nudge/up-more");
+    cprop_decl title = MnemonicString("action", "Nudge node up more");
+    cprop_decl description = TranslatableString("action", "Nudge the selected automation node up by a larger amount");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = AutomationNudgeCommand(MoveDirection::Up, true);
+};
+
+struct AutomationNudgeDownMoreCommand {
+    cprop_decl id = Command("command://notation/automation-nudge/down-more");
+    cprop_decl title = MnemonicString("action", "Nudge node down more");
+    cprop_decl description = TranslatableString("action", "Nudge the selected automation node down by a larger amount");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = AutomationNudgeCommand(MoveDirection::Down, true);
+};
+
+struct AutomationDeletePrevNodeCommand {
+    cprop_decl id = Command("command://notation/automation-delete/select-prev-node");
+    cprop_decl title = MnemonicString("action", "Delete node and select previous");
+    cprop_decl description = TranslatableString("action", "Delete the selected automation node and select the previous node");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = AutomationDeleteCommand(HorizontalDirection::Left);
+};
+
+struct AutomationDeleteNextNodeCommand {
+    cprop_decl id = Command("command://notation/automation-delete/select-next-node");
+    cprop_decl title = MnemonicString("action", "Delete node and select next");
+    cprop_decl description = TranslatableString("action", "Delete the selected automation node and select the next node");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = AutomationDeleteCommand(HorizontalDirection::Right);
+};
+
+struct AutomationNudgeLeftCommand {
+    cprop_decl id = Command("command://notation/automation-nudge/left");
+    cprop_decl title = MnemonicString("action", "Nudge node left");
+    cprop_decl description = TranslatableString("action", "Nudge the selected automation node left");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = AutomationNudgeCommand(MoveDirection::Left);
+};
+
+struct AutomationNudgeRightCommand {
+    cprop_decl id = Command("command://notation/automation-nudge/right");
+    cprop_decl title = MnemonicString("action", "Nudge node right");
+    cprop_decl description = TranslatableString("action", "Nudge the selected automation node right");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = AutomationNudgeCommand(MoveDirection::Right);
+};
+
+struct AutomationNudgeLeftMoreCommand {
+    cprop_decl id = Command("command://notation/automation-nudge/left-more");
+    cprop_decl title = MnemonicString("action", "Nudge node left more");
+    cprop_decl description = TranslatableString("action", "Nudge the selected automation node left by a larger amount");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = AutomationNudgeCommand(MoveDirection::Left, true);
+};
+
+struct AutomationNudgeRightMoreCommand {
+    cprop_decl id = Command("command://notation/automation-nudge/right-more");
+    cprop_decl title = MnemonicString("action", "Nudge node right more");
+    cprop_decl description = TranslatableString("action", "Nudge the selected automation node right by a larger amount");
+    cprop_decl availabilities = Availability::UI;
+    cprop_decl redirect = AutomationNudgeCommand(MoveDirection::Right, true);
+};
 
 struct AddGuitarBendCommand {
     cprop_decl id = Command("command://notation/add-guitar-bend");
@@ -3828,41 +4344,187 @@ struct AddScoopCommand {
     cprop_decl redirect = AddGuitarBendCommand(GuitarBendType::SCOOP);
 };
 
-inline static const muse::rcommand::Command ADD_HAMMER_ON_PULL_OFF_COMMAND("command://notation/add-hammer-on-pull-off");
-
-inline static const muse::rcommand::Command GOTO_STRING_ABOVE_COMMAND("command://notation/goto-string-above");
-inline static const muse::rcommand::Command GOTO_STRING_BELOW_COMMAND("command://notation/goto-string-below");
+struct AddHammerOnPullOffCommand {
+    cprop_decl id = Command("command://notation/add-hammer-on-pull-off");
+    cprop_decl title = MnemonicString("action", "Hammer-on/pull-off");
+    cprop_decl description = TranslatableString("action", "Add hammer-on/pull-off");
+    cprop_decl availabilities = Availability::All;
+};
 
 // view commands
-inline static const muse::rcommand::Command ZOOM_IN_COMMAND("command://notation/view/zoom-in");
-inline static const muse::rcommand::Command ZOOM_OUT_COMMAND("command://notation/view/zoom-out");
-inline static const muse::rcommand::Command ZOOM_TO_PAGE_WIDTH_COMMAND("command://notation/view/zoom-to-page-width");
-inline static const muse::rcommand::Command ZOOM_TO_WHOLE_PAGE_COMMAND("command://notation/view/zoom-to-whole-page");
-inline static const muse::rcommand::Command ZOOM_TO_TWO_PAGES_COMMAND("command://notation/view/zoom-to-two-pages");
-inline static const muse::rcommand::Command ZOOM_TO_100_COMMAND("command://notation/view/zoom-to-100");
-inline static const muse::rcommand::Command ZOOM_TO_PERCENT_COMMAND("command://notation/view/zoom-to-percent"); // with params
 
-inline static const muse::rcommand::Command VIEW_MODE_PAGE_COMMAND("command://notation/view/mode-page");
-inline static const muse::rcommand::Command VIEW_MODE_FLOAT_COMMAND("command://notation/view/mode-float");
-inline static const muse::rcommand::Command VIEW_MODE_CONTINUOUS_COMMAND("command://notation/view/mode-continuous");
-inline static const muse::rcommand::Command VIEW_MODE_SINGLE_COMMAND("command://notation/view/mode-single");
+struct ZoomInCommand {
+    cprop_decl id = Command("command://notation/view/zoom-in");
+    cprop_decl title = MnemonicString("action", "Zoom in");
+    cprop_decl description = TranslatableString("action", "Zoom in");
+    cprop_decl decoration = Decoration(muse::ui::IconCode::Code::ZOOM_IN);
+    cprop_decl availabilities = Availability::All;
+};
 
-inline static const muse::rcommand::Command NEXT_SCREEN_COMMAND("command://notation/view/next-screen");
-inline static const muse::rcommand::Command PREV_SCREEN_COMMAND("command://notation/view/prev-screen");
-inline static const muse::rcommand::Command NEXT_PAGE_COMMAND("command://notation/view/next-page");
-inline static const muse::rcommand::Command PREV_PAGE_COMMAND("command://notation/view/prev-page");
-inline static const muse::rcommand::Command TOP_OF_FIRST_PAGE_COMMAND("command://notation/view/top-of-first-page");
-inline static const muse::rcommand::Command BOTTOM_OF_LAST_PAGE_COMMAND("command://notation/view/bottom-of-last-page");
+struct ZoomOutCommand {
+    cprop_decl id = Command("command://notation/view/zoom-out");
+    cprop_decl title = MnemonicString("action", "Zoom out");
+    cprop_decl description = TranslatableString("action", "Zoom out");
+    cprop_decl decoration = Decoration(muse::ui::IconCode::Code::ZOOM_OUT);
+    cprop_decl availabilities = Availability::All;
+};
 
-inline static const muse::rcommand::Command CONTEXT_MENU_OF_SELECTION_COMMAND("command://notation/view/context-menu-of-selection");
+struct ZoomToPageWidthCommand {
+    cprop_decl id = Command("command://notation/view/zoom-to-page-width");
+    cprop_decl title = MnemonicString("action", "Zoom to page width");
+    cprop_decl description = TranslatableString("action", "Zoom to page width");
+    cprop_decl availabilities = Availability::All;
+};
 
-inline static const muse::rcommand::Command SHOW_SEARCH_COMMAND("command://notation/view/show-search");
+struct ZoomToWholePageCommand {
+    cprop_decl id = Command("command://notation/view/zoom-to-whole-page");
+    cprop_decl title = MnemonicString("action", "Zoom to whole page");
+    cprop_decl description = TranslatableString("action", "Zoom to whole page");
+    cprop_decl availabilities = Availability::All;
+};
+
+struct ZoomToTwoPagesCommand {
+    cprop_decl id = Command("command://notation/view/zoom-to-two-pages");
+    cprop_decl title = MnemonicString("action", "Zoom to two pages");
+    cprop_decl description = TranslatableString("action", "Zoom to two pages");
+    cprop_decl availabilities = Availability::All;
+};
+
+struct ZoomToPercentCommand {
+    cprop_decl id = Command("command://notation/view/zoom-to-percent");
+    cprop_decl title = MnemonicString("action", "Zoom to percent");
+    cprop_decl description = TranslatableString("action", "Zoom to percent");
+    cprop_decl availabilities = Availability::All;
+
+    int percent = 100;
+
+    cprop_decl input = FieldsScheme {
+        Field{ "percent", &ZoomToPercentCommand::percent, "Percent" },
+    };
+};
+
+struct ZoomTo100Command {
+    cprop_decl id = Command("command://notation/view/zoom-to-100");
+    cprop_decl title = MnemonicString("action", "Zoom to 100%");
+    cprop_decl description = TranslatableString("action", "Zoom to 100%");
+    cprop_decl availabilities = Availability::All;
+    cprop_decl redirect = ZoomToPercentCommand(100);
+};
+
+struct SetViewModeCommand {
+    cprop_decl id = Command("command://notation/view/set-view-mode");
+    cprop_decl title = MnemonicString("action", "Set view mode");
+    cprop_decl description = TranslatableString("action", "Set the view mode");
+    cprop_decl availabilities = Availability::API;
+
+    ViewMode viewMode = ViewMode::PAGE;
+
+    cprop_decl input = FieldsScheme {
+        Field{ "view-mode", &SetViewModeCommand::viewMode, "View mode" },
+    };
+};
+
+struct ViewModePageCommand {
+    cprop_decl id = Command("command://notation/view/mode-page");
+    cprop_decl title = MnemonicString("action", "Page view");
+    cprop_decl description = TranslatableString("action", "Display page view");
+    cprop_decl decoration = Decoration(muse::ui::IconCode::Code::PAGE_VIEW);
+    cprop_decl availabilities = Availability::All;
+    cprop_decl redirect = SetViewModeCommand(ViewMode::PAGE);
+};
+
+struct ViewModeFloatCommand {
+    cprop_decl id = Command("command://notation/view/mode-float");
+    cprop_decl title = MnemonicString("action", "Floating");
+    cprop_decl description = TranslatableString("action", "Display floating view");
+    cprop_decl availabilities = Availability::All;
+    cprop_decl redirect = SetViewModeCommand(ViewMode::FLOAT);
+};
+
+struct ViewModeContinuousCommand {
+    cprop_decl id = Command("command://notation/view/mode-continuous");
+    cprop_decl title = MnemonicString("action", "Continuous view (horizontal)");
+    cprop_decl description = TranslatableString("action", "Display continuous view (horizontal)");
+    cprop_decl decoration = Decoration(muse::ui::IconCode::Code::CONTINUOUS_VIEW);
+    cprop_decl availabilities = Availability::All;
+    cprop_decl redirect = SetViewModeCommand(ViewMode::LINE);
+};
+
+struct ViewModeSingleCommand {
+    cprop_decl id = Command("command://notation/view/mode-single");
+    cprop_decl title = MnemonicString("action", "Continuous view (vertical)");
+    cprop_decl description = TranslatableString("action", "Display continuous view (vertical)");
+    cprop_decl decoration = Decoration(muse::ui::IconCode::Code::CONTINUOUS_VIEW_VERTICAL);
+    cprop_decl availabilities = Availability::All;
+    cprop_decl redirect = SetViewModeCommand(ViewMode::SYSTEM);
+};
+
+struct NextScreenCommand {
+    cprop_decl id = Command("command://notation/view/next-screen");
+    cprop_decl title = MnemonicString("action", "Screen: Next");
+    cprop_decl description = TranslatableString("action", "Jump to next screen");
+    cprop_decl availabilities = Availability::All;
+};
+
+struct PrevScreenCommand {
+    cprop_decl id = Command("command://notation/view/prev-screen");
+    cprop_decl title = MnemonicString("action", "Screen: Previous");
+    cprop_decl description = TranslatableString("action", "Jump to previous screen");
+    cprop_decl availabilities = Availability::All;
+};
+
+struct NextPageCommand {
+    cprop_decl id = Command("command://notation/view/next-page");
+    cprop_decl title = MnemonicString("action", "Page: Next");
+    cprop_decl description = TranslatableString("action", "Jump to next page");
+    cprop_decl availabilities = Availability::All;
+};
+
+struct PrevPageCommand {
+    cprop_decl id = Command("command://notation/view/prev-page");
+    cprop_decl title = MnemonicString("action", "Page: Previous");
+    cprop_decl description = TranslatableString("action", "Jump to previous page");
+    cprop_decl availabilities = Availability::All;
+};
+
+struct TopOfFirstPageCommand {
+    cprop_decl id = Command("command://notation/view/top-of-first-page");
+    cprop_decl title = MnemonicString("action", "Page: Top of first");
+    cprop_decl description = TranslatableString("action", "Jump to top of first page");
+    cprop_decl availabilities = Availability::All;
+};
+
+struct BottomOfLastPageCommand {
+    cprop_decl id = Command("command://notation/view/bottom-of-last-page");
+    cprop_decl title = MnemonicString("action", "Page: Bottom of last");
+    cprop_decl description = TranslatableString("action", "Jump to bottom of last page");
+    cprop_decl availabilities = Availability::All;
+};
+
+struct ContextMenuOfSelectionCommand {
+    cprop_decl id = Command("command://notation/view/context-menu-of-selection");
+    cprop_decl title = MnemonicString("action", "Context menu of selection");
+    cprop_decl description = TranslatableString("action", "Open context menu of selection");
+    cprop_decl availabilities = Availability::All;
+};
+
+struct ShowSearchCommand {
+    cprop_decl id = Command("command://notation/view/show-search");
+    cprop_decl title = MnemonicString("action", "&Find / Go to");
+    cprop_decl description = TranslatableString("action", "Find / Go to");
+    cprop_decl availabilities = Availability::All;
+};
 
 // piano keyboard commands
 inline static const muse::rcommand::Command PIANO_KEYBOARD_SET_NUMBER_OF_KEYS_COMMAND("command://notation/piano-keyboard/set-number-of-keys");
 
 // diagnostic commands
-inline static const muse::rcommand::Command DIAGNOSTIC_VIEW_REDRAW_COMMAND("command://notation/diagnostic/view-redraw");
+struct DiagnosticViewRedrawCommand {
+    cprop_decl id = Command("command://notation/diagnostic/view-redraw");
+    cprop_decl title = MnemonicString("action", "View redraw");
+    cprop_decl description = TranslatableString("action", "Diagnostic: Redraw the view");
+    cprop_decl availabilities = Availability::All;
+};
 
 inline static const muse::rcommand::Command SHOW_ELEMENT_BOUNDING_RECTS_COMMAND("command://notation/diagnostic/show-element-bounding-rects");
 inline static const muse::rcommand::Command COLOR_ELEMENT_SHAPES_COMMAND("command://notation/diagnostic/color-element-shapes");
@@ -3876,7 +4538,12 @@ inline static const muse::rcommand::Command MARK_EMPTY_STAFF_COMMAND("command://
 inline static const muse::rcommand::Command MARK_CORRUPTED_MEASURES_COMMAND("command://notation/diagnostic/mark-corrupted-measures");
 inline static const muse::rcommand::Command SHOW_GAP_RESTS_COMMAND("command://notation/diagnostic/show-gap-rests");
 inline static const muse::rcommand::Command SHOW_ORIGIN_AND_COMBINED_COMMAND("command://notation/diagnostic/show-origin-and-combined");
-inline static const muse::rcommand::Command CHECK_FOR_SCORE_CORRUPTIONS_COMMAND("command://notation/diagnostic/check-for-score-corruptions");
+struct CheckForScoreCorruptionsCommand {
+    cprop_decl id = Command("command://notation/diagnostic/check-for-score-corruptions");
+    cprop_decl title = MnemonicString("action", "Check for score corruptions");
+    cprop_decl description = TranslatableString("action", "Diagnostic: Check for score corruptions");
+    cprop_decl availabilities = Availability::All;
+};
 
 //! NOTE "Read" commands for MCP and maybe API
 //inline static const muse::rcommand::Command GET_NOTEINPUT_STATE_COMMAND("command://notation/get-noteinput-state");

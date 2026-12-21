@@ -29,7 +29,6 @@ target_sources(notation PRIVATE
     imasternotation.h
     iexcerptnotation.h
     inotationpainting.h
-    inotationviewstate.h
     inotationsolomutestate.h
     inotationnoteinput.h
     inotationselection.h
@@ -50,32 +49,78 @@ target_sources(notation PRIVATE
     inotationparts.h
     iinstrumentsrepository.h
     inotationcommandscontroller.h
-    inotationviewcontroller.h
+    iselectinstrumentscenario.h
 
     notationcommands.h
     notationcommandsenums.h
     notationtypes.h
-    viewtransform.cpp
-    viewtransform.h
     types/automationlane.h
     types/editinputtypes.h
     types/instrumentstypes.h
     types/mimedata.h
     types/loopboundaries.h
+    types/movedirection.h
     types/noteinputtypes.h
-    types/outgoingdrag.h
     types/propertystyletypes.h
     types/scorecreateoptions.h
     types/staffparttypes.h
     types/stringtunings.h
     types/tempo.h
-    types/viewcursor.h
     types/viewmode.h
     types/zoomtype.h
 
+    view/controls/continuouspanel.cpp
+    view/controls/continuouspanel.h
+    view/controls/icontinuouspanelcontrol.h
+    view/controls/iloopmarkercontrol.h
+    view/controls/inotationscenecontrol.h
+    view/controls/iplaybackcursorcontrol.h
+    view/controls/loopmarker.cpp
+    view/controls/loopmarker.h
+    view/controls/notationruler.cpp
+    view/controls/notationruler.h
+    view/controls/notationscenecontrolslot.h
+    view/controls/noteinputcursor.cpp
+    view/controls/noteinputcursor.h
+    view/controls/pendingtupletmarker.cpp
+    view/controls/pendingtupletmarker.h
+    view/controls/playbackcursor.cpp
+    view/controls/playbackcursor.h
+    view/elementpopuptypes.cpp
+    view/elementpopuptypes.h
+    view/inotationscene.h
+    view/inotationsceneinputcontroller.h
+    view/inotationview.h
     view/inotationviewconfiguration.h
+    view/inotationviewcontroller.h
+    view/inotationviewinputcontroller.h
+    view/inotationviewplayback.h
+    view/inotationviewstate.h
+    view/inotationscenecommandcontroller.h
+    view/inotationscenecontroller.h
+    view/notationscenebase.cpp
+    view/notationscenebase.h
+    view/notationviewbase.cpp
+    view/notationviewbase.h
+    view/outgoingdrag.h
+    view/viewcursor.h
+    view/viewtransform.cpp
+    view/viewtransform.h
     view/viewtypes.h
 
+    view/internal/notationscenecommandcontroller.cpp
+    view/internal/notationscenecommandcontroller.h
+    view/internal/notationscenecontroller.cpp
+    view/internal/notationscenecontroller.h
+    view/internal/notationviewcontroller.cpp
+    view/internal/notationviewcontroller.h
+    view/internal/notationviewinputcontroller.cpp
+    view/internal/notationviewinputcontroller.h
+    view/internal/notationsceneinputcontroller.cpp
+    view/internal/notationsceneinputcontroller.h
+
+    internal/editerrorscontroller.cpp
+    internal/editerrorscontroller.h
     internal/excerptnotation.cpp
     internal/excerptnotation.h
     internal/igetscore.h
@@ -85,8 +130,6 @@ target_sources(notation PRIVATE
     internal/masternotation.h
     internal/mscnotationwriter.cpp
     internal/mscnotationwriter.h
-    internal/mscoreerrorscontroller.cpp
-    internal/mscoreerrorscontroller.h
     internal/notation.cpp
     internal/notation.h
     internal/notationaccessibility.cpp
@@ -130,8 +173,8 @@ target_sources(notation PRIVATE
     internal/scorecallbacks.h
     internal/searchcommandsparser.cpp
     internal/searchcommandsparser.h
-    internal/notationactioncontroller.cpp
-    internal/notationactioncontroller.h
+    internal/notationcommandcontroller.cpp
+    internal/notationcommandcontroller.h
     internal/notationcommandsregister.cpp
     internal/notationcommandsregister.h
     internal/notationcommandsstate.cpp

@@ -139,7 +139,6 @@
 
 #include "log.h"
 
-using namespace mu;
 using namespace muse;
 using namespace muse::io;
 using namespace mu::iex::musicxml;
@@ -3557,9 +3556,9 @@ void ExportMusicXml::chordAttributes(Chord* chord, Notations& notations, TrillHa
         }
         /* For future use if/when implemented font details for articulation
         if (!a->isStyled(Pid::FONT_FACE))
-              attr += String(" font-family=\"%1\"").arg(a->getProperty(Pid::FONT_FACE).toString());
+              attr += String(u" font-family=\"%1\"").arg(a->getProperty(Pid::FONT_FACE).toString());
         if (!a->isStyled(Pid::FONT_SIZE))
-              attr += String(" font-size=\"%1\"").arg(a->getProperty(Pid::FONT_SIZE).toReal());
+              attr += String(u" font-size=\"%1\"").arg(a->getProperty(Pid::FONT_SIZE).toReal());
         if (!a->isStyled(Pid::FONT_STYLE))
               attr += fontStyleToXML(static_cast<FontStyle>(a->getProperty(Pid::FONT_STYLE).toInt()), false);
         */
@@ -8981,7 +8980,7 @@ bool saveXml(Score* score, IODevice* device)
     return true;
 }
 
-bool saveXml(Score* score, const String& name)
+bool saveXml(Score* score, const muse::io::path_t& path)
 {
     auto buf = Buffer::opened(IODevice::WriteOnly);
 
@@ -8991,7 +8990,7 @@ bool saveXml(Score* score, const String& name)
     }
     buf.close();
 
-    return File::writeFile(name, buf.data());
+    return File::writeFile(path, buf.data());
 }
 
 //---------------------------------------------------------
@@ -9059,17 +9058,17 @@ bool saveMxl(Score* score, IODevice* device)
     return true;
 }
 
-bool saveMxl(Score* score, const String& name)
+bool saveMxl(Score* score, const muse::io::path_t& path)
 {
     auto outBuf = Buffer::opened(IODevice::WriteOnly);
     muse::ZipWriter zip(&outBuf);
 
-    FileInfo fi(name);
+    FileInfo fi(path);
     String fn = fi.completeBaseName() + u".xml";
     writeMxlArchive(score, zip, fn);
     zip.close();
 
-    return File::writeFile(name, outBuf.data());
+    return File::writeFile(path, outBuf.data());
 }
 
 double ExportMusicXml::getTenthsFromInches(double inches) const

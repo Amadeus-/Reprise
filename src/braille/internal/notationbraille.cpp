@@ -521,7 +521,7 @@ void NotationBraille::setKeys(const QString& sequence)
                 String pitchName;
                 String accidental; // needed for tpc2name
                 tpc2name(rootNote->tpc(), NoteSpellingType::STANDARD, NoteCaseType::UPPER, pitchName, accidental);
-                size_t inote = String("CDEFGAB").indexOf(pitchName.at(0));
+                size_t inote = String(u"CDEFGAB").indexOf(pitchName.at(0));
                 IF_ASSERT_FAILED(inote <= 6) {
                 } else {
                     prevNoteName = static_cast<NoteName>(inote);
@@ -549,6 +549,11 @@ void NotationBraille::setKeys(const QString& sequence)
                 int tuplet = brailleInput()->tupletNumber();
                 setTupletDuration(tuplet, duration);
                 TupletOptions option = makeTupletOption(brailleInput()->tupletNumber());
+                // There is no one to ask whether to remove a measure repeat for it
+                if (!interaction()->noteInput()->canAddTuplet()) {
+                    brailleInput()->clearTuplet();
+                    return;
+                }
                 interaction()->noteInput()->addTuplet(option);
                 brailleInput()->clearTuplet();
             }

@@ -267,7 +267,7 @@ void NotationSwitchListModel::closeNotation(int index)
     INotationPtr notation = m_notations[index];
 
     if (isMasterNotation(notation)) {
-        commandDispatcher()->dispatch(PROJECT_CLOSE_COMMAND);
+        commandDispatcher()->dispatch(CloseCommand {});
     } else {
         if (notation == currentNotation()) {
             // Set new current notation
@@ -298,7 +298,7 @@ void NotationSwitchListModel::closeOtherNotations(int index)
 
 void NotationSwitchListModel::closeAllNotations()
 {
-    commandDispatcher()->dispatch(PROJECT_CLOSE_COMMAND);
+    commandDispatcher()->dispatch(CloseCommand {});
 }
 
 QVariantList NotationSwitchListModel::contextMenuItems(int index) const

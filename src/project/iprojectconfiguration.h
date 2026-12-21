@@ -138,6 +138,7 @@ public:
 
     virtual QUrl supportForumUrl() const = 0;
 
+    virtual QUrl dotComUrl(const QString& utmContent) const = 0;
     virtual QUrl dotComBugReportUrl() const = 0;
 
     virtual QUrl scoreUploadingGuidelinesUrl() const = 0;
@@ -158,6 +159,7 @@ public:
     virtual muse::async::Channel<int> numberOfSavesToGenerateAudioChanged() const = 0;
 
     virtual muse::io::path_t temporaryMp3FilePathTemplate() const = 0;
+    virtual muse::io::path_t temporaryDownloadedFilePathTemplate(const std::string& suffix) const = 0;
 
     virtual muse::io::path_t projectBackupPath(const muse::io::path_t& projectPath) const = 0;
 

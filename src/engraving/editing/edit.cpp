@@ -98,6 +98,7 @@
 #include "../dom/volta.h"
 
 #include "addremoveelement.h"
+#include "editerror.h"
 #include "editstaffbrackets.h"
 #include "editchord.h"
 #include "editclef.h"
@@ -119,6 +120,7 @@
 #include "inserttime.h"
 #include "mscoreview.h"
 #include "navigation.h"
+#include "noteinput.h"
 #include "splitjoinmeasure.h"
 #include "transaction/transaction.h"
 #include "transaction/undostack.h"
@@ -126,7 +128,6 @@
 
 #include "log.h"
 
-using namespace mu;
 using namespace mu::engraving;
 
 namespace mu::engraving {
@@ -146,31 +147,12 @@ static ChordRest* chordOrRest(EngravingItem* el)
 }
 
 //---------------------------------------------------------
-//   getSelectedNote
-//---------------------------------------------------------
-
-Note* Score::getSelectedNote()
-{
-    EngravingItem* el = selection().element();
-    if (el && el->isNote()) {
-        return toNote(el);
-    }
-    MScore::setError(MsError::NO_NOTE_SELECTED);
-    return 0;
-}
-
-//---------------------------------------------------------
 //   getSelectedChordRest
 //---------------------------------------------------------
 
 ChordRest* Score::getSelectedChordRest() const
 {
-    ChordRest* cr = chordOrRest(selection().element());
-    if (!cr) {
-        MScore::setError(MsError::NO_NOTE_REST_SELECTED);
-    }
-
-    return cr;
+    return chordOrRest(selection().element());
 }
 
 //---------------------------------------------------------
@@ -194,9 +176,6 @@ void Score::getSelectedStartEndChordRests(ChordRest*& cr1, ChordRest*& cr2) cons
                 cr2 = cr;
             }
         }
-    }
-    if (cr1 == 0) {
-        MScore::setError(MsError::NO_NOTE_REST_SELECTED);
     }
     if (cr1 == cr2) {
         cr2 = 0;
@@ -248,7 +227,8 @@ Fraction Score::pos()
     return Fraction(0, 1);
 }
 
-Tuplet* Score::addTuplet(ChordRest* destinationChordRest, Fraction ratio, TupletNumberType numberType, TupletBracketType bracketType)
+Tuplet* Score::addTuplet(Transaction& tx, ChordRest* destinationChordRest, Fraction ratio, TupletNumberType numberType,
+                         TupletBracketType bracketType)
 {
     if (destinationChordRest->durationType() < TDuration(DurationType::V_512TH)
         && destinationChordRest->durationType() != TDuration(DurationType::V_MEASURE)) {
@@ -271,11 +251,11 @@ Tuplet* Score::addTuplet(ChordRest* destinationChordRest, Fraction ratio, Tuplet
     Fraction fr = f * Fraction(1, _ratio.denominator());
     if (!TDuration::isValid(fr)) {
         LOGD() << "cannot create tuplet with ratio " << _ratio.toString() << " for duration " << f.toString();
-        MScore::setError(MsError::TUPLET_RATIO_NOT_POSSIBLE);
+        tx.fail(EditError::TUPLET_RATIO_NOT_POSSIBLE);
         return nullptr;
     }
 
-    return addTuplet(destinationChordRest, _ratio, TDuration(fr), numberType, bracketType);
+    return addTuplet(tx, destinationChordRest, _ratio, TDuration(fr), numberType, bracketType);
 }
 
 static bool isValidTuplet(const Fraction& ratio, const TDuration& baseLen)
@@ -370,13 +350,13 @@ Fraction Score::tupletEndTick(const ChordRest* chordRest, const Fraction& ratio,
 //    of a parent tuplet.
 //---------------------------------------------------------
 
-Tuplet* Score::addTuplet(ChordRest* destinationChordRest, const Fraction& ratio, const TDuration& baseLen,
+Tuplet* Score::addTuplet(Transaction& tx, ChordRest* destinationChordRest, const Fraction& ratio, const TDuration& baseLen,
                          TupletNumberType numberType, TupletBracketType bracketType)
 {
     if (!canAddTuplet(destinationChordRest, ratio, baseLen)) {
         LOGD() << "cannot create tuplet with ratio " << ratio.toString()
                << " for duration " << (baseLen.fraction() * ratio.denominator()).toString();
-        MScore::setError(isValidTuplet(ratio, baseLen) ? MsError::NO_SPACE_FOR_TUPLET : MsError::TUPLET_RATIO_NOT_POSSIBLE);
+        tx.fail(isValidTuplet(ratio, baseLen) ? EditError::NO_SPACE_FOR_TUPLET : EditError::TUPLET_RATIO_NOT_POSSIBLE);
         return nullptr;
     }
 
@@ -796,7 +776,7 @@ TextBase* Score::addText(TextStyleType type, EngravingItem* destinationElement, 
         } else {
             frame = first();
             if (!frame || !frame->isBox()) {
-                frame = insertBox(ElementType::VBOX, frame);
+                frame = insertBox(transactionManager()->currentOrDummyTransaction(), ElementType::VBOX, frame);
             }
         }
 
@@ -1368,17 +1348,6 @@ void Score::deleteItem(EngravingItem* el)
         Measure* m = mr->firstMeasureOfGroup();
         for (int i = 1; i <= mr->numMeasures(); ++i) {
             undoChangeMeasureRepeatCount(m, 0, mr->staffIdx());
-            // don't remove grouping if within measure repeat group on another staff
-            bool otherStavesStillNeedGroup = false;
-            for (size_t staffIdx = 0; staffIdx < nstaves(); ++staffIdx) {
-                if (m->isMeasureRepeatGroupWithNextM(staffIdx) && staffIdx != mr->staffIdx()) {
-                    otherStavesStillNeedGroup = true;
-                    break;
-                }
-            }
-            if (!otherStavesStillNeedGroup) {
-                m->undoSetNoBreak(false);
-            }
             m = m->nextMeasure();
         }
     }
@@ -1612,6 +1581,7 @@ void Score::deleteItem(EngravingItem* el)
     case ElementType::HAIRPIN_SEGMENT:
     case ElementType::TRILL_SEGMENT:
     case ElementType::VIBRATO_SEGMENT:
+    case ElementType::BOXLINE_SEGMENT:
     case ElementType::TEXTLINE_SEGMENT:
     case ElementType::VOLTA_SEGMENT:
     case ElementType::SLUR_SEGMENT:
@@ -1923,11 +1893,52 @@ void Score::reconnectSlurs(MeasureBase* mbStart, MeasureBase* mbEnd)
 {
     // Reconnect or remove slurs that intersect with these deleted measures
     Fraction sTick = mbStart->tick();
-    Fraction eTick = mbEnd->tick();
-    for (auto overlappingSlur : spannerMap().findOverlapping(sTick.ticks(), eTick.ticks())) {
+    Fraction eTick = mbEnd->endTick();
+
+    // undoRemoveElement and replaceLinkedSlurs also handle linked slurs (e.g. on linked staves),
+    // so each linked group must be handled only once
+    std::unordered_set<const EngravingObject*> handledSlurs;
+
+    // Replace each linked slur with a copy anchored to its own staff's linked counterpart of the new endpoint
+    auto replaceLinkedSlurs = [](Spanner* sp, ChordRest* newStartCr, ChordRest* newEndCr) {
+        auto inStaffOf = [](ChordRest* cr, const ChordRest* oldCr) -> EngravingItem* {
+            if (!oldCr) {
+                return nullptr;
+            }
+            return cr->staff() == oldCr->staff() ? cr : cr->findLinkedInStaff(oldCr->staff());
+        };
+        const std::list<EngravingObject*> links = sp->linkList();
+        for (EngravingObject* obj : links) {
+            Spanner* linkedSp = toSpanner(obj);
+            Score* linkedScore = linkedSp->score();
+            if (!linkedScore) {
+                continue;
+            }
+            ChordRest* oldStartCr = linkedSp->startCR();
+            ChordRest* oldEndCr = linkedSp->endCR();
+            EngravingItem* start = newStartCr ? inStaffOf(newStartCr, oldStartCr) : oldStartCr;
+            EngravingItem* end = newEndCr ? inStaffOf(newEndCr, oldEndCr) : oldEndCr;
+            if (!start || !end) {
+                linkedScore->undo(new RemoveElement(linkedSp));
+                continue;
+            }
+            Spanner* newSp = toSpanner(linkedSp->clone());
+            newSp->setStartElement(start);
+            newSp->setEndElement(end);
+            newSp->setTick(newStartCr ? start->tick() : linkedSp->tick());
+            newSp->setTick2(newEndCr ? end->tick() : linkedSp->tick2());
+            linkedScore->undo(new ChangeElement(linkedSp, newSp));
+        }
+    };
+
+    const SpannerMap::IntervalList overlapping = spannerMap().findOverlapping(sTick.ticks(), eTick.ticks() - 1);
+    for (const auto& overlappingSlur : overlapping) {
         Spanner* sp = overlappingSlur.value;
-        if (!sp->isSlur()) {
+        if (!sp->isSlur() || muse::contains(handledSlurs, static_cast<const EngravingObject*>(sp))) {
             continue;
+        }
+        for (const EngravingObject* linked : sp->linkList()) {
+            handledSlurs.insert(linked);
         }
         ChordRest* cr1 = sp->startCR();
         ChordRest* cr2 = sp->endCR();
@@ -1954,87 +1965,51 @@ void Score::reconnectSlurs(MeasureBase* mbStart, MeasureBase* mbEnd)
             undoRemoveElement(sp);
             continue;
         } else if (adjust1) {
-            // endpoint 1 is in deleted range. move endpoint forward to first non-deleted CR after range
+            // endpoint 1 is in deleted range. move endpoint forward to first non-deleted chord after range
+            ChordRest* newStartCr = nullptr;
             Measure* mNext = mbEnd->next() && mbEnd->next()->isMeasure() ? toMeasure(mbEnd->next()) : nullptr;
-            if (!mNext) {
+            Segment* seg = mNext ? mNext->first(SegmentType::ChordRest) : nullptr;
+            for (; seg && seg->tick() <= cr2->tick(); seg = seg->next1(SegmentType::ChordRest)) {
+                ChordRest* cr = seg->cr(sp->track());
+                if (!cr || !cr->isChord()) {
+                    continue;
+                }
+                const GraceNotesGroup& gracesBefore = toChord(cr)->graceNotesBefore();
+                ChordRest* candidate = gracesBefore.empty() ? cr : gracesBefore.front();
+                if (candidate->isBefore(cr2)) {
+                    // otherwise this would be a zero-length slur
+                    newStartCr = candidate;
+                }
+                break;
+            }
+            if (!newStartCr) {
                 undoRemoveElement(sp);
                 continue;
             }
-            ChordRest* firstAvailableCr = nullptr;
-            // search for last cr in this voice
-            Segment* seg = mNext->first(SegmentType::ChordRest);
-            track_idx_t spTrack = sp->track();
-            ChordRest* spEndCr = sp->endCR();
-            Fraction spEndCrTick = spEndCr->tick();
-            while (seg) {
-                firstAvailableCr = seg->cr(spTrack);
-                if (!firstAvailableCr || !firstAvailableCr->isChord()) {
-                    seg = seg->next(SegmentType::ChordRest);
-                    continue;
-                }
-                auto gracesBefore = toChord(firstAvailableCr)->graceNotesBefore();
-                if (firstAvailableCr->tick() > spEndCrTick) {
-                    // we would create a negative-length slur. remove it entirely.
-                    undoRemoveElement(sp);
-                    break;
-                } else if (spEndCr == firstAvailableCr) {
-                    // this would be a zero-length slur, but a possibility exists that this cr has grace after
-                    if (gracesBefore.empty()) {
-                        undoRemoveElement(sp);
-                        break;
-                    }
-                }
-                if (!gracesBefore.empty()) {
-                    firstAvailableCr = gracesBefore.front();
-                }
-                Spanner* newSp = toSpanner(sp->clone());
-                newSp->setStartElement(firstAvailableCr);
-                newSp->setTick(firstAvailableCr->tick());
-                undoChangeElement(sp, newSp);
-                break;
-            }
+            replaceLinkedSlurs(sp, newStartCr, nullptr);
         } else if (adjust2) {
-            // endpoint 2 is in deleted range. move endpoint backward to last non-deleted CR before range
+            // endpoint 2 is in deleted range. move endpoint backward to last non-deleted chord before range
+            ChordRest* newEndCr = nullptr;
             Measure* mPrev = mbStart->prev() && mbStart->prev()->isMeasure() ? toMeasure(mbStart->prev()) : nullptr;
-            if (!mPrev) {
+            Segment* seg = mPrev ? mPrev->last(SegmentType::ChordRest) : nullptr;
+            for (; seg && seg->tick() >= cr1->tick(); seg = seg->prev1(SegmentType::ChordRest)) {
+                ChordRest* cr = seg->cr(sp->track2());
+                if (!cr || !cr->isChord()) {
+                    continue;
+                }
+                const GraceNotesGroup& gracesAfter = toChord(cr)->graceNotesAfter();
+                ChordRest* candidate = gracesAfter.empty() ? cr : gracesAfter.back();
+                if (cr1->isBefore(candidate)) {
+                    // otherwise this would be a zero-length slur
+                    newEndCr = candidate;
+                }
+                break;
+            }
+            if (!newEndCr) {
                 undoRemoveElement(sp);
                 continue;
             }
-            ChordRest* firstAvailableCr = nullptr;
-            // search for last cr in this voice
-            Segment* seg = mPrev->last();
-            if (seg->segmentType() != SegmentType::ChordRest) {
-                seg = seg->prev(SegmentType::ChordRest);
-            }
-            ChordRest* spStartCr = sp->startCR();
-            Fraction spStartCrTick = spStartCr->tick();
-            while (seg) {
-                firstAvailableCr = seg->cr(sp->track2());
-                if (!firstAvailableCr || !firstAvailableCr->isChord()) {
-                    seg = seg->prev(SegmentType::ChordRest);
-                    continue;
-                }
-                auto gracesAfter = toChord(firstAvailableCr)->graceNotesAfter();
-                if (firstAvailableCr->tick() < spStartCrTick) {
-                    // we would create a negative-length slur. remove it entirely.
-                    undoRemoveElement(sp);
-                    break;
-                } else if (spStartCr == toChordRest(firstAvailableCr)) {
-                    // this would be a zero-length slur, but a possibility exists that this cr has grace after
-                    if (gracesAfter.empty()) {
-                        undoRemoveElement(sp);
-                        break;
-                    }
-                }
-                if (!gracesAfter.empty()) {
-                    firstAvailableCr = gracesAfter.back();
-                }
-                Spanner* newSp = toSpanner(sp->clone());
-                newSp->setEndElement(firstAvailableCr);
-                newSp->setTick2(firstAvailableCr->tick());
-                undoChangeElement(sp, newSp);
-                break;
-            }
+            replaceLinkedSlurs(sp, nullptr, newEndCr);
         } else {
             // both of the endpoints are outside of the deleted range. there is no reason to change or delete anything
         }
@@ -2055,6 +2030,7 @@ void Score::deleteOrShortenOutSpannersFromRange(const Fraction& t1, const Fracti
         ElementType::OTTAVA,
         ElementType::TRILL,
         ElementType::VIBRATO,
+        ElementType::BOXLINE
     };
 
     // undoRemoveElement and undoChangeProperty also handle linked elements, so we need
@@ -2392,7 +2368,7 @@ std::vector<ChordRest*> Score::deleteRange(Segment* s1, Segment* s2, track_idx_t
 //   cmdDeleteSelection
 //---------------------------------------------------------
 
-void Score::cmdDeleteSelection()
+void Score::cmdDeleteSelection(Transaction& tx)
 {
     std::vector<ChordRest*> crsSelectedAfterDeletion;              // select something after deleting notes
     EngravingItem* elSelectedAfterDeletion = nullptr;
@@ -2475,7 +2451,7 @@ void Score::cmdDeleteSelection()
             // The correct action is for the user to set an atonal/custom keySig as needed.
             if (e->isKeySig()) {
                 if (e->tick() == Fraction(0, 1) || toKeySig(e)->forInstrumentChange()) {
-                    MScore::setError(MsError::CANNOT_REMOVE_KEY_SIG);
+                    tx.fail(EditError::CANNOT_REMOVE_KEY_SIG);
                     selectCRAtTickAndTrack(tick, track);
                     continue;
                 }
@@ -2745,24 +2721,27 @@ void Score::cmdCreateTuplet(ChordRest* ocr, Tuplet* tuplet)
 //   cmdEnterRest
 //---------------------------------------------------------
 
-void Score::cmdEnterRest(const TDuration& d)
+void Score::cmdEnterRest(Transaction& tx, const TDuration& d)
 {
     if (m_is.track() == muse::nidx) {
         LOGD("cmdEnterRest: track invalid");
         return;
     }
-    startCmd(TranslatableString("undoableAction", "Enter rest"));
-    enterRest(d);
-    endCmd();
+    enterRest(tx, d);
 }
 
 //---------------------------------------------------------
 //   enterRest
 //---------------------------------------------------------
 
-void Score::enterRest(const TDuration& d, InputState* externalInputState)
+void Score::enterRest(Transaction& tx, const TDuration& d, InputState* externalInputState)
 {
     InputState& is = externalInputState ? (*externalInputState) : m_is;
+
+    // a tuplet waiting here takes the rest
+    if (!externalInputState && !NoteInput::addPendingTupletForNote(tx, this, -1)) {
+        return;
+    }
 
     if (is.beyondScore()) {
         appendMeasures(1);
@@ -2859,15 +2838,15 @@ void Score::cmdDeleteTuplet(Tuplet* tuplet, bool replaceWithRest)
 //    if inserting Box, add to local score only
 //---------------------------------------------------------
 
-MeasureBase* Score::insertMeasure(ElementType type, MeasureBase* beforeMeasure, const InsertMeasureOptions& options)
+MeasureBase* Score::insertMeasure(Transaction& tx, ElementType type, MeasureBase* beforeMeasure, const InsertMeasureOptions& options)
 {
     MeasureBase* localInsertMeasureBase = nullptr;
     if (type == ElementType::MEASURE) {
-        if (MeasureBase* masterInsertMeasure = masterScore()->insertMeasure(beforeMeasure, options)) {
+        if (MeasureBase* masterInsertMeasure = masterScore()->insertMeasure(tx, beforeMeasure, options)) {
             localInsertMeasureBase = tick2measure(masterInsertMeasure->tick());
         }
     } else {
-        localInsertMeasureBase = insertBox(type, beforeMeasure, options);
+        localInsertMeasureBase = insertBox(tx, type, beforeMeasure, options);
     }
 
     if (localInsertMeasureBase && options.needDeselectAll) {
@@ -2881,18 +2860,20 @@ MeasureBase* Score::insertMeasure(ElementType type, MeasureBase* beforeMeasure, 
 //   insertBox
 //---------------------------------------------------------
 
-MeasureBase* Score::insertBox(ElementType type, MeasureBase* beforeMeasure, const InsertMeasureOptions& options)
+MeasureBase* Score::insertBox(Transaction& tx, ElementType type, MeasureBase* beforeMeasure, const InsertMeasureOptions& options)
 {
     const bool isFrame = type == ElementType::FBOX || type == ElementType::HBOX || type == ElementType::TBOX || type == ElementType::VBOX;
     if (!isFrame) {
         return nullptr;
     }
 
-    return this->insertBox(toMeasureBase(Factory::createItem(type, dummy())), beforeMeasure, options);
+    return this->insertBox(tx, toMeasureBase(Factory::createItem(type, dummy())), beforeMeasure, options);
 }
 
-MeasureBase* Score::insertBox(MeasureBase* box, MeasureBase* beforeMeasure, const InsertMeasureOptions& options)
+MeasureBase* Score::insertBox(Transaction& tx, MeasureBase* box, MeasureBase* beforeMeasure, const InsertMeasureOptions& options)
 {
+    UNUSED(tx);
+
     IF_ASSERT_FAILED(box) {
         return nullptr;
     }
@@ -2915,12 +2896,6 @@ MeasureBase* Score::insertBox(MeasureBase* box, MeasureBase* beforeMeasure, cons
             if (m->isMMRest()) {
                 beforeMeasure = m->mmRestFirst();
                 deselectAll();
-            }
-            for (size_t staffIdx = 0; staffIdx < nstaves(); ++staffIdx) {
-                if (m->isMeasureRepeatGroupWithPrevM(staffIdx)) {
-                    MScore::setError(MsError::CANNOT_SPLIT_MEASURE_REPEAT);
-                    return nullptr;
-                }
             }
         } else {
             beforeMeasure = beforeMeasure->top(); // don't try to insert in front of nested frame
@@ -2961,7 +2936,7 @@ void Score::restoreInitialKeySigAndTimeSig()
     for (Staff* staff : m_staves) {
         Key concertKey = Key::C;
         Key transposedKey = concertKey;
-        const Part* part = staff->part();
+        const Part* part = staff->originPart(startTick);
         const Instrument* instrument = part->instrument();
         int transpose = -instrument->transpose().chromatic;
         if (!concertPitch) {
@@ -2985,7 +2960,7 @@ void Score::restoreInitialKeySigAndTimeSig()
         newKeySig->setKeySigEvent(keySigEvent);
         undoAddElement(newKeySig);
 
-        staff->setKey(Fraction(0, 1), keySigEvent);
+        staff->setKey(startTick, keySigEvent);
 
         Segment* timeSegment = firstMeas->undoGetSegment(SegmentType::TimeSig, startTick);
         TimeSig* newTimeSig = Factory::createTimeSig(timeSegment);
@@ -3061,7 +3036,7 @@ void Score::checkSpanner(const Fraction& startTick, const Fraction& endTick, boo
 //   checkTimeDelete
 //---------------------------------------------------------
 
-bool Score::checkTimeDelete(Segment* startSegment, Segment* endSegment)
+bool Score::checkTimeDelete(Transaction& tx, Segment* startSegment, Segment* endSegment)
 {
     Measure* startMeasure = startSegment->measure();
     Measure* endMeasure;
@@ -3084,7 +3059,7 @@ bool Score::checkTimeDelete(Segment* startSegment, Segment* endSegment)
             || (endMeasure->isMeasureRepeatGroup(staffIdx) && !endsAtEndOfMeasure)
             || startMeasure->isMeasureRepeatGroupWithPrevM(staffIdx)
             || endMeasure->isMeasureRepeatGroupWithNextM(staffIdx)) {
-            MScore::setError(MsError::CANNOT_REMOVE_TIME_MEASURE_REPEAT);
+            tx.fail(EditError::CANNOT_REMOVE_TIME_MEASURE_REPEAT);
             return false;
         }
     }
@@ -3123,7 +3098,7 @@ bool Score::checkTimeDelete(Segment* startSegment, Segment* endSegment)
         etick = endTick;
     }
     if (!canDeleteTime) {
-        MScore::setError(MsError::CANNOT_REMOVE_TIME_TUPLET);
+        tx.fail(EditError::CANNOT_REMOVE_TIME_TUPLET);
         return false;
     }
     return true;
@@ -3134,10 +3109,8 @@ bool Score::checkTimeDelete(Segment* startSegment, Segment* endSegment)
 ///    delete time by decreasing measure length if partial measures are selected
 //---------------------------------------------------------
 
-void Score::cmdTimeDelete()
+void Score::cmdTimeDelete(Transaction& tx)
 {
-    Transaction& tx = transactionManager()->currentOrDummyTransaction();
-
     EngravingItem* e = selection().element();
 
     if (e && e->isBarLine() && toBarLine(e)->segment()->isEndBarLineType()) {
@@ -3197,9 +3170,9 @@ void Score::cmdTimeDelete()
             masterEndSeg = masterEndMeas->findSegment(endSegment->segmentType(), endSegment->tick());
         }
 
-        masterScore()->doTimeDelete(masterStartSeg, masterEndSeg);
+        masterScore()->doTimeDelete(tx, masterStartSeg, masterEndSeg);
     } else {
-        doTimeDelete(startSegment, endSegment);
+        doTimeDelete(tx, startSegment, endSegment);
     }
 
     if (noteEntryMode()) {
@@ -3238,9 +3211,9 @@ void Score::cmdTimeDelete()
     }
 }
 
-void Score::doTimeDelete(Segment* startSegment, Segment* endSegment)
+void Score::doTimeDelete(Transaction& tx, Segment* startSegment, Segment* endSegment)
 {
-    if (!checkTimeDelete(startSegment, endSegment)) {
+    if (!checkTimeDelete(tx, startSegment, endSegment)) {
         return;
     }
 
@@ -3637,14 +3610,14 @@ Measure* Score::undoGetMeasure(const Fraction& tick)
     if (!last || last->endTick() <= tick) {
         Fraction lastTick  = last ? last->endTick() : Fraction(0, 1);
         while (tick >= lastTick) {
-            MeasureBase* m = score()->insertMeasure(ElementType::MEASURE);
+            MeasureBase* m = score()->insertMeasure(score()->transactionManager()->currentOrDummyTransaction(), ElementType::MEASURE);
             lastTick += m->ticks();
         }
     }
     return tick2measure(tick);
 }
 
-void Score::undoChangeBarLineType(BarLine* bl, BarLineType barType, bool allStaves, bool replace)
+void Score::undoChangeBarLineType(Transaction& tx, BarLine* bl, BarLineType barType, bool allStaves, bool replace)
 {
     if (barType == bl->barLineType()) {
         return;
@@ -3817,7 +3790,7 @@ void Score::undoChangeBarLineType(BarLine* bl, BarLineType barType, bool allStav
     case BarLineType::START_REPEAT: {
         for (size_t staffIdx = 0; staffIdx < m2->score()->nstaves(); ++staffIdx) {
             if (m2->isMeasureRepeatGroupWithPrevM(staffIdx)) {
-                MScore::setError(MsError::CANNOT_SPLIT_MEASURE_REPEAT);
+                tx.fail(EditError::CANNOT_SPLIT_MEASURE_REPEAT);
                 return;
             }
         }
@@ -3836,7 +3809,7 @@ void Score::undoChangeBarLineType(BarLine* bl, BarLineType barType, bool allStav
     case BarLineType::END_REPEAT: {
         for (size_t staffIdx = 0; staffIdx < m2->score()->nstaves(); ++staffIdx) {
             if (m2->isMeasureRepeatGroupWithNextM(staffIdx)) {
-                MScore::setError(MsError::CANNOT_SPLIT_MEASURE_REPEAT);
+                tx.fail(EditError::CANNOT_SPLIT_MEASURE_REPEAT);
                 return;
             }
         }
@@ -3855,7 +3828,7 @@ void Score::undoChangeBarLineType(BarLine* bl, BarLineType barType, bool allStav
     case BarLineType::END_START_REPEAT: {
         for (size_t staffIdx = 0; staffIdx < m2->score()->nstaves(); ++staffIdx) {
             if (m2->isMeasureRepeatGroupWithNextM(staffIdx)) {
-                MScore::setError(MsError::CANNOT_SPLIT_MEASURE_REPEAT);
+                tx.fail(EditError::CANNOT_SPLIT_MEASURE_REPEAT);
                 return;
             }
         }
@@ -3915,10 +3888,11 @@ void Score::updateInstrumentChangeTranspositions(KeySigEvent& key, Staff* staff,
                     e.setConcertKey(Key::C);
                 } else {
                     e.setMode(key.mode());
-                    Interval transposeInterval = staff->part()->instrument(Fraction::fromTicks(nextTick))->transpose();
+                    Part* part = staff->originPart(Fraction::fromTicks(nextTick));
+                    Interval transposeInterval = part->instrument(Fraction::fromTicks(nextTick))->transpose();
                     transposeInterval.flip();
                     Key ckey = key.concertKey();
-                    Key nkey = Transpose::transposeKey(ckey, transposeInterval, staff->part()->preferSharpFlat());
+                    Key nkey = Transpose::transposeKey(ckey, transposeInterval, part->preferSharpFlat());
                     e.setConcertKey(ckey);
                     e.setKey(nkey);
                 }
@@ -4345,6 +4319,7 @@ void Score::undoAddElement(EngravingItem* element, bool addToLinkedStaves, bool 
             && et != ElementType::OTTAVA
             && et != ElementType::TRILL
             && et != ElementType::VIBRATO
+            && et != ElementType::BOXLINE
             && et != ElementType::TEXTLINE
             && et != ElementType::PEDAL
             && et != ElementType::LET_RING
@@ -4417,6 +4392,7 @@ void Score::undoAddElement(EngravingItem* element, bool addToLinkedStaves, bool 
             ElementType::SLUR,
             ElementType::HAMMER_ON_PULL_OFF,
             ElementType::VIBRATO,
+            ElementType::BOXLINE,
             ElementType::TEXTLINE,
             ElementType::PEDAL,
             ElementType::LYRICS,
@@ -4636,6 +4612,7 @@ void Score::undoAddElement(EngravingItem* element, bool addToLinkedStaves, bool 
                    || element->isOttava()
                    || element->isTrill()
                    || element->isVibrato()
+                   || element->isBoxLine()
                    || element->isTextLine()
                    || element->isPedal()
                    || element->isLetRing()

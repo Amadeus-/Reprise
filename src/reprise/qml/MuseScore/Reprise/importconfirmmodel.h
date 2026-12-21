@@ -34,7 +34,7 @@
 #include "project/iprojectsession.h"
 #include "project/irecentfilescontroller.h"
 
-#include "notationscene/iselectinstrumentscenario.h"
+#include "notation/iselectinstrumentscenario.h"
 
 #include "internal/iimportprogresstracker.h"
 #include "internal/iproofingviewcontrol.h"

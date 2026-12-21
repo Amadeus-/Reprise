@@ -28,8 +28,10 @@
 
 #include "dom/factory.h"
 #include "dom/instrtemplate.h"
+#include "dom/measure.h"
 #include "dom/part.h"
 #include "dom/score.h"
+#include "dom/segment.h"
 #include "dom/sharedpart.h"
 #include "dom/staff.h"
 #include "dom/stavesharingchange.h"
@@ -123,12 +125,25 @@ protected:
         triggerLayout();
     }
 
+    // The state's marker is created and removed by the layout, which reports that itself.
+    // A command that changes an existing state reports the marker, whose look and position depend on it.
+    EngravingObject* marker() const
+    {
+        const Measure* measure = m_sharedPart->score()->tick2measure(m_tick);
+        const Segment* segment = measure ? measure->findSegment(SegmentType::ChordRest, m_tick) : nullptr;
+        const track_idx_t track = m_sharedPart->trackRange().startTrack;
+        return segment ? segment->findAnnotation(ElementType::STAVE_SHARING_CHANGE, track, track) : nullptr;
+    }
+
 private:
     void triggerLayout()
     {
+        // Editing a state changes the range of the user change in effect before it
+        // This could change its validity and require a different layout
         const staff_idx_t staff = m_sharedPart->staves().front()->idx();
+        const Fraction tick1 = m_sharedPart->prevUserModifiedStaveSharingTick(m_tick).value_or(m_tick);
         const Fraction& tick2 = m_sharedPart->nextUserModifiedStaveSharingTick(m_tick);
-        m_sharedPart->score()->setLayout(m_tick, tick2, staff, staff);
+        m_sharedPart->score()->setLayout(tick1, tick2, staff, staff);
     }
 };
 
@@ -179,6 +194,7 @@ public:
 
     UNDO_TYPE(CommandType::ChangeStaveSharingState)
     UNDO_NAME("Change stave sharing state")
+    UNDO_CHANGED_OBJECTS({ marker() })
 };
 
 class ChangeStaveSharingIsReset : public EditStaveSharingState
@@ -206,6 +222,7 @@ public:
 
     UNDO_TYPE(CommandType::ChangeStaveSharingIsReset)
     UNDO_NAME("Change stave sharing is reset")
+    UNDO_CHANGED_OBJECTS({ marker() })
 };
 
 class RemoveStaveSharingChange : public EditStaveSharingState
@@ -246,10 +263,22 @@ void undoSetStaveSharingState(Transaction& tx, SharedPart* sharedPart, const Fra
     }
 }
 
-const SharedTrackMap& storedOrComputedTrackMap(const StaveSharingState& state)
+// The layout map also maps voices 2-4 of origin parts with multiple voices; user maps only map voice 1 of each origin part
+SharedTrackMap userTrackMapFromLayout(const SharedTrackMap& layoutMap)
+{
+    SharedTrackMap result;
+    for (const auto& [originTrack, sharedTrack] : layoutMap) {
+        if (track2voice(originTrack) == 0) {
+            result.emplace(originTrack, sharedTrack);
+        }
+    }
+    return result;
+}
+
+SharedTrackMap storedOrComputedTrackMap(const StaveSharingState& state)
 {
     const std::optional<SharedTrackMap>& userMap = state.userTrackMap();
-    return userMap && !userMap->empty() ? *userMap : state.sharedTrackMap();
+    return userMap && !userMap->empty() ? *userMap : userTrackMapFromLayout(state.sharedTrackMap());
 }
 }
 
@@ -542,6 +571,16 @@ bool EditStaveSharing::canShareStaves(const Part* part)
     return group == StaffGroup::STANDARD;
 }
 
+bool EditStaveSharing::isSharedPartEnabled(const Part* part)
+{
+    if (!part) {
+        return false;
+    }
+
+    const SharedPart* sharedPart = part->isSharedPart() ? toSharedPart(part) : part->sharedPart();
+    return sharedPart && sharedPart->enabled();
+}
+
 void EditStaveSharing::disconnectBeforeRemovingPart(Transaction& tx, Part* part)
 {
     if (part->sharedPart()) {
@@ -565,7 +604,7 @@ void EditStaveSharing::addStaveSharingChange(Transaction& tx, Segment* seg, Part
 
     // Use current state to initialise map
     StaveSharingState newStaveSharingState = sharedPart->staveSharingStateAtTick(seg->tick());
-    newStaveSharingState.setUserTrackMap(newStaveSharingState.sharedTrackMap());
+    newStaveSharingState.setUserTrackMap(userTrackMapFromLayout(newStaveSharingState.sharedTrackMap()));
     newStaveSharingState.setIsReset(reset);
 
     undoSetStaveSharingState(tx, sharedPart, seg->tick(), newStaveSharingState);
@@ -577,7 +616,7 @@ void EditStaveSharing::addStaveSharingChange(Transaction& tx, Segment* seg, Part
         std::optional<StaveSharingState> existingState = sharedPart->exactStaveSharingStateAtTick(nextSysTick);
         if (!existingState || !existingState->isUserModified()) {
             StaveSharingState resetState = existingState ? existingState.value() : newStaveSharingState;
-            resetState.setUserTrackMap(resetState.sharedTrackMap());
+            resetState.setUserTrackMap(userTrackMapFromLayout(resetState.sharedTrackMap()));
             resetState.setIsReset(true);
 
             undoSetStaveSharingState(tx, sharedPart, nextSysTick, resetState);
@@ -604,7 +643,7 @@ void EditStaveSharing::addStaveSharingChangeToRange(Transaction& tx, Segment* st
         StaveSharingState prevStaveSharingState = sharedPart->staveSharingStateAtTick(startTick);
 
         StaveSharingState newStaveSharingState = prevStaveSharingState;
-        newStaveSharingState.setUserTrackMap(newStaveSharingState.sharedTrackMap());
+        newStaveSharingState.setUserTrackMap(userTrackMapFromLayout(newStaveSharingState.sharedTrackMap()));
         newStaveSharingState.setIsReset(reset);
 
         undoSetStaveSharingState(tx, sharedPart, startTick, newStaveSharingState);
@@ -619,7 +658,7 @@ void EditStaveSharing::addStaveSharingChangeToRange(Transaction& tx, Segment* st
             } else if (!reset) {
                 // Create reset
                 StaveSharingState nextState = existingState ? existingState.value() : newStaveSharingState;
-                nextState.setUserTrackMap(nextState.sharedTrackMap());
+                nextState.setUserTrackMap(userTrackMapFromLayout(nextState.sharedTrackMap()));
                 nextState.setIsReset(true);
                 undoSetStaveSharingState(tx, sharedPart, endTick, nextState);
             }
@@ -666,7 +705,7 @@ void EditStaveSharing::setIsReset(Transaction& tx, StaveSharingChange* staveShar
     }
 
     if (!reset && state->userTrackMap() && state->userTrackMap()->empty()) {
-        state->setUserTrackMap(state->sharedTrackMap());
+        state->setUserTrackMap(userTrackMapFromLayout(state->sharedTrackMap()));
         state->setIsReset(false);
         undoSetStaveSharingState(tx, sharedPart, tick, *state);
         return;

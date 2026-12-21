@@ -43,6 +43,7 @@
 #include "imscmetareader.h"
 #include "iprojectautosaver.h"
 #include "iprojectmigrator.h"
+#include "idownloadfileservice.h"
 #include "iprojectconfiguration.h"
 #include "inotationreadersregister.h"
 #include "iprojectcreator.h"
@@ -72,6 +73,7 @@ public:
     muse::ContextInject<musesounds::IMuseSamplerCheckStatusScenario> museSamplerCheckStatusScenario = { this };
     muse::ContextInject<IConvertFileToScoreScenario> convertFileToScoreScenario = { this };
     muse::ContextInject<IProjectMigrator> migrator = { this };
+    muse::ContextInject<IDownloadFileService> downloadFileService = { this };
 
     OpenProjectScenario(const muse::modularity::ContextPtr& iocCtx)
         : muse::Contextable(iocCtx) {}
@@ -125,6 +127,10 @@ private:
     muse::async::Promise<muse::Ret> openMuseScoreUrl(const QUrl& url);
     muse::async::Promise<muse::Ret> openScoreFromMuseScoreCom(const QUrl& url);
     muse::async::Promise<muse::Ret> openScoreFromMuseScoreCom(const QUrl& url, int scoreId, const muse::cloud::ScoreInfo& scoreInfo);
+
+    muse::async::Promise<muse::Ret> openFileFromUrl(const QUrl& url);
+    muse::async::Promise<muse::Ret> downloadAndOpenFile(const QUrl& fileUrl, const QString& token, const QString& sourceName);
+    muse::async::Promise<bool> showOpenFileError(const muse::Ret& ret, const QString& sourceName);
 
     muse::Ret openPageIfNeed(muse::Uri pageUri);
 

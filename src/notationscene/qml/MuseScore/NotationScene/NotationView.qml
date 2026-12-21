@@ -104,9 +104,13 @@ FocusScope {
                 verticalScrollbarSize: notationView.verticalScrollbarSize
                 startVerticalScrollPosition: notationView.startVerticalScrollPosition
 
-                NotationPaintView {
+                NotationScene {
                     id: notationView
+                    automationLinesLayer: automationLinesLayer
+                    syncMatrixWithViewState: true
                     anchors.fill: parent
+
+                    accessibleParent: fakeNavCtrl.accessible
 
                     property NavigationPanel navigationPanel: NavigationPanel {
                         name: "ScoreView"
@@ -251,6 +255,32 @@ FocusScope {
                     NotationRegionsBeingProcessedView {
                         notationViewRect: Qt.rect(notationView.x, notationView.y, notationView.width, notationView.height)
                         notationViewMatrix: notationView.matrix
+                    }
+
+                    Item {
+                        id: automationLinesLayer
+                        anchors.fill: parent
+                        clip: true
+                    }
+
+                    Loader {
+                        id: automationWidgetsLoader
+                        anchors.fill: parent
+                        active: notationView.automationMode
+
+                        sourceComponent: Item {
+                            anchors.fill: parent
+                            clip: true
+
+                            Repeater {
+                                model: notationView.automationWidgetAnchorPositions.length
+
+                                AutomationWidget {
+                                    required property int index
+                                    anchorPositionData: notationView.automationWidgetAnchorPositions[index] ?? null
+                                }
+                            }
+                        }
                     }
                 }
 

@@ -64,7 +64,6 @@
 
 #include "log.h"
 
-using namespace mu;
 using namespace mu::engraving;
 
 namespace mu::engraving {
@@ -686,6 +685,11 @@ void Segment::add(EngravingItem* el)
 
     if (el->ownershipParent() != this) {
         el->setOwnershipParent(this);
+    }
+
+    if (generated() && !el->generated()) {
+        // Layout created this segment for generated items, but it now holds a user item, so its removal must be undoable
+        setGenerated(false);
     }
 
     track_idx_t track = el->track();

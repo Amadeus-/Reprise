@@ -68,6 +68,19 @@ echo === 5/5 Updating submodules (muse + muse_deps) to pinned commits ===
 git submodule update --init --recursive
 if errorlevel 1 goto :error
 
+echo === Re-applying muse overlay patches (gitlink stays pristine) ===
+REM --- Restore muse tracked files to pristine first so the overlay re-applies
+REM     idempotently across runs; do NOT remove untracked build output. ---
+git -C muse checkout -- .
+if errorlevel 1 goto :error
+git -C muse apply "%~dp0patches\muse\0001-commandstate-enabled-actions-support.patch"
+if errorlevel 1 (
+    echo.
+    echo *** WARNING: muse overlay patch no longer applies -- upstream may have fixed it.
+    echo ***          Review patches\muse\README.md and delete the patch + this step if so.
+    echo.
+)
+
 for /f "delims=" %%h in ('git rev-parse reprise-main') do set "RM_AFTER=%%h"
 
 echo.

@@ -42,6 +42,7 @@
 #include "engraving/dom/anchors.h"
 #include "engraving/dom/articulation.h"
 #include "engraving/dom/barline.h"
+#include "engraving/dom/boxline.h"
 #include "engraving/dom/box.h"
 #include "engraving/dom/bracket.h"
 #include "engraving/dom/chord.h"
@@ -67,8 +68,10 @@
 #include "engraving/dom/measurerepeat.h"
 #include "engraving/dom/mscore.h"
 #include "engraving/dom/page.h"
+#include "engraving/dom/pagelockindicator.h"
 #include "engraving/dom/part.h"
 #include "engraving/dom/pitchspelling.h"
+#include "engraving/dom/rangelock.h"
 #include "engraving/dom/realizedharmony.h"
 #include "engraving/dom/rest.h"
 #include "engraving/dom/shadownote.h"
@@ -79,6 +82,7 @@
 #include "engraving/dom/stafftype.h"
 #include "engraving/dom/stafftypechange.h"
 #include "engraving/dom/system.h"
+#include "engraving/dom/systemlockindicator.h"
 #include "engraving/dom/tuplet.h"
 #include "engraving/dom/utils.h"
 #include "engraving/editing/editbeam.h"
@@ -87,6 +91,9 @@
 #include "engraving/editing/editcrossstaff.h"
 #include "engraving/editing/editduration.h"
 #include "engraving/editing/editenharmonicspelling.h"
+#include "engraving/editing/editboxline.h"
+#include "engraving/editing/editerror.h"
+#include "engraving/editing/editdynamic.h"
 #include "engraving/editing/edithairpin.h"
 #include "engraving/editing/editnote.h"
 #include "engraving/editing/editspanner.h"
@@ -120,12 +127,13 @@
 #include "engraving/editing/splitjoinmeasure.h"
 #include "engraving/editing/textedit.h"
 #include "engraving/editing/transaction/transaction.h"
+#include "engraving/editing/transaction/undostack.h"
 #include "engraving/editing/transpose.h"
 #include "engraving/rendering/iscorerenderer.h"
 #include "engraving/rw/rwregister.h"
 #include "engraving/rw/xmlreader.h"
 
-#include "inotationviewstate.h"
+#include "view/inotationviewstate.h"
 #include "notationerrors.h"
 #include "notation.h"
 #include "notationnoteinput.h"
@@ -256,7 +264,7 @@ NotationInteraction::NotationInteraction(Notation* notation, INotationUndoStackP
         m_selection->notifyAboutSelectionChangedIfNeed();
     });
 
-    m_errorsController = std::make_shared<MScoreErrorsController>(iocContext());
+    m_errorsController = std::make_shared<EditErrorsController>(iocContext());
 
     m_noteInput->stateChanged().onNotify(this, [this]() {
         if (!m_noteInput->isNoteInputMode()) {
@@ -340,9 +348,12 @@ void NotationInteraction::onViewModeChanged()
     }
 }
 
-void NotationInteraction::transaction(const muse::TranslatableString& actionName, std::function<void(mu::engraving::Transaction&)> func)
+muse::Ret NotationInteraction::transaction(const muse::TranslatableString& actionName,
+                                           std::function<void(mu::engraving::Transaction&)> func)
 {
-    m_undoStack->transaction(actionName, func);
+    const muse::Ret ret = m_undoStack->transaction(actionName, func);
+    showError(ret);
+    return ret;
 }
 
 void NotationInteraction::startEdit(const muse::TranslatableString& actionName)
@@ -354,18 +365,21 @@ void NotationInteraction::startEdit(const muse::TranslatableString& actionName)
 
 void NotationInteraction::apply()
 {
-    m_undoStack->commitChanges();
+    const muse::Ret ret = m_undoStack->commitChanges();
 
     if (m_notifyAboutDropChanged) {
         notifyAboutDropChanged();
     } else {
         notifyAboutNotationChanged();
     }
+
+    showError(ret);
 }
 
 void NotationInteraction::rollback()
 {
-    m_undoStack->rollbackChanges();
+    const muse::Ret ret = m_undoStack->rollbackChanges();
+    showError(ret);
 }
 
 void NotationInteraction::notifyAboutDragChanged()
@@ -981,7 +995,7 @@ void NotationInteraction::findAndSelectChordRest(const Fraction& tick)
 }
 
 muse::Ret NotationInteraction::select(const std::vector<EngravingItem*>& elements, SelectType type, staff_idx_t staffIndex,
-                                      engraving::KeyboardModifiers modifiers)
+                                      notation::KeyboardModifiers modifiers)
 {
     if (needEndTextEditing(elements)) {
         endEditText();
@@ -1082,7 +1096,7 @@ void NotationInteraction::DragData::reset()
 void NotationInteraction::startDrag(const std::vector<EngravingItem*>& elems,
                                     const PointF& eoffset,
                                     const IsDraggable& isDraggable,
-                                    engraving::KeyboardModifiers modifiers)
+                                    notation::KeyboardModifiers modifiers)
 {
     m_dragData.reset();
     m_dragData.elements = elems;
@@ -1151,7 +1165,7 @@ void NotationInteraction::endLasso()
     score()->update();
 }
 
-void NotationInteraction::drag(const PointF& fromPos, const PointF& toPos, DragMode mode, engraving::KeyboardModifiers modifiers)
+void NotationInteraction::drag(const PointF& fromPos, const PointF& toPos, DragMode mode, notation::KeyboardModifiers modifiers)
 {
     if (m_dragData.beginMove.isNull()) {
         m_dragData.beginMove = fromPos;
@@ -1278,7 +1292,6 @@ void NotationInteraction::endDrag()
     }
 
     notifyAboutDragChanged();
-    checkAndShowError();
 }
 
 muse::async::Notification NotationInteraction::dragChanged() const
@@ -1455,7 +1468,7 @@ bool NotationInteraction::startDropImage(const muse::io::path_t& path)
 }
 
 //! NOTE Copied from ScoreView::dragMoveEvent
-bool NotationInteraction::updateDropSingle(const PointF& pos, engraving::KeyboardModifiers modifiers)
+bool NotationInteraction::updateDropSingle(const PointF& pos, notation::KeyboardModifiers modifiers)
 {
     if (!m_dropData.elementDropData.has_value()) {
         return false;
@@ -1488,6 +1501,7 @@ bool NotationInteraction::updateDropSingle(const PointF& pos, engraving::Keyboar
     case ElementType::PEDAL:
     case ElementType::LET_RING:
     case ElementType::VIBRATO:
+    case ElementType::BOXLINE:
     case ElementType::PALM_MUTE:
     case ElementType::OTTAVA:
     case ElementType::TRILL:
@@ -1809,7 +1823,7 @@ Ret NotationInteraction::canDropSingle(const PointF& pos)
     return make_ok();
 }
 
-bool NotationInteraction::doDropSingle(const PointF& pos, engraving::KeyboardModifiers modifiers)
+bool NotationInteraction::doDropSingle(const PointF& pos, notation::KeyboardModifiers modifiers)
 {
     if (!m_dropData.elementDropData.has_value()) {
         return false;
@@ -1846,7 +1860,7 @@ bool NotationInteraction::doDropSingle(const PointF& pos, engraving::KeyboardMod
     case ElementType::VOLTA:
     case ElementType::GRADUAL_TEMPO_CHANGE:
         // voltas drop to system staves by default, or closest staff if Control is held
-        systemStavesOnly = !(edd.ed.modifiers & ControlModifier);
+        systemStavesOnly = !(edd.ed.modifiers & notation::ControlModifier);
         [[fallthrough]];
     case ElementType::TEXTLINE:
     case ElementType::OTTAVA:
@@ -1854,6 +1868,7 @@ bool NotationInteraction::doDropSingle(const PointF& pos, engraving::KeyboardMod
     case ElementType::PEDAL:
     case ElementType::LET_RING:
     case ElementType::VIBRATO:
+    case ElementType::BOXLINE:
     case ElementType::PALM_MUTE:
     case ElementType::HAIRPIN:
     case ElementType::WHAMMY_BAR:
@@ -1960,8 +1975,6 @@ bool NotationInteraction::doDropSingle(const PointF& pos, engraving::KeyboardMod
         notifyAboutDropChanged();
     }
 
-    checkAndShowError();
-
     return accepted;
 }
 
@@ -1975,7 +1988,7 @@ bool NotationInteraction::isDroppingInstrumentChange() const
     return dropElement && dropElement->isInstrumentChange();
 }
 
-bool NotationInteraction::dropSingle(const PointF& pos, engraving::KeyboardModifiers modifiers,
+bool NotationInteraction::dropSingle(const PointF& pos, notation::KeyboardModifiers modifiers,
                                      const std::optional<InstrumentTemplate>& instrument)
 {
     m_chosenInstrument = instrument;
@@ -1997,7 +2010,7 @@ bool NotationInteraction::doDropStandard(engraving::Transaction& tx)
 
     EngravingItem* el = edd.dropTarget ? edd.dropTarget : dropTarget(edd.ed);
     if (!el) {
-        if (!dropCanvas(edd.ed.dropElement)) {
+        if (!dropCanvas(tx, edd.ed.dropElement)) {
             LOGD("cannot drop %s(%p) to canvas", edd.ed.dropElement->typeName(), edd.ed.dropElement);
             resetDropData();
         }
@@ -2099,8 +2112,7 @@ bool NotationInteraction::dropRange(const ByteArray& data, const PointF& pos, bo
     if (segment->isTupletSubdivisionOnStaff(staffIdx) || segment->isInsideTupletOnStaff(staffIdx)) {
         endDrop();
         notifyAboutDropChanged();
-        //MScore::setError(MsError::DEST_TUPLET);
-        // checkAndShowError();
+        // showError(EditError::DEST_TUPLET);
         // NOTE: if we show the error popup here it seems that the mouse-release event is missed
         // so the dragged region stays sticked to the mouse and move around. Don't know how to fix it. [M.S.]
         return false;
@@ -2109,40 +2121,41 @@ bool NotationInteraction::dropRange(const ByteArray& data, const PointF& pos, bo
     rdd.targetSegment = segment;
     rdd.targetStaffIdx = staffIdx;
 
-    startEdit(deleteSourceMaterial
-              ? TranslatableString("undoableAction", "Move range")
-              : TranslatableString("undoableAction", "Copy range"));
+    const TranslatableString actionName = deleteSourceMaterial
+                                          ? TranslatableString("undoableAction", "Move range")
+                                          : TranslatableString("undoableAction", "Copy range");
 
-    if (deleteSourceMaterial && rdd.sourceStaffIdx != muse::nidx) {
-        Segment* sourceStartSegment = score()->tick2leftSegmentMM(rdd.sourceTick);
-        if (sourceStartSegment && !sourceStartSegment->enabled()) {
-            sourceStartSegment = sourceStartSegment->next1MMenabled();
+    // Not transaction(), which would show an error before the drop has ended: an error popup during the drop can make
+    // the mouse release go missing
+    const muse::Ret ret = m_undoStack->transaction(actionName, [&](engraving::Transaction& tx) {
+        if (deleteSourceMaterial && rdd.sourceStaffIdx != muse::nidx) {
+            Segment* sourceStartSegment = score()->tick2leftSegmentMM(rdd.sourceTick);
+            if (sourceStartSegment && !sourceStartSegment->enabled()) {
+                sourceStartSegment = sourceStartSegment->next1MMenabled();
+            }
+
+            Segment* sourceEndSegment = rangeEndSegment(score(), rdd.sourceTick + rdd.tickLength);
+
+            if (sourceStartSegment && sourceEndSegment) {
+                score()->deleteRange(sourceStartSegment, sourceEndSegment,
+                                     engraving::staff2track(rdd.sourceStaffIdx),
+                                     engraving::staff2track(rdd.sourceStaffIdx + rdd.numStaves),
+                                     score()->selectionFilter(), score()->selection().rangeContainsMultiNoteChords());
+            }
         }
 
-        Segment* sourceEndSegment = rangeEndSegment(score(), rdd.sourceTick + rdd.tickLength);
-
-        if (sourceStartSegment && sourceEndSegment) {
-            score()->deleteRange(sourceStartSegment, sourceEndSegment,
-                                 engraving::staff2track(rdd.sourceStaffIdx),
-                                 engraving::staff2track(rdd.sourceStaffIdx + rdd.numStaves),
-                                 score()->selectionFilter(), score()->selection().rangeContainsMultiNoteChords());
-        }
-    }
-
-    XmlReader e(data);
-    bool succeeded = Paste::pasteStaff(score()->transactionManager()->currentOrDummyTransaction(), score(), e, segment, staffIdx);
+        XmlReader e(data);
+        Paste::pasteStaff(tx, score(), e, segment, staffIdx);
+    });
 
     endDrop();
+    showError(ret);
 
-    if (succeeded) {
-        apply();
-    } else {
-        rollback();
+    if (ret) {
+        notifyAboutNotationChanged();
     }
 
-    checkAndShowError();
-
-    return succeeded;
+    return ret.success();
 }
 
 void NotationInteraction::setupInstrumentChange(mu::engraving::InstrumentChange* instrumentChange, const InstrumentTemplate& instrument)
@@ -2218,7 +2231,7 @@ Ret NotationInteraction::canApplyPaletteElement(EngravingItem* element) const
     return make_ok();
 }
 
-bool NotationInteraction::applyPaletteElement(mu::engraving::EngravingItem* element, engraving::KeyboardModifiers modifiers)
+bool NotationInteraction::applyPaletteElement(mu::engraving::EngravingItem* element, notation::KeyboardModifiers modifiers)
 {
     IF_ASSERT_FAILED(element) {
         return false;
@@ -2241,7 +2254,7 @@ bool NotationInteraction::applyPaletteElement(mu::engraving::EngravingItem* elem
     return doApplyPaletteElement(element, modifiers);
 }
 
-void NotationInteraction::applyInstrumentChangePaletteElement(EngravingItem* element, engraving::KeyboardModifiers modifiers)
+void NotationInteraction::applyInstrumentChangePaletteElement(EngravingItem* element, notation::KeyboardModifiers modifiers)
 {
     //! NOTE The instrument is chosen before the edit, so that the edit doesn't wait for the user.
     //! The palette element is copied, as it may be gone by then
@@ -2257,7 +2270,7 @@ void NotationInteraction::applyInstrumentChangePaletteElement(EngravingItem* ele
     });
 }
 
-bool NotationInteraction::doApplyPaletteElement(EngravingItem* element, engraving::KeyboardModifiers modifiers)
+bool NotationInteraction::doApplyPaletteElement(EngravingItem* element, notation::KeyboardModifiers modifiers)
 {
     mu::engraving::Score* score = this->score();
     if (!score) {
@@ -2285,13 +2298,11 @@ bool NotationInteraction::doApplyPaletteElement(EngravingItem* element, engravin
 
     setDropTarget(nullptr);
 
-    checkAndShowError();
-
     return true;
 }
 
 void NotationInteraction::applyPaletteElementToList(EngravingItem* element, mu::engraving::Score* score,
-                                                    const mu::engraving::Selection& sel, engraving::KeyboardModifiers modifiers)
+                                                    const mu::engraving::Selection& sel, notation::KeyboardModifiers modifiers)
 {
     engraving::Transaction& tx = score->transactionManager()->currentOrDummyTransaction();
 
@@ -2330,7 +2341,7 @@ void NotationInteraction::applyPaletteElementToList(EngravingItem* element, mu::
     if (isEntryDrumStaff() && element->isChord()) {
         mu::engraving::InputState& is = score->inputState();
         EngravingItem* e = nullptr;
-        if (!(modifiers & ShiftModifier)) {
+        if (!(modifiers & notation::ShiftModifier)) {
             // shift+double-click: add note to "chord"
             // use input position rather than selection if possible
             // look for a cr in the voice predefined for the drum in the palette
@@ -2427,13 +2438,13 @@ void NotationInteraction::applyPaletteElementToList(EngravingItem* element, mu::
                 startEditElement(frontSegment);
             }
         } else {
-            bool firstStaffOnly = isSystemTextLine(element) && !(modifiers & ControlModifier);
+            bool firstStaffOnly = isSystemTextLine(element) && !(modifiers & notation::ControlModifier);
             staff_idx_t targetStaff = firstStaffOnly ? 0 : cr1->staffIdx();
             EditSpanner::addSpanner(tx, score, spanner, targetStaff, startSegment, endSegment,
-                                    modifiers & ControlModifier);
+                                    modifiers & notation::ControlModifier);
         }
         if (spanner->hasVoiceAssignmentProperties()) {
-            spanner->setInitialTrackAndVoiceAssignment(cr1->track(), modifiers & ControlModifier);
+            spanner->setInitialTrackAndVoiceAssignment(cr1->track(), modifiers & notation::ControlModifier);
         } else if (spanner->isVoiceSpecific()) {
             spanner->setTrack(cr1->track());
         }
@@ -2479,7 +2490,7 @@ void NotationInteraction::applyPaletteElementToList(EngravingItem* element, mu::
 }
 
 void NotationInteraction::applyPaletteElementToRange(EngravingItem* element, mu::engraving::Score* score,
-                                                     const mu::engraving::Selection& sel, engraving::KeyboardModifiers modifiers)
+                                                     const mu::engraving::Selection& sel, notation::KeyboardModifiers modifiers)
 {
     engraving::Transaction& tx = score->transactionManager()->currentOrDummyTransaction();
     const ElementType elementType = element->type();
@@ -2515,7 +2526,7 @@ void NotationInteraction::applyPaletteElementToRange(EngravingItem* element, mu:
             m2 = m2->nextMeasureMM();
         }
         // Clefs always apply to every selected staff, key and time signatures only when added locally
-        const bool applyToEachStaff = element->isClef() || (modifiers & ControlModifier);
+        const bool applyToEachStaff = element->isClef() || (modifiers & notation::ControlModifier);
         staff_idx_t staffIdx1 = sel.staffStart();
         staff_idx_t staffIdx2 = applyToEachStaff ? sel.staffEnd() : staffIdx1 + 1;
         for (staff_idx_t i = staffIdx1; i < staffIdx2; ++i) {
@@ -2600,16 +2611,16 @@ void NotationInteraction::applyPaletteElementToRange(EngravingItem* element, mu:
     if (element->isSLine() && elementType != ElementType::GLISSANDO) {
         Segment* startSegment = sel.startSegment();
         Segment* endSegment = sel.endSegment();
-        bool firstStaffOnly = isSystemTextLine(element) && !(modifiers & ControlModifier);
+        bool firstStaffOnly = isSystemTextLine(element) && !(modifiers & notation::ControlModifier);
         staff_idx_t startStaff = firstStaffOnly ? 0 : sel.staffStart();
         staff_idx_t endStaff   = firstStaffOnly ? 1 : sel.staffEnd();
         for (staff_idx_t i = startStaff; i < endStaff; ++i) {
             Spanner* spanner = toSpanner(element->clone());
             spanner->setScore(score);
             spanner->styleChanged();
-            EditSpanner::addSpanner(tx, score, spanner, i, startSegment, endSegment, modifiers & ControlModifier);
+            EditSpanner::addSpanner(tx, score, spanner, i, startSegment, endSegment, modifiers & notation::ControlModifier);
             if (spanner->hasVoiceAssignmentProperties()) {
-                spanner->setInitialTrackAndVoiceAssignment(staff2track(i), modifiers & ControlModifier);
+                spanner->setInitialTrackAndVoiceAssignment(staff2track(i), modifiers & notation::ControlModifier);
             }
             selectAndStartEditIfNeeded(spanner);
         }
@@ -2740,7 +2751,7 @@ void NotationInteraction::applyPaletteElementToRange(EngravingItem* element, mu:
 
 //! NOTE Copied from Palette applyDrop
 void NotationInteraction::applyDropPaletteElement(mu::engraving::Score* score, mu::engraving::EngravingItem* target,
-                                                  mu::engraving::EngravingItem* e, engraving::KeyboardModifiers modifiers,
+                                                  mu::engraving::EngravingItem* e, notation::KeyboardModifiers modifiers,
                                                   track_idx_t track)
 {
     if (!target) {
@@ -2788,7 +2799,7 @@ void NotationInteraction::applyDropPaletteElement(mu::engraving::Score* score, m
         if (el && el->hasVoiceAssignmentProperties()) {
             // If target has voice assignment properties, dropped element takes those and discards the default
             if (!target->hasVoiceAssignmentProperties()) {
-                el->setInitialTrackAndVoiceAssignment(target->track(), modifiers & ControlModifier);
+                el->setInitialTrackAndVoiceAssignment(target->track(), modifiers & notation::ControlModifier);
             }
         }
 
@@ -2932,24 +2943,24 @@ muse::async::Notification NotationInteraction::dropChanged() const
 }
 
 //! NOTE Copied from ScoreView::dropCanvas
-bool NotationInteraction::dropCanvas(EngravingItem* e)
+bool NotationInteraction::dropCanvas(Transaction& tx, EngravingItem* e)
 {
     if (e->isActionIcon()) {
         switch (mu::engraving::toActionIcon(e)->actionType()) {
         case mu::engraving::ActionIconType::VFRAME
-            : score()->insertBox(ElementType::VBOX);
+            : score()->insertBox(tx, ElementType::VBOX);
             break;
         case mu::engraving::ActionIconType::HFRAME:
-            score()->insertBox(ElementType::HBOX);
+            score()->insertBox(tx, ElementType::HBOX);
             break;
         case mu::engraving::ActionIconType::TFRAME:
-            score()->insertBox(ElementType::TBOX);
+            score()->insertBox(tx, ElementType::TBOX);
             break;
         case mu::engraving::ActionIconType::FFRAME:
-            score()->insertBox(ElementType::FBOX);
+            score()->insertBox(tx, ElementType::FBOX);
             break;
         case mu::engraving::ActionIconType::MEASURE:
-            score()->insertMeasure(ElementType::MEASURE);
+            score()->insertMeasure(tx, ElementType::MEASURE);
             break;
         default:
             return false;
@@ -2980,7 +2991,7 @@ EngravingItem* NotationInteraction::dropTarget(mu::engraving::EditData& ed) cons
     return nullptr;
 }
 
-bool NotationInteraction::prepareDropStandardElement(const PointF& pos, engraving::KeyboardModifiers modifiers)
+bool NotationInteraction::prepareDropStandardElement(const PointF& pos, notation::KeyboardModifiers modifiers)
 {
     IF_ASSERT_FAILED(m_dropData.elementDropData.has_value()) {
         return false;
@@ -3081,7 +3092,7 @@ bool NotationInteraction::prepareDropMeasureBaseAnchorElement(const PointF& pos)
     case ElementType::KEYSIG:
     case ElementType::TIMESIG: {
         // If ctrl is pressed, break and target a specific staff
-        if (edd.ed.modifiers & ControlModifier) {
+        if (edd.ed.modifiers & notation::ControlModifier) {
             break;
         }
     }
@@ -3134,7 +3145,7 @@ bool NotationInteraction::prepareDropMeasureBaseAnchorElement(const PointF& pos)
 }
 
 std::vector<RectF> NotationInteraction::dropHighlightRects(const EngravingItem* dropElem, const EngravingItem* targetElem,
-                                                           engraving::KeyboardModifiers modifiers) const
+                                                           notation::KeyboardModifiers modifiers) const
 {
     const MeasureBase* targetMeasureBase = targetElem->findMeasureBase();
     if (!targetMeasureBase) {
@@ -3165,7 +3176,7 @@ std::vector<RectF> NotationInteraction::dropHighlightRects(const EngravingItem* 
     case ElementType::GRADUAL_TEMPO_CHANGE:
     case ElementType::KEYSIG:
     case ElementType::TIMESIG:
-        if (modifiers & ControlModifier) {
+        if (modifiers & notation::ControlModifier) {
             return { staffRect };
         }
         return { targetMeasureBase->canvasBoundingRect() };
@@ -3796,6 +3807,44 @@ void NotationInteraction::swapChordRest(MoveDirection direction)
     apply();
 }
 
+bool NotationInteraction::changeLeadingSpace(MoveDirection d, bool quickly)
+{
+    if (d != MoveDirection::Left && d != MoveDirection::Right) {
+        return false;
+    }
+
+    // Leading space belongs to the segment, so this affects all staves at that position
+    std::vector<Segment*> segments;
+    for (EngravingItem* el : score()->selection().elements()) {
+        Segment* segment = nullptr;
+        if (el->isNote()) {
+            segment = toNote(el)->chord()->segment();
+        } else if (el->isRest()) {
+            segment = toRest(el)->segment();
+        }
+
+        if (segment && !muse::contains(segments, segment)) {
+            segments.push_back(segment);
+        }
+    }
+
+    if (segments.empty()) {
+        return false;
+    }
+
+    const double step = quickly ? MScore::nudgeStep10 : MScore::nudgeStep;
+    const double delta = d == MoveDirection::Left ? -step : step;
+
+    transaction(TranslatableString("undoableAction", "Change leading space"), [&](Transaction&) {
+        for (Segment* segment : segments) {
+            segment->undoChangeProperty(Pid::LEADING_SPACE, segment->extraLeadingSpace() + Spatium(delta));
+        }
+    });
+
+    notifyAboutNotationChanged();
+    return true;
+}
+
 void NotationInteraction::toggleSnapTo(SnapDirection direction)
 {
     const bool snapBefore = direction == SnapDirection::Prev;
@@ -3982,7 +4031,7 @@ void NotationInteraction::nudgeAnchors(MoveDirection d)
     }
 
     const EngravingItem* element = m_editData.element;
-    const bool quickly = m_editData.modifiers & ControlModifier;
+    const bool quickly = m_editData.modifiers & notation::ControlModifier;
     const double hRaster = gridRaster(element, muse::Orientation::Horizontal);
     const double vRaster = gridRaster(element, muse::Orientation::Vertical);
 
@@ -4244,6 +4293,11 @@ bool NotationInteraction::handleKeyPress(const EditKeyInput& input)
         return true;
     }
 
+    // A key press can arrive while another command is still making changes
+    if (score()->undoStack()->hasActiveTransaction()) {
+        return false;
+    }
+
     //: Means: an editing operation triggered by a keystroke
     startEdit(TranslatableString("undoableAction", "Keystroke edit"));
 
@@ -4254,7 +4308,7 @@ bool NotationInteraction::handleKeyPress(const EditKeyInput& input)
         rollback();
     }
 
-    if (input.modifiers & AltModifier) {
+    if (input.modifiers & notation::AltModifier) {
         return false;
     }
 
@@ -4452,7 +4506,7 @@ void NotationInteraction::changeTextCursorPosition(const PointF& newCursorPos)
     mu::engraving::TextBase* textEl = mu::engraving::toTextBase(m_editData.element);
 
     textEl->mousePress(m_editData);
-    if (m_editData.buttons == engraving::MiddleButton) {
+    if (m_editData.buttons == notation::MiddleButton) {
         textEl->paste(clipboard()->text());
     }
 
@@ -4683,7 +4737,7 @@ bool NotationInteraction::isEditAllowed(const EditKeyInput& input)
         return true;
     }
 
-    if (input.modifiers & AltModifier) {
+    if (input.modifiers & notation::AltModifier) {
         return false;
     }
 
@@ -4825,7 +4879,7 @@ void NotationInteraction::moveElementAnchors(const EditKeyInput& input)
 
     startEdit(TranslatableString("undoableAction", "Move element anchors"));
 
-    MoveElementAnchors::moveElementAnchors(element, KeyboardKey(input.key), KeyboardModifier(int(input.modifiers)));
+    MoveElementAnchors::moveElementAnchors(element, notation::KeyboardKey(input.key), KeyboardModifier(int(input.modifiers)));
 
     apply();
 
@@ -4872,8 +4926,6 @@ void NotationInteraction::splitSelectedMeasure()
     transaction(TranslatableString("undoableAction", "Split measure"), [&](engraving::Transaction& tx) {
         SplitJoinMeasure::splitMeasure(tx, score()->masterScore(), chordRest->tick());
     });
-
-    checkAndShowError();
 }
 
 void NotationInteraction::joinSelectedMeasures()
@@ -4898,8 +4950,6 @@ void NotationInteraction::joinSelectedMeasures()
     transaction(TranslatableString("undoableAction", "Join measures"), [&](engraving::Transaction& tx) {
         SplitJoinMeasure::joinMeasures(tx, score()->masterScore(), startMeasure->tick(), endMeasure->tick());
     });
-
-    checkAndShowError();
 }
 
 void NotationInteraction::addBoxes(BoxType boxType, int count, AddBoxesTarget target)
@@ -4913,8 +4963,7 @@ void NotationInteraction::addBoxes(BoxType boxType, int count, AddBoxesTarget ta
     case AddBoxesTarget::AfterSelection:
     case AddBoxesTarget::BeforeSelection: {
         if (selection()->isNone()) {
-            MScore::setError(MsError::NO_MEASURE_SELECTED);
-            checkAndShowError();
+            showError(EditError::NO_MEASURE_SELECTED);
             return;
         }
 
@@ -4933,8 +4982,7 @@ void NotationInteraction::addBoxes(BoxType boxType, int count, AddBoxesTarget ta
         const std::vector<EngravingItem*>& elements = selection()->elements();
         IF_ASSERT_FAILED(!elements.empty()) {
             // This would contradict the fact that selection()->isNone() == false at this point
-            MScore::setError(MsError::NO_MEASURE_SELECTED);
-            checkAndShowError();
+            showError(EditError::NO_MEASURE_SELECTED);
             return;
         }
 
@@ -4993,8 +5041,7 @@ void NotationInteraction::addBoxes(BoxType boxType, int count, AddBoxesTarget ta
         }
 
         if (beforeBoxIndex < 0) {
-            MScore::setError(MsError::NO_MEASURE_SELECTED);
-            checkAndShowError();
+            showError(EditError::NO_MEASURE_SELECTED);
             return;
         }
     } break;
@@ -5047,8 +5094,6 @@ void NotationInteraction::addBoxes(BoxType boxType, int count, int beforeBoxInde
         return {};
     };
 
-    startEdit(boxTypeDescription(boxType));
-
     mu::engraving::MeasureBase* beforeBox = beforeBoxIndex >= 0 ? score()->measure(beforeBoxIndex) : nullptr;
 
     mu::engraving::Score::InsertMeasureOptions options;
@@ -5057,11 +5102,12 @@ void NotationInteraction::addBoxes(BoxType boxType, int count, int beforeBoxInde
     options.needDeselectAll = false;
     options.cloneBoxToAllParts = boxType != BoxType::Fret;
 
-    for (int i = 0; i < count; ++i) {
-        score()->insertMeasure(elementType, beforeBox, options);
-    }
-
-    apply();
+    transaction(boxTypeDescription(boxType), [&](Transaction& tx) {
+        for (int i = 0; i < count; ++i) {
+            score()->insertMeasure(tx, elementType, beforeBox, options);
+        }
+    });
+    notifyAboutNotationChanged();
 
     int indexOfFirstAddedMeasure = beforeBoxIndex >= 0 ? beforeBoxIndex : score()->measures()->size() - count;
     MeasureBase* firstAddedMeasure = score()->measure(indexOfFirstAddedMeasure);
@@ -5078,8 +5124,8 @@ void NotationInteraction::addBoxes(BoxType boxType, int count, int beforeBoxInde
 
 void NotationInteraction::copySelection()
 {
-    if (!selection()->canCopy()) {
-        checkAndShowError();
+    if (Ret ret = selection()->canCopy(); !ret) {
+        showError(ret);
         return;
     }
 
@@ -5130,10 +5176,7 @@ void NotationInteraction::repeatSelection()
         }
         if (c) {
             transaction(TranslatableString("undoableAction", "Repeat selection"), [&](engraving::Transaction& tx) {
-                for (Note* note : c->notes()) {
-                    NoteVal nval = note->noteVal();
-                    NoteInput::addPitch(tx, score(), nval, note != c->notes()[0]);
-                }
+                NoteInput::repeatChord(tx, score(), c);
             });
         }
         return;
@@ -5146,17 +5189,13 @@ void NotationInteraction::repeatSelection()
         const Fraction& lastTick = selection.tickEnd();
         // Only "single-tick" list selections are currently supported...
         if (firstTick != lastTick) {
-            MScore::setError(MsError::CANNOT_REPEAT_SELECTION);
-            checkAndShowError();
+            showError(EditError::CANNOT_REPEAT_SELECTION);
             return;
         }
-        startEdit(TranslatableString("undoableAction", "Repeat selection"));
-        if (!Paste::repeatListSelection(score()->transactionManager()->currentOrDummyTransaction(), score())) {
-            rollback();
-            MScore::setError(MsError::CANNOT_REPEAT_SELECTION);
-            return;
-        }
-        apply();
+        transaction(TranslatableString("undoableAction", "Repeat selection"), [&](engraving::Transaction& tx) {
+            Paste::repeatListSelection(tx, score());
+        });
+        notifyAboutNotationChanged();
         return;
     }
 
@@ -5164,8 +5203,7 @@ void NotationInteraction::repeatSelection()
     if (selection.isList()) {
         ChordRest* cr = score()->getSelectedChordRest();
         if (!cr) {
-            MScore::setError(MsError::CANNOT_REPEAT_SELECTION);
-            checkAndShowError();
+            showError(EditError::CANNOT_REPEAT_SELECTION);
             return;
         }
         score()->select(cr, SelectType::RANGE);
@@ -5173,8 +5211,7 @@ void NotationInteraction::repeatSelection()
 
     // Use copy-paste logic for range selections...
     if (!selection.isRange() || !m_selection->canCopy()) {
-        MScore::setError(MsError::CANNOT_REPEAT_SELECTION);
-        checkAndShowError();
+        showError(EditError::CANNOT_REPEAT_SELECTION);
         return;
     }
 
@@ -5182,32 +5219,36 @@ void NotationInteraction::repeatSelection()
     staff_idx_t dStaff = selection.staffStart();
     mu::engraving::Segment* endSegment = selection.endSegment();
 
-    startEdit(TranslatableString("undoableAction", "Repeat selection"));
-    if (endSegment && endSegment->segmentType() != SegmentType::ChordRest) {
-        if (!endSegment->next1(SegmentType::ChordRest)) {
-            score()->appendMeasures(1);
+    ChordRest* pasteTarget = nullptr;
+    const muse::Ret ret = transaction(TranslatableString("undoableAction", "Repeat selection"), [&](engraving::Transaction& tx) {
+        if (endSegment && endSegment->segmentType() != SegmentType::ChordRest) {
+            if (!endSegment->next1(SegmentType::ChordRest)) {
+                score()->appendMeasures(1);
+            }
+            endSegment = endSegment->next1(SegmentType::ChordRest);
         }
-        endSegment = endSegment->next1(SegmentType::ChordRest);
-    }
-    if (!endSegment) {
-        return;
-    }
-    for (track_idx_t track = staff2track(dStaff); track < staff2track(dStaff + 1); ++track) {
-        EngravingItem* e = endSegment->element(track);
-        if (!e) {
-            continue;
-        }
-
-        ChordRest* cr = toChordRest(e);
-        if (!Paste::pasteStaff(score()->transactionManager()->currentOrDummyTransaction(), score(), xml, cr->segment(), cr->staffIdx())) {
-            rollback();
-            checkAndShowError();
+        if (!endSegment) {
+            tx.fail();
             return;
         }
-        apply();
+        for (track_idx_t track = staff2track(dStaff); track < staff2track(dStaff + 1); ++track) {
+            EngravingItem* e = endSegment->element(track);
+            if (!e) {
+                continue;
+            }
 
-        showItem(cr);
-        break;
+            pasteTarget = toChordRest(e);
+            Paste::pasteStaff(tx, score(), xml, pasteTarget->segment(), pasteTarget->staffIdx());
+            break;
+        }
+        if (!pasteTarget) {
+            tx.fail();
+        }
+    });
+
+    if (ret) {
+        notifyAboutNotationChanged();
+        showItem(pasteTarget);
     }
 }
 
@@ -5218,27 +5259,27 @@ void NotationInteraction::copyLyrics()
 
 void NotationInteraction::pasteSelection(const Fraction& scale)
 {
-    startEdit(TranslatableString("undoableAction", "Paste"));
+    const TranslatableString actionName("undoableAction", "Paste");
 
-    bool succeeded = true;
     if (isTextEditingStarted()) {
+        startEdit(actionName);
         pasteIntoTextEdit();
-    } else {
-        const std::shared_ptr<IMimeData> mimeData = clipboard()->mimeData();
-        succeeded = Paste::paste(score()->transactionManager()->currentOrDummyTransaction(), score(), mimeData.get(), nullptr, scale);
-        m_editData.element = nullptr;
+        apply();
+        return;
     }
 
-    if (succeeded) {
-        apply();
+    const std::shared_ptr<IMimeData> mimeData = clipboard()->mimeData();
+    const muse::Ret ret = transaction(actionName, [&](engraving::Transaction& tx) {
+        Paste::paste(tx, score(), mimeData.get(), nullptr, scale);
+        m_editData.element = nullptr;
+    });
+
+    if (ret) {
+        notifyAboutNotationChanged();
         if (EngravingItem* pastedElement = selection()->element()) {
             selectAndStartEditIfNeeded(pastedElement);
         }
-    } else {
-        rollback();
     }
-
-    checkAndShowError();
 }
 
 void NotationInteraction::pasteIntoTextEdit()
@@ -5319,10 +5360,9 @@ void NotationInteraction::deleteSelection()
     } else {
         doEndEditElement();
         resetGripEdit();
-        score()->cmdDeleteSelection();
+        score()->cmdDeleteSelection(score()->transactionManager()->currentOrDummyTransaction());
     }
 
-    checkAndShowError();
     apply();
     resetHitElementContext();
 }
@@ -5478,6 +5518,24 @@ void NotationInteraction::addHairpinsToSelection(HairpinType type)
     }
 }
 
+void NotationInteraction::addBoxLineToSelection()
+{
+    if (selection()->isNone()) {
+        return;
+    }
+
+    std::vector<mu::engraving::BoxLine*> boxLines;
+    transaction(TranslatableString("undoableAction", "Add box"), [&](Transaction& tx) {
+        boxLines = EditBoxLine::addBoxLines(tx, score());
+    });
+
+    if (!noteInput()->isNoteInputMode() && boxLines.size() == 1 && !boxLines.front()->segmentsEmpty()) {
+        mu::engraving::LineSegment* segment = boxLines.front()->frontSegment();
+        select({ segment });
+        startEditGrip(segment, mu::engraving::Grip::END);
+    }
+}
+
 void NotationInteraction::putRestToSelection()
 {
     mu::engraving::InputState& is = score()->inputState();
@@ -5514,8 +5572,9 @@ void NotationInteraction::putRest(Duration duration)
         return;
     }
 
-    // Calls `startEdit` internally
-    score()->cmdEnterRest(duration);
+    transaction(TranslatableString("undoableAction", "Enter rest"), [&](auto& tx) {
+        score()->cmdEnterRest(tx, duration);
+    });
 
     notifyAboutNotationChanged();
 }
@@ -5687,13 +5746,12 @@ void NotationInteraction::addTupletToSelectedChordRests(const TupletOptions& opt
     }
 
     if (options.selectedDurationAs == TupletSelectedDuration::SUBDIVISION) {
-        if (!EditTuplet::checkAddTupletsWithSelectedDurations(score(), options.ratio)) {
-            checkAndShowError();
+        if (Ret ret = EditTuplet::checkAddTupletsWithSelectedDurations(score(), options.ratio); !ret) {
+            showError(ret);
             return;
         }
     } else if (!canAddTupletToSelectedChordRests()) {
-        MScore::setError(MsError::TUPLET_NOTE_VALUE_TOO_SHORT);
-        checkAndShowError();
+        showError(EditError::TUPLET_NOTE_VALUE_TOO_SHORT);
         return;
     }
 
@@ -5702,8 +5760,6 @@ void NotationInteraction::addTupletToSelectedChordRests(const TupletOptions& opt
                                options.selectedDurationAs);
     });
     notifyAboutNotationChanged();
-
-    checkAndShowError();
 }
 
 void NotationInteraction::addBeamToSelectedChordRests(BeamMode mode)
@@ -5736,10 +5792,10 @@ void NotationInteraction::increaseDecreaseDuration(int steps, bool stepByDots)
         return;
     }
 
-    m_undoStack->transaction(steps > 0 // negative: increase, positive: decrease
-                             ? TranslatableString("undoableAction", "Decrease duration")
-                             : TranslatableString("undoableAction", "Increase duration"),
-                             [&](Transaction& tx) {
+    transaction(steps > 0 // negative: increase, positive: decrease
+                ? TranslatableString("undoableAction", "Decrease duration")
+                : TranslatableString("undoableAction", "Increase duration"),
+                [&](Transaction& tx) {
         EditDuration::incDecDuration(tx, score(), steps, stepByDots);
     });
     notifyAboutNotationChanged();
@@ -5751,39 +5807,14 @@ void NotationInteraction::increaseDecreaseSelectedDynamicsValues(int delta)
         return;
     }
 
-    const auto inRange = [](DynamicType type) {
-        return type >= DynamicType::PPPPP && type <= DynamicType::FFFFF;
-    };
+    transaction(delta > 0 // positive: increase dynamics, negative: decrease dynamics
+                ? TranslatableString("undoableAction", "Increase dynamics")
+                : TranslatableString("undoableAction", "Decrease dynamics"),
+                [&](Transaction& tx) {
+        EditDynamic::increaseDecreaseSelectedDynamicsValues(tx, score(), delta);
+    });
 
-    std::map<Dynamic*, /*newType*/ DynamicType> dynamicsMap;
-
-    // Collect valid dynamics before trying anything (avoid unnecessary calls to startEdit etc)...
-    for (EngravingItem* item : selection()->elements()) {
-        if (!item->isDynamic()) {
-            continue;
-        }
-        Dynamic* dynamic = toDynamic(item);
-        DynamicType newType = static_cast<DynamicType>(static_cast<int>(dynamic->dynamicType()) + delta);
-        if (inRange(newType)) {
-            dynamicsMap.emplace(dynamic, newType);
-        }
-    }
-
-    if (dynamicsMap.empty()) {
-        return;
-    }
-
-    startEdit(delta > 0 // positive: increase dynamics, negative: decrease dynamics
-              ? TranslatableString("undoableAction", "Increase dynamics")
-              : TranslatableString("undoableAction", "Decrease dynamics"));
-
-    for (const auto& [dynamic, newType] : dynamicsMap) {
-        dynamic->undoChangeProperty(Pid::DYNAMIC_TYPE, newType);
-        dynamic->undoChangeProperty(Pid::TEXT, Dynamic::dynamicText(newType));
-        doAutoFlipHairpinsType(dynamic);
-    }
-
-    apply();
+    notifyAboutNotationChanged();
 }
 
 void NotationInteraction::autoFlipHairpinsType(Dynamic* dynamic)
@@ -5791,38 +5822,12 @@ void NotationInteraction::autoFlipHairpinsType(Dynamic* dynamic)
     if (!dynamic || dynamic->dynamicType() == DynamicType::OTHER || dynamic->dynamicType() >= DynamicType::FP) {
         return;
     }
-    startEdit(TranslatableString("undoableAction", "Change hairpin type"));
-    doAutoFlipHairpinsType(dynamic);
-    apply();
-}
 
-void NotationInteraction::doAutoFlipHairpinsType(Dynamic* dynamic)
-{
-    dynamic->findAdjacentHairpins();
-    if (Hairpin* leftHp = dynamic->leftHairpin()) {
-        const Dynamic* startDyn = leftHp->dynamicSnappedBefore();
-        if (startDyn
-            && !(startDyn->dynamicType() == DynamicType::OTHER || startDyn->dynamicType() >= DynamicType::FP)
-            && !leftHp->isLineType()) {
-            if (int(startDyn->dynamicType()) > int(dynamic->dynamicType())) {
-                leftHp->undoChangeProperty(Pid::HAIRPIN_TYPE, int(HairpinType::DIM_HAIRPIN));
-            } else {
-                leftHp->undoChangeProperty(Pid::HAIRPIN_TYPE, int(HairpinType::CRESC_HAIRPIN));
-            }
-        }
-    }
-    if (Hairpin* rightHp = dynamic->rightHairpin()) {
-        const Dynamic* endDyn = rightHp->dynamicSnappedAfter();
-        if (endDyn
-            && !(endDyn->dynamicType() == DynamicType::OTHER || endDyn->dynamicType() >= DynamicType::FP)
-            && !rightHp->isLineType()) {
-            if (int(endDyn->dynamicType()) > int(dynamic->dynamicType())) {
-                rightHp->undoChangeProperty(Pid::HAIRPIN_TYPE, int(HairpinType::CRESC_HAIRPIN));
-            } else {
-                rightHp->undoChangeProperty(Pid::HAIRPIN_TYPE, int(HairpinType::DIM_HAIRPIN));
-            }
-        }
-    }
+    transaction(TranslatableString("undoableAction", "Change hairpin type"), [&](Transaction& tx) {
+        EditHairpin::autoFlipHairpinsType(tx, dynamic);
+    });
+
+    notifyAboutNotationChanged();
 }
 
 void NotationInteraction::toggleDynamicPopup()
@@ -6003,6 +6008,72 @@ void NotationInteraction::applyPageLock()
     });
 }
 
+void NotationInteraction::toggleScorePageLock()
+{
+    transaction(TranslatableString("undoableAction", "Lock/unlock all pages"), [&](auto& tx) {
+        EditPageLocks::toggleScoreLock(tx, score());
+    });
+}
+
+/* The first and last measure bases covered by the selection.
+ * If nothing is selected, returns true with first and last set to null.
+ * Returns false if the selection covers no measures, in which case nothing should be done.
+ */
+static bool selectedMeasureBaseRange(const Selection& selection, MeasureBase*& first, MeasureBase*& last)
+{
+    first = nullptr;
+    last = nullptr;
+
+    if (selection.isNone()) {
+        return true;
+    }
+
+    const RangeLock* lock = nullptr;
+    if (const EngravingItem* el = selection.element()) {
+        if (el->isSystemLockIndicator()) {
+            lock = toSystemLockIndicator(el)->systemLock();
+        } else if (el->isPageLockIndicator()) {
+            lock = toPageLockIndicator(el)->pageLock();
+        }
+    }
+
+    if (lock) {
+        first = lock->startMB();
+        last = lock->endMB();
+    } else {
+        first = selection.startMeasureBase();
+        last = selection.endMeasureBase();
+    }
+
+    return first && last;
+}
+
+void NotationInteraction::lockAllSystemsAndPages()
+{
+    MeasureBase* first = nullptr;
+    MeasureBase* last = nullptr;
+    if (!selectedMeasureBaseRange(score()->selection(), first, last)) {
+        return;
+    }
+
+    transaction(TranslatableString("undoableAction", "Lock all systems and pages"), [&](auto& tx) {
+        EditPageLocks::lockAllSystemsAndPages(tx, score(), first, last);
+    });
+}
+
+void NotationInteraction::removeLayoutBreaksAndLocks()
+{
+    MeasureBase* first = nullptr;
+    MeasureBase* last = nullptr;
+    if (!selectedMeasureBaseRange(score()->selection(), first, last)) {
+        return;
+    }
+
+    transaction(TranslatableString("undoableAction", "Remove all layout breaks and locks"), [&](auto& tx) {
+        EditPageLocks::removeLayoutBreaksAndLocks(tx, score(), first, last);
+    });
+}
+
 void NotationInteraction::addRemoveSystemLocks(AddRemoveSystemLockType intervalType, int interval)
 {
     interval = intervalType == AddRemoveSystemLockType::MeasuresInterval ? interval : 0;
@@ -6013,16 +6084,18 @@ void NotationInteraction::addRemoveSystemLocks(AddRemoveSystemLockType intervalT
     });
 }
 
-bool NotationInteraction::transpose(const TransposeOptions& options)
+muse::Ret NotationInteraction::transpose(const TransposeOptions& options)
 {
-    bool ok = false;
+    muse::Ret transposeRet = muse::make_ret(muse::Ret::Code::InternalError);
 
-    transaction(TranslatableString("undoableAction", "Transposition"), [&](auto& tx) {
-        ok = Transpose::transpose(tx, score(), options.mode, options.direction, options.key, options.interval,
-                                  options.needTransposeKeys, options.needTransposeChordNames, options.needTransposeDoubleSharpsFlats);
+    const muse::Ret ret = transaction(TranslatableString("undoableAction", "Transposition"), [&](auto& tx) {
+        transposeRet = Transpose::transpose(tx, score(), options.mode, options.direction, options.key, options.interval,
+                                            options.needTransposeKeys, options.needTransposeChordNames,
+                                            options.needTransposeDoubleSharpsFlats);
     });
 
-    return ok;
+    // A successful transposition may still carry a warning
+    return ret ? transposeRet : ret;
 }
 
 void NotationInteraction::swapVoices(voice_idx_t voiceIndex1, voice_idx_t voiceIndex2)
@@ -6039,9 +6112,10 @@ void NotationInteraction::swapVoices(voice_idx_t voiceIndex1, voice_idx_t voiceI
         return;
     }
 
-    startEdit(TranslatableString("undoableAction", "Swap voices"));
-    ExchangeVoices::exchangeVoicesInSelection(score(), voiceIndex1, voiceIndex2);
-    apply();
+    transaction(TranslatableString("undoableAction", "Swap voices"), [&](Transaction& tx) {
+        ExchangeVoices::exchangeVoicesInSelection(tx, score(), voiceIndex1, voiceIndex2);
+    });
+    notifyAboutNotationChanged();
 }
 
 void NotationInteraction::addIntervalToSelectedNotes(int interval)
@@ -6081,8 +6155,7 @@ void NotationInteraction::addIntervalToSelectedNotes(int interval)
     }
 
     if (notes.empty()) {
-        MScore::setError(MsError::NO_NOTE_SELECTED);
-        checkAndShowError();
+        showError(EditError::NO_NOTE_SELECTED);
         return;
     }
 
@@ -6108,7 +6181,6 @@ void NotationInteraction::addFret(int fretIndex)
 
     notifyAboutNotationChanged();
     // e.g. a tuplet waiting here that doesn't fit
-    checkAndShowError();
 }
 
 void NotationInteraction::changeSelectedElementsVoice(voice_idx_t voiceIndex)
@@ -6243,8 +6315,7 @@ void NotationInteraction::addTextToItem(TextStyleType type, EngravingItem* item,
     }
 
     if (!canAddTextToItem(type, item)) {
-        MScore::setError(MsError::NO_NOTE_REST_SELECTED);
-        checkAndShowError();
+        showError(EditError::NO_NOTE_REST_SELECTED);
         return;
     }
 
@@ -6354,20 +6425,19 @@ void NotationInteraction::addFiguredBass()
     };
 
     if (!m_selection->elementsSelected(REQUIRED_TYPES)) {
-        MScore::setError(MsError::NO_NOTE_FIGUREDBASS_SELECTED);
-        checkAndShowError();
+        showError(EditError::NO_NOTE_FIGUREDBASS_SELECTED);
         return;
     }
 
-    startEdit(TranslatableString("undoableAction", "Add figured bass"));
-    mu::engraving::FiguredBass* figuredBass = score()->addFiguredBass();
+    mu::engraving::FiguredBass* figuredBass = nullptr;
+    transaction(TranslatableString("undoableAction", "Add figured bass"), [&](Transaction& tx) {
+        figuredBass = score()->addFiguredBass(tx);
+    });
+    notifyAboutNotationChanged();
 
     if (figuredBass) {
-        apply();
         startEditText(figuredBass, PointF());
         m_selection->notifyAboutSelectionChangedIfNeed();
-    } else {
-        rollback();
     }
 }
 
@@ -6419,14 +6489,10 @@ void NotationInteraction::explodeSelectedStaff()
         return;
     }
 
-    startEdit(TranslatableString("undoableAction", "Explode"));
-    if (ImplodeExplode::explode(score())) {
-        apply();
-    } else {
-        rollback();
-    }
-
-    checkAndShowError();
+    transaction(TranslatableString("undoableAction", "Explode"), [&](Transaction& tx) {
+        ImplodeExplode::explode(tx, score());
+    });
+    notifyAboutNotationChanged();
 }
 
 void NotationInteraction::implodeSelectedStaff()
@@ -6435,14 +6501,10 @@ void NotationInteraction::implodeSelectedStaff()
         return;
     }
 
-    startEdit(TranslatableString("undoableAction", "Implode"));
-    if (ImplodeExplode::implode(score())) {
-        apply();
-    } else {
-        rollback();
-    }
-
-    checkAndShowError();
+    transaction(TranslatableString("undoableAction", "Implode"), [&](Transaction& tx) {
+        ImplodeExplode::implode(tx, score());
+    });
+    notifyAboutNotationChanged();
 }
 
 void NotationInteraction::realizeSelectedChordSymbols(bool literal, Voicing voicing, HDuration durationType)
@@ -6516,9 +6578,10 @@ void NotationInteraction::removeSelectedMeasures()
         numDeletedMeasures = 1 + lastMeasure->measureIndex() - firstMeasure->measureIndex();
     }
 
-    startEdit(TranslatableString("undoableAction", "Delete %Ln measure(s)", nullptr, numDeletedMeasures));
-    score()->cmdTimeDelete();
-    apply();
+    transaction(TranslatableString("undoableAction", "Delete %Ln measure(s)", nullptr, numDeletedMeasures), [&](Transaction& tx) {
+        score()->cmdTimeDelete(tx);
+    });
+    notifyAboutNotationChanged();
 }
 
 void NotationInteraction::removeSelectedRange()
@@ -6527,9 +6590,10 @@ void NotationInteraction::removeSelectedRange()
         return;
     }
 
-    startEdit(TranslatableString("undoableAction", "Delete range"));
-    score()->cmdTimeDelete();
-    apply();
+    transaction(TranslatableString("undoableAction", "Delete range"), [&](Transaction& tx) {
+        score()->cmdTimeDelete(tx);
+    });
+    notifyAboutNotationChanged();
 }
 
 void NotationInteraction::removeEmptyTrailingMeasures()
@@ -6711,7 +6775,7 @@ void NotationInteraction::setScoreConfig(const ScoreConfig& config)
         return;
     }
 
-    // TODO: refactor together with `NotationActionController::toggleScoreConfig`
+    // TODO: refactor together with `NotationCommandController::toggleScoreConfig`
     // to be able to give a more precise name
     startEdit(TranslatableString("undoableAction", "Set score view settings"));
     score()->setShowInvisible(config.isShown(ScoreConfigType::ShowInvisibleElements));
@@ -6877,7 +6941,7 @@ void NotationInteraction::navigateToLyricsVerse(MoveDirection direction)
     }
     const EditLyrics::InitialState state = EditLyrics::initialState(toLyrics(m_editData.element));
     const int verse = direction == MoveDirection::Up ? state.verse - 1 : state.verse + 1;
-    if (verse < 0 || verse > state.chordRest->lastVerse(state.placement)) {
+    if (verse < 0) {
         return;
     }
 
@@ -7557,16 +7621,14 @@ void NotationInteraction::addGuitarBend(GuitarBendType bendType)
 {
     Score* score = this->score();
     IF_ASSERT_FAILED(score) {
-        MScore::setError(MsError::NO_NOTE_SELECTED);
-        checkAndShowError();
+        showError(EditError::NO_NOTE_SELECTED);
         return;
     }
 
     const Selection& selection = score->selection();
     const std::vector<Note*>& noteList = selection.noteList();
     if (selection.isNone() || noteList.empty()) {
-        MScore::setError(MsError::NO_NOTE_SELECTED);
-        checkAndShowError();
+        showError(EditError::NO_NOTE_SELECTED);
         return;
     }
 
@@ -7605,8 +7667,7 @@ void NotationInteraction::addFretboardDiagram()
 {
     Score* score = this->score();
     IF_ASSERT_FAILED(score) {
-        MScore::setError(MsError::NO_NOTE_REST_HARMONY_SELECTED);
-        checkAndShowError();
+        showError(EditError::NO_NOTE_REST_HARMONY_SELECTED);
         return;
     };
 
@@ -7634,8 +7695,7 @@ void NotationInteraction::addFretboardDiagram()
     }
 
     if (filteredElements.empty()) {
-        MScore::setError(MsError::NO_NOTE_REST_HARMONY_SELECTED);
-        checkAndShowError();
+        showError(EditError::NO_NOTE_REST_HARMONY_SELECTED);
         return;
     }
 
@@ -7871,16 +7931,20 @@ void NotationInteraction::changeAccidental(mu::engraving::AccidentalType acciden
 
 void NotationInteraction::transposeSemitone(int steps)
 {
+    muse::Ret ret = muse::make_ok();
     transaction(TranslatableString("undoableAction", "Transpose semitone"), [&](auto& tx) {
-        Transpose::transposeSemitone(tx, score(), steps);
+        ret = Transpose::transposeSemitone(tx, score(), steps);
     });
+    showError(ret);
 }
 
 void NotationInteraction::transposeDiatonicAlterations(mu::engraving::TransposeDirection direction)
 {
+    muse::Ret ret = muse::make_ok();
     transaction(TranslatableString("undoableAction", "Transpose diatonically"), [&](auto& tx) {
-        Transpose::transposeDiatonicAlterations(tx, score(), direction);
+        ret = Transpose::transposeDiatonicAlterations(tx, score(), direction);
     });
+    showError(ret);
 }
 
 void NotationInteraction::showLocation()
@@ -8016,10 +8080,17 @@ void NotationInteraction::setGetViewRectFunc(const std::function<RectF()>& func)
     static_cast<NotationNoteInput*>(m_noteInput.get())->setGetViewRectFunc(func);
 }
 
-void NotationInteraction::checkAndShowError()
+void NotationInteraction::showError(EditError error)
 {
     IF_ASSERT_FAILED(m_errorsController) {
         return;
     }
-    m_errorsController->checkAndShowMScoreError();
+    m_errorsController->showError(error);
+}
+
+void NotationInteraction::showError(const muse::Ret& ret)
+{
+    if (const std::optional<EditError> error = editErrorFromRet(ret)) {
+        showError(*error);
+    }
 }

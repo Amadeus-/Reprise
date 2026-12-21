@@ -59,7 +59,7 @@
 #include "reprfile.h"
 #include "notation/iexcerptnotation.h" // IWYU pragma: keep
 #include "notation/inotationundostack.h" // IWYU pragma: keep
-#include "notation/inotationviewstate.h"
+#include "notation/view/inotationviewstate.h"
 #include "notation/internal/masternotation.h"
 #include "notation/notationerrors.h"
 #include "projectaudiosettings.h"
@@ -71,7 +71,6 @@
 #include "defer.h"
 #include "log.h"
 
-using namespace mu;
 using namespace muse;
 using namespace muse::io;
 using namespace mu::engraving;
@@ -777,7 +776,7 @@ bool NotationProject::hasImportConfirmState() const
     return m_hasImportConfirm;
 }
 
-reprise::ImportConfirmState NotationProject::importConfirmState() const
+mu::reprise::ImportConfirmState NotationProject::importConfirmState() const
 {
     return m_importConfirmState;
 }

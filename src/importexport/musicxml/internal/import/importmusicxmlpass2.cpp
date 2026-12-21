@@ -109,7 +109,6 @@
 #include "log.h"
 
 using namespace muse;
-using namespace mu;
 using namespace mu::engraving;
 using namespace mu::engraving::rendering::score;
 using namespace mu::iex::musicxml;
@@ -838,7 +837,7 @@ static String text2syms(const String& t, bool isDolet = false)
 namespace xmlpass2 {
 static String nextPartOfFormattedString(XmlStreamReader& e, bool isDolet = false)
 {
-    //String lang       = e.attribute(String("xml:lang"), "it");
+    //String lang       = e.attribute("xml:lang", "it");
     String fontWeight = e.attribute("font-weight");
     String fontSize   = e.attribute("font-size");
     String fontStyle  = e.attribute("font-style");
@@ -2088,7 +2087,7 @@ int MusicXmlParserPass2::getAndDecMultiMeasureRestCount()
 
 void MusicXmlParserDirection::skipLogCurrElem()
 {
-    //_logger->logDebugInfo(String("skipping '%1'").arg(_e.name().toString()), &_e);
+    //_logger->logDebugInfo(String(u"skipping '%1'").arg(_e.name().toString()), &_e);
     m_e.skipCurrentElement();
 }
 
@@ -2102,7 +2101,7 @@ void MusicXmlParserDirection::skipLogCurrElem()
 
 void MusicXmlParserPass2::skipLogCurrElem()
 {
-    //_logger->logDebugInfo(String("skipping '%1'").arg(_e.name().toString()), &_e);
+    //_logger->logDebugInfo(String(u"skipping '%1'").arg(_e.name().toString()), &_e);
     m_e.skipCurrentElement();
 }
 
@@ -3193,7 +3192,8 @@ void MusicXmlParserPass2::measureLayout(Measure* measure)
         if (m_e.name() == "measure-distance") {
             const Spatium val(m_e.readDouble() / 10.0);
             if (!measure->prev() || !measure->prev()->isHBox()) {
-                MeasureBase* gap = m_score->insertBox(ElementType::HBOX, measure);
+                MeasureBase* gap
+                    = m_score->insertBox(m_score->transactionManager()->currentOrDummyTransaction(), ElementType::HBOX, measure);
                 toHBox(gap)->setBoxWidth(val);
             }
         } else {
@@ -4867,7 +4867,8 @@ void MusicXmlParserDirection::handleRepeats(Measure* measure, const Fraction tic
             MeasureBase* prevMeasureBase = measure->prev();
             bool hbox = prevMeasureBase && prevMeasureBase->isHBox();
             if (tb->isMarker() && toMarker(tb)->markerType() == MarkerType::CODA && !hbox) {
-                MeasureBase* gap = m_score->insertBox(ElementType::HBOX, measure);
+                MeasureBase* gap
+                    = m_score->insertBox(m_score->transactionManager()->currentOrDummyTransaction(), ElementType::HBOX, measure);
                 toHBox(gap)->setBoxWidth(10_sp);
             }
             tb->setVisible(m_visible);
@@ -7675,7 +7676,7 @@ void MusicXmlParserPass2::duration(Fraction& dura)
     if (elementText.toInt() > 0) {
         dura = m_pass1.calcTicks(elementText.toInt(), m_divs, &m_e);
     } else {
-        m_logger->logError(String(u"illegal duration %1").arg(dura.toString()), &m_e);
+        m_logger->logError(String(u"illegal duration %1").arg(elementText), &m_e);
     }
     //LOGD("duration %s valid %d", muPrintable(dura.print()), dura.isValid());
 }
@@ -8284,14 +8285,14 @@ MusicXmlParserLyric::MusicXmlParserLyric(const LyricNumberHandler lyricNumberHan
 
 void MusicXmlParserLyric::skipLogCurrElem()
 {
-    //_logger->logDebugInfo(String("skipping '%1'").arg(_e.name().toString()), &_e);
+    //_logger->logDebugInfo(String(u"skipping '%1'").arg(_e.name().toString()), &_e);
     m_e.skipCurrentElement();
 }
 
 void MusicXmlParserLyric::readElision(String& formattedText)
 {
-    const String text = m_e.readText();
     const String smufl = m_e.attribute("smufl");
+    const String text = m_e.readText();
     if (!text.empty()) {
         formattedText += text;
     } else if (!smufl.empty()) {
@@ -9514,7 +9515,7 @@ void MusicXmlParserNotations::addError(const String& error)
 
 void MusicXmlParserNotations::skipLogCurrElem()
 {
-    //_logger->logDebugInfo(String("skipping '%1'").arg(_e.name().toString()), &_e);
+    //_logger->logDebugInfo(String(u"skipping '%1'").arg(_e.name().toString()), &_e);
     m_e.skipCurrentElement();
 }
 
@@ -9763,8 +9764,9 @@ void MusicXmlParserNotations::otherNotation()
                                                              m_e.attributes(), u"notations", id);
         notation.setVisible(m_visible);
         m_notations.push_back(notation);
-        m_e.skipCurrentElement();
     }
+
+    m_e.skipCurrentElement();
 }
 
 //---------------------------------------------------------

@@ -32,6 +32,7 @@
 #include "interactive/iinteractive.h"
 #include "project/iprojectsession.h"
 #include "rcommand/commandtypes.h"
+#include "../projectcommands.h"
 #include "rcommand/icommanddispatcher.h"
 #include "rcommand/commandable.h"
 #include "rcommand/icommanddispatcher.h"
@@ -94,7 +95,7 @@ private:
 
     muse::Ret newProject();
 
-    muse::Ret openProject(const muse::rcommand::Params& params);
+    muse::Ret openProject(const OpenCommand& command);
     muse::Ret openProject(const muse::io::path_t& path, const QString& displayNameOverride = QString());
 
     muse::RetVal<GetProjectStateCommand::Output> getProjectState() const;
@@ -108,7 +109,7 @@ private:
                                                 bool force = false);
     muse::async::Promise<muse::Ret> publish();
     muse::async::Promise<muse::Ret> sharedAudio();
-    muse::async::Promise<muse::Ret> saveProjectAt(const muse::rcommand::Params& params);
+    muse::async::Promise<muse::Ret> saveProjectAt(const muse::io::path_t& path);
 
     muse::Ret convertFileToScore();
 

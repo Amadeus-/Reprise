@@ -35,6 +35,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/barline_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/beam_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/box_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/boxline_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/breath_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/bsptree_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/capo_tests.cpp
@@ -72,8 +73,11 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/midi/midirenderer_bend_tests.cpp
     #${CMAKE_CURRENT_LIST_DIR}/midimapping_tests.cpp doesn't compile and needs actualization
     ${CMAKE_CURRENT_LIST_DIR}/note_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/noteinput_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/noteinputmeasurerepeat_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/editmeasurerepeat_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/measurerepeatkeeptogether_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/oversizednoteheads_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/parent_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/parts_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/partialtie_tests.cpp
@@ -119,6 +123,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/savehiddenparts_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/automation/automation_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/automation/automationrw_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/automation/editautomationpoints_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/automation/scoreautomationcontroller_tests.cpp
 
     ${CMAKE_CURRENT_LIST_DIR}/mocks/engravingconfigurationmock.h

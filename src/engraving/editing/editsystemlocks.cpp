@@ -141,13 +141,7 @@ void EditSystemLocks::undoRemoveAllLocks(Transaction& tx, Score* score)
 
 void EditSystemLocks::toggleSystemLock(Transaction& tx, Score* score, const std::vector<System*>& systems)
 {
-    bool unlockAll = true;
-    for (const System* system : systems) {
-        if (!system->isLocked()) {
-            unlockAll = false;
-            break;
-        }
-    }
+    const bool unlockAll = System::allLocked(systems);
 
     for (System* system : systems) {
         MeasureBase* startMeas = system->first();
@@ -205,6 +199,15 @@ void EditSystemLocks::addRemoveSystemLocks(Transaction& tx, Score* score, int in
     }
 
     if (lock) {
+        /* System locks only have an effect in page and system view, so in other views, we lock the systems as they would appear
+         * in page view. To do that, we temporarily layout the score in page view, and then re-layout in the current view mode. */
+        const LayoutMode layoutMode = score->layoutMode();
+        const bool needsPageLayout = layoutMode != LayoutMode::PAGE && layoutMode != LayoutMode::SYSTEM;
+        if (needsPageLayout) {
+            score->switchToPageMode();
+        }
+
+        std::vector<std::pair<MeasureBase*, MeasureBase*> > systemsToLock;
         for (const System* system : score->systems()) {
             if (system->last()->isBefore(startMeasure)) {
                 continue;
@@ -213,8 +216,17 @@ void EditSystemLocks::addRemoveSystemLocks(Transaction& tx, Score* score, int in
                 break;
             }
             if (!system->isLocked()) {
-                undoAddSystemLock(tx, new RangeLock(system->first(), system->last()));
+                systemsToLock.emplace_back(system->first(), system->last());
             }
+        }
+
+        if (needsPageLayout) {
+            score->setLayoutMode(layoutMode);
+            score->doLayout();
+        }
+
+        for (const auto& [first, last] : systemsToLock) {
+            undoAddSystemLock(tx, new RangeLock(first, last));
         }
         return;
     }
@@ -322,13 +334,14 @@ void EditSystemLocks::moveMeasureToNextSystem(Transaction& tx, Score* score, Mea
     MeasureBase* startMeas = curSystem->first();
     MeasureBase* systemCurEndMeasure = curSystem->last();
 
+    // With no next system, a new one is made for m
     const System* nextSystem = m->nextNonVBoxSystem();
-    if (!nextSystem) {
+    if (!nextSystem && m == startMeas) {
         return;
     }
 
     const RangeLock* curLock = score->systemLocks()->lockStartingAt(startMeas);
-    const RangeLock* nextSysLock = score->systemLocks()->lockStartingAt(nextSystem->first());
+    const RangeLock* nextSysLock = nextSystem ? score->systemLocks()->lockStartingAt(nextSystem->first()) : nullptr;
 
     MeasureBase* prevMeas = m->prevMM();
 

@@ -33,6 +33,16 @@ int NotationViewConfigurationStub::cursorFlashTimeMs() const
     return 0;
 }
 
+bool NotationViewConfigurationStub::isSystemDragSupported() const
+{
+    return false;
+}
+
+std::string NotationViewConfigurationStub::iconsFontFamily() const
+{
+    return {};
+}
+
 muse::draw::Color NotationViewConfigurationStub::notationColor() const
 {
     return muse::draw::Color();

@@ -101,7 +101,6 @@
 
 #include "log.h"
 
-using namespace mu;
 using namespace mu::engraving;
 using namespace mu::engraving::rw;
 using namespace mu::engraving::read400;
@@ -2577,6 +2576,8 @@ static void readPart(Part* part, XmlReader& e, ReadContext& ctx)
             readText114(e, ctx, t, t);
             part->instrument()->setShortName(t->xmlText());
             delete t;
+        } else if (tag == "trackName") {
+            e.skipCurrentElement(); // obsolete: part name is derived from the instrument
         } else if (tag == "show") {
             part->setShow(e.readInt());
         } else {
@@ -3209,10 +3210,9 @@ void Read114::readExcerpt(Excerpt* item, XmlReader& e, ReadContext&)
     item->setParts(parts);
 }
 
-bool Read114::pasteStaff(XmlReader&, Segment*, staff_idx_t, Fraction)
+void Read114::pasteStaff(Transaction&, XmlReader&, Segment*, staff_idx_t, Fraction)
 {
     UNREACHABLE;
-    return false;
 }
 
 void Read114::pasteSymbols(XmlReader&, ChordRest*)

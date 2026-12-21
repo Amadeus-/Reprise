@@ -77,6 +77,7 @@ public:
 
     void removeNote(const muse::PointF& pos) override;
 
+    muse::Ret canAddTuplet() const override;
     void addTuplet(const TupletOptions& options) override;
 
     bool tupletPending() const override;
@@ -120,6 +121,7 @@ private:
     EngravingItem* resolveNoteInputStartPosition() const;
 
     bool shouldSetupInputNote() const;
+    void endNoteInputIfBlocked();
 
     void cancelPendingTupletIfMoved();
     void announce(const muse::String& announcement);
@@ -128,6 +130,7 @@ private:
 
     NoteVal noteValForLine(int line) const;
 
+    void transaction(const muse::TranslatableString& actionName, std::function<void(mu::engraving::Transaction&)> func);
     void startEdit(const muse::TranslatableString& actionName);
     void apply();
 

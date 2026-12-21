@@ -47,6 +47,8 @@
 #include "engraving/dom/timesig.h"
 #include "engraving/types/types.h"
 
+#include "types/movedirection.h"
+
 namespace mu::notation {
 using Page = mu::engraving::Page;
 using System = mu::engraving::System;
@@ -155,15 +157,6 @@ enum class DragMode : unsigned char
     OnlyY
 };
 
-enum class MoveDirection : unsigned char
-{
-    Undefined = 0,
-    Left,
-    Right,
-    Up,
-    Down
-};
-
 //! NOTE How far a text navigation command moves the cursor.
 //! `Element` jumps to the next/previous text element, `Word` additionally
 //! continues a multi-syllable lyrics word, `Beat` moves by beat inside
@@ -183,6 +176,63 @@ enum class TextMoveDirection : unsigned char
 {
     Prev = static_cast<unsigned char>(MoveDirection::Left),
     Next = static_cast<unsigned char>(MoveDirection::Right),
+};
+
+//! NOTE Direction to swap a chord or rest with its neighbor. Values mirror the
+//! horizontal values of `MoveDirection` so the two convert with a plain cast.
+//! `Up`/`Down` are not valid here.
+enum class SwapDirection : unsigned char
+{
+    Left = static_cast<unsigned char>(MoveDirection::Left),
+    Right = static_cast<unsigned char>(MoveDirection::Right),
+};
+
+//! NOTE Horizontal navigation. Values mirror `MoveDirection` so they cast.
+enum class HorizontalDirection : unsigned char
+{
+    Left = static_cast<unsigned char>(MoveDirection::Left),
+    Right = static_cast<unsigned char>(MoveDirection::Right),
+};
+
+//! NOTE How far a horizontal move goes. `Quick` is the old `quickly` flag:
+//! a measure (or a beat boundary during playback) instead of the next element.
+enum class HorizontalMoveStep : unsigned char
+{
+    Element = 0,
+    Quick,
+};
+
+//! NOTE Vertical direction. Values mirror `MoveDirection` so they cast.
+enum class VerticalDirection : unsigned char
+{
+    Up = static_cast<unsigned char>(MoveDirection::Up),
+    Down = static_cast<unsigned char>(MoveDirection::Down),
+};
+
+//! NOTE Step of the vertical pitch command. `Chromatic` is the old `quickly = false`
+//! branch (a semitone when notes are selected). `Octave` is `quickly = true`.
+//! `Diatonic` moves by a scale step; accidentals then follow `DiatonicAlterationMode`.
+enum class PitchStep : unsigned char
+{
+    Chromatic = 0,
+    Octave,
+    Diatonic,
+};
+
+//! NOTE How a diatonic step treats accidentals.
+//! `Respell` takes the accidental already in force on the destination staff position.
+//! `KeepAlterations` keeps the degree alteration and also transposes keys and chord symbols.
+enum class DiatonicAlterationMode : unsigned char
+{
+    Respell = 0,
+    KeepAlterations,
+};
+
+//! NOTE Previous or next neighbour: a system for a measure, a page for a system.
+enum class AdjacentDirection : unsigned char
+{
+    Previous = 0,
+    Next,
 };
 
 //! NOTE Lyrics-specific navigation, separate from `TextNavigateCommand`.

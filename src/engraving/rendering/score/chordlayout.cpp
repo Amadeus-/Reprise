@@ -31,6 +31,7 @@
 #include "dom/chordbracket.h"
 #include "dom/beam.h"
 #include "dom/chord.h"
+#include "dom/clef.h"
 #include "dom/factory.h"
 #include "dom/fingering.h"
 #include "dom/glissando.h"
@@ -99,13 +100,6 @@ void ChordLayout::layout(Chord* item, LayoutContext& ctx)
     if (item->notes().empty()) {
         return;
     }
-    int gi = 0;
-    for (Chord* c : item->graceNotes()) {
-        // HACK: graceIndex is not well-maintained on add & remove
-        // so rebuild now
-        c->setGraceIndex(gi++);
-    }
-
     if (item->onTabStaff()) {
         layoutTablature(item, ctx);
     } else {
@@ -396,6 +390,10 @@ void ChordLayout::layoutPitched(Chord* item, LayoutContext& ctx)
     }
     for (Fingering* f : alignNote) {
         f->mutldata()->setPosX(xNote);
+    }
+
+    if (TremoloSingleChord* tremolo = item->tremoloSingleChord()) {
+        TremoloLayout::layout(tremolo, tremolo->mutldata(), ctx);
     }
 
     layoutLvArticulation(item, ctx);
@@ -755,6 +753,10 @@ void ChordLayout::layoutTablature(Chord* item, LayoutContext& ctx)
 
     if (item->stemSlash()) {
         TLayout::layoutStemSlash(item->stemSlash(), item->stemSlash()->mutldata(), ctx.conf());
+    }
+
+    if (TremoloSingleChord* tremolo = item->tremoloSingleChord()) {
+        TremoloLayout::layout(tremolo, tremolo->mutldata(), ctx);
     }
 
     layoutLvArticulation(item, ctx);
@@ -1777,10 +1779,11 @@ void ChordLayout::layoutJianpuOctaveDots(Chord* item, LayoutContext& ctx)
     KeyMode mode;
     int tonicTpc;
     jianpuKeyMapping(ks, mode, tonicTpc);
+    const int referenceOctaveOffset = ClefInfo::octaveOffset(staff->clef(tick));
 
     for (Note* note : item->notes()) {
         const double distance = ctx.conf().styleAbsolute(Sid::jianpuOctaveDotDistance) * item->magS();
-        const int octave = pitch2JianpuOctave(note->epitch(), note->tpc(), tonicTpc, mode);
+        const int octave = pitch2JianpuOctave(note->epitch(), note->tpc(), tonicTpc, mode, referenceOctaveOffset);
         const int dots = abs(octave);
         double offsetY = 0;
         if (octave > 0) {

@@ -27,7 +27,6 @@
 #include "dom/mscore.h"
 #include "dom/realizedharmony.h"
 #include "dom/stafftype.h"
-#include "dom/tuplet.h"
 
 #include "types/types.h"
 
@@ -138,6 +137,7 @@ const std::array<StyleDef::StyleValue, size_t(Sid::STYLES)> StyleDef::styleValue
     styleDef(lyricsLimitDashCount,                       false),
     styleDef(lyricsMaxDashCount,                         1),
     styleDef(lyricsCenterDashedSyllables,                false),
+    styleDef(lyricsMoveVersesTogether,                   true),
 
     styleDef(lyricsOddFontFace,                          "Edwin"),
     styleDef(lyricsOddFontSize,                          10.0),
@@ -624,8 +624,10 @@ const std::array<StyleDef::StyleValue, size_t(Sid::STYLES)> StyleDef::styleValue
     styleDef(minWigglyGlissandoLength,                   2.0_sp),
     styleDef(slurMinDistance,                            0.5_sp),
     styleDef(tieMinDistance,                             0.5_sp),
-    styleDef(maskSlurs,                                  true),
-    styleDef(maskTies,                                   true),
+    styleDef(maskSlursOverSignatures,                    true),
+    styleDef(maskTiesOverSignatures,                     true),
+    styleDef(maskSlursOverMeasureNumbers,                false),
+    styleDef(maskTiesOverMeasureNumbers,                 false),
     styleDef(laissezVibMinDistance,                      0.5_sp),
     styleDef(headerToLineStartDistance,                  1.0_sp),
     styleDef(lineEndToBarlineDistance,                   0.25_sp),
@@ -797,6 +799,7 @@ const std::array<StyleDef::StyleValue, size_t(Sid::STYLES)> StyleDef::styleValue
     styleDef(tupletPosition,                             AlignH::HCENTER),
     styleDef(tupletExtendToEndOfDuration,                false),
     styleDef(tupletNumberRythmicCenter,                  false),
+    styleDef(tupletNestedOppositeSide,                   false),
 
     styleDef(scaleBarlines,                              false),
     styleDef(barGraceDistance,                           1.0_sp),
@@ -1316,6 +1319,7 @@ const std::array<StyleDef::StyleValue, size_t(Sid::STYLES)> StyleDef::styleValue
 
     styleDef(measureNumberTextStyle,                     TextStyleType::MEASURE_NUMBER),
     styleDef(measureNumberAlignToBarline,                true),
+    styleDef(measureNumberAvoidance,                     MeasureNumberAvoidance::FIT_IN_GAPS),
 
     styleDef(measureNumberAlternateFontFace,             "Edwin"),
     styleDef(measureNumberAlternateFontSize,             10.0),
@@ -2286,6 +2290,8 @@ const std::array<StyleDef::StyleValue, size_t(Sid::STYLES)> StyleDef::styleValue
     styleDef(jianpuDiminutionBeamDistance,               0.3_sp),
     styleDef(jianpuDiminutionBeamPlacement,              PlacementV::BELOW),
     styleDef(jianpuDurationLineThickness,                0.1_sp),
+
+    styleDef(oversizedNoteheads,                         false),
 } };
 
 #undef styleDef

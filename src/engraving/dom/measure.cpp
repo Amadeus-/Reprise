@@ -27,6 +27,7 @@
 
 #include "measure.h"
 
+#include "../editing/editerror.h"
 #include "../editing/editstaffbrackets.h"
 #include "../editing/editclef.h"
 #include "../editing/editkeysig.h"
@@ -70,6 +71,7 @@
 #include "score.h"
 #include "segment.h"
 #include "select.h"
+#include "sharedpart.h"
 #include "sig.h"
 #include "spacer.h"
 #include "staff.h"
@@ -93,7 +95,6 @@
 
 #include "log.h"
 
-using namespace mu;
 using namespace mu::engraving;
 
 namespace mu::engraving {
@@ -1372,16 +1373,7 @@ bool Measure::acceptDrop(EditData& data) const
     case ElementType::VBOX:
     case ElementType::TBOX:
     case ElementType::FBOX:
-    case ElementType::HBOX: {
-        const Measure* m = isMMRest() ? mmRestFirst() : this;
-        for (staff_idx_t staffIdxLoop = 0; staffIdxLoop < score()->nstaves(); ++staffIdxLoop) {
-            if (m->isMeasureRepeatGroupWithPrevM(staffIdxLoop)) {
-                return false;
-            }
-        }
-        [[fallthrough]];
-    }
-
+    case ElementType::HBOX:
     case ElementType::MEASURE_NUMBER:
     case ElementType::JUMP:
     case ElementType::MARKER:
@@ -1413,6 +1405,7 @@ bool Measure::acceptDrop(EditData& data) const
         case ActionIconType::HFRAME:
         case ActionIconType::TFRAME:
         case ActionIconType::FFRAME:
+            return true;
         case ActionIconType::MEASURE: {
             const Measure* m = isMMRest() ? mmRestFirst() : this;
             for (staff_idx_t staffIdxLoop = 0; staffIdxLoop < score()->nstaves(); ++staffIdxLoop) {
@@ -1603,7 +1596,7 @@ EngravingItem* Measure::drop(Transaction& tx, EditData& data)
             Measure* m2 = isMMRest() ? mmRestFirst() : this;
             for (size_t stIdx = 0; stIdx < score()->nstaves(); ++stIdx) {
                 if (m2->isMeasureRepeatGroupWithPrevM(stIdx)) {
-                    MScore::setError(MsError::CANNOT_SPLIT_MEASURE_REPEAT);
+                    tx.fail(EditError::CANNOT_SPLIT_MEASURE_REPEAT);
                     return nullptr;
                 }
             }
@@ -1617,7 +1610,7 @@ EngravingItem* Measure::drop(Transaction& tx, EditData& data)
             Measure* m2 = isMMRest() ? mmRestLast() : this;
             for (size_t stIdx = 0; stIdx < score()->nstaves(); ++stIdx) {
                 if (m2->isMeasureRepeatGroupWithNextM(stIdx)) {
-                    MScore::setError(MsError::CANNOT_SPLIT_MEASURE_REPEAT);
+                    tx.fail(EditError::CANNOT_SPLIT_MEASURE_REPEAT);
                     return nullptr;
                 }
             }
@@ -1632,7 +1625,7 @@ EngravingItem* Measure::drop(Transaction& tx, EditData& data)
             Measure* m2 = isMMRest() ? mmRestLast() : this;
             for (size_t stIdx = 0; stIdx < score()->nstaves(); ++stIdx) {
                 if (m2->isMeasureRepeatGroupWithNextM(stIdx)) {
-                    MScore::setError(MsError::CANNOT_SPLIT_MEASURE_REPEAT);
+                    tx.fail(EditError::CANNOT_SPLIT_MEASURE_REPEAT);
                     return nullptr;
                 }
             }
@@ -1673,19 +1666,19 @@ EngravingItem* Measure::drop(Transaction& tx, EditData& data)
     case ElementType::ACTION_ICON:
         switch (toActionIcon(e)->actionType()) {
         case ActionIconType::VFRAME:
-            return score()->insertBox(ElementType::VBOX, this);
+            return score()->insertBox(tx, ElementType::VBOX, this);
         case ActionIconType::HFRAME:
-            return score()->insertBox(ElementType::HBOX, this);
+            return score()->insertBox(tx, ElementType::HBOX, this);
         case ActionIconType::TFRAME:
-            return score()->insertBox(ElementType::TBOX, this);
+            return score()->insertBox(tx, ElementType::TBOX, this);
         case ActionIconType::FFRAME:
         {
             Score::InsertMeasureOptions options;
             options.cloneBoxToAllParts = false;
-            return score()->insertBox(ElementType::FBOX, this, options);
+            return score()->insertBox(tx, ElementType::FBOX, this, options);
         }
         case ActionIconType::MEASURE:
-            score()->insertMeasure(ElementType::MEASURE, this);
+            score()->insertMeasure(tx, ElementType::MEASURE, this);
             break;
         case ActionIconType::STAFF_TYPE_CHANGE: {
             if (!canAddStaffTypeChange(staffIdx)) {
@@ -1713,7 +1706,7 @@ EngravingItem* Measure::drop(Transaction& tx, EditData& data)
     case ElementType::TBOX:
     case ElementType::FBOX:
     case ElementType::HBOX:
-        return score()->insertBox(toMeasureBase(e), this);
+        return score()->insertBox(tx, toMeasureBase(e), this);
 
     default:
         return MeasureBase::drop(tx, data);
@@ -2161,7 +2154,7 @@ void Measure::sortStaves(std::vector<staff_idx_t>& dst)
     m_mstaves = ms;
 
     for (staff_idx_t staffIdx = 0; staffIdx < m_mstaves.size(); ++staffIdx) {
-        m_mstaves[staffIdx]->lines()->setTrack(staffIdx * VOICES);
+        m_mstaves[staffIdx]->setTrack(staff2track(staffIdx));
     }
     for (Segment& s : m_segments) {
         s.sortStaves(dst);
@@ -2885,7 +2878,8 @@ Measure* Measure::mmRestLast() const
 {
     assert(isMMRest());
     if (next()) {
-        return toMeasure(next()->prev());
+        // While frames are hidden, next() is the measure after a frame
+        return next()->prevMeasure();
     }
     return score()->lastMeasure();
 }
@@ -2987,6 +2981,35 @@ bool Measure::isMeasureRepeatGroupWithNextM(staff_idx_t staffIdx) const
 bool Measure::isMeasureRepeatGroupWithPrevM(staff_idx_t staffIdx) const
 {
     return measureRepeatCount(staffIdx) > 1;
+}
+
+//---------------------------------------------------------
+//   isShownInScore
+//    shown on its own staves, or on the shared staves its instrument is combined onto
+//---------------------------------------------------------
+
+static bool isShownInScore(const Staff* staff)
+{
+    const Part* part = staff->part();
+    const SharedPart* sharedPart = part->sharedPart();
+    const bool partShown = sharedPart && sharedPart->enabled() ? sharedPart->show() : part->show();
+    return partShown && staff->visible();
+}
+
+//---------------------------------------------------------
+//   measureRepeatKeepsWithNext
+//    true if a measure repeat group on any shown staff continues
+//    into the next measure, which keeps them on the same system
+//---------------------------------------------------------
+
+bool Measure::measureRepeatKeepsWithNext() const
+{
+    for (staff_idx_t staffIdx = 0; staffIdx < m_mstaves.size(); ++staffIdx) {
+        if (isShownInScore(score()->staff(staffIdx)) && isMeasureRepeatGroupWithNextM(staffIdx)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 //---------------------------------------------------------

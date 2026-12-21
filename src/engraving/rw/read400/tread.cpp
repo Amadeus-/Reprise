@@ -133,7 +133,7 @@
 
 #include "../xmlreader.h"
 #include "../read206/read206.h"
-#include "../read500/tread.h"
+#include "../read480/tread.h"
 #include "../compat/compatutils.h"
 #include "readcontext.h"
 #include "connectorinforeader.h"
@@ -333,7 +333,7 @@ void TRead::readProperty(EngravingItem* item, XmlReader& xml, ReadContext& ctx, 
     }
 
     if (pid == Pid::OFFSET && ctx.mscVersion() >= 302) {    // in 301 files "pos" is written before placement. Migrate offset after both have been read
-        compat::CompatUtils::migrateOffset500(item, v);
+        compat::CompatUtils::migrateOffset480(item, v);
     }
 
     if (!ctx.shouldSkipProperty(pid)) {
@@ -370,6 +370,8 @@ bool TRead::readItemProperties(EngravingItem* item, XmlReader& e, ReadContext& c
         item->setVisible(e.readInt());
     } else if (tag == "selected") { // obsolete
         e.readInt();
+    } else if (tag == "lid") { // obsolete: pre-3.01 link ids
+        e.skipCurrentElement();
     } else if ((tag == "linked") || (tag == "linkedMain")) {
         Staff* s = item->staff();
         if (!s) {
@@ -827,9 +829,9 @@ bool TRead::readProperties(Instrument* item, XmlReader& e, ReadContext& ctx, Par
 
     const AsciiStringView tag(e.name());
     if (tag == "longName") {
-        item->setLongName(read500::TRead::readLegacyStaffName(e));
+        item->setLongName(read480::TRead::readLegacyStaffName(e));
     } else if (tag == "shortName") {
-        item->setShortName(read500::TRead::readLegacyStaffName(e));
+        item->setShortName(read480::TRead::readLegacyStaffName(e));
     } else if (tag == "trackName") {
         item->setTrackName(e.readText());
     } else if (tag == "minPitch") {      // obsolete
@@ -2279,6 +2281,7 @@ void TRead::read(Symbol* sym, XmlReader& e, ReadContext& ctx)
 
     sym->setPos(PointF());
     sym->setSym(symId, scoreFont);
+    compat::CompatUtils::useOversizedNoteheadSymbol(sym);
 }
 
 void TRead::read(FSymbol* sym, XmlReader& e, ReadContext& ctx)
@@ -3074,12 +3077,20 @@ bool TRead::readProperties(Note* n, XmlReader& e, ReadContext& ctx)
         n->setString(e.readInt());
     } else if (tag == "ghost") {
         if (n->score()->mscVersion() < 400) {
-            n->setDeadNote(e.readInt());
+            const bool dead = e.readInt();
+            n->setDeadNote(dead);
+            if (dead && n->staff() && !n->staff()->isDrumStaff(ctx.tick())) {
+                n->setHeadGroup(NoteHeadGroup::HEAD_CROSS);
+            }
         } else {
             n->setGhost(e.readInt());
         }
     } else if (tag == "dead") {
-        n->setDeadNote(e.readInt());
+        const bool dead = e.readInt();
+        n->setDeadNote(dead);
+        if (dead && n->staff() && !n->staff()->isDrumStaff(ctx.tick())) {
+            n->setHeadGroup(NoteHeadGroup::HEAD_CROSS);
+        }
     } else if (tag == "headType") {
         TRead::readProperty(n, e, ctx, Pid::HEAD_TYPE);
     } else if (tag == "veloType") {
@@ -3374,6 +3385,8 @@ bool TRead::readProperties(Part* p, XmlReader& e, ReadContext& ctx, StaffHideMod
         e.skipCurrentElement(); // Unused
     } else if (tag == "shortName") {
         p->instrument()->setShortName(e.readText());
+    } else if (tag == "trackName") {
+        e.skipCurrentElement(); // obsolete: part name is derived from the instrument
     } else if (tag == "show") {
         p->setShow(e.readInt());
     } else if (tag == "soloist") {
@@ -3529,6 +3542,8 @@ bool TRead::readProperties(SLine* l, XmlReader& e, ReadContext& ctx)
         TRead::read(ls, e, ctx);
         ls->setVisible(l->visible());
     } else if (TRead::readProperty(l, tag, e, ctx, Pid::DIAGONAL)) {
+    } else if (tag == "anchor") {
+        e.skipCurrentElement(); // obsolete: anchor is fixed per spanner type
     } else if (TRead::readProperty(l, tag, e, ctx, Pid::LINE_WIDTH)) {
     } else if (TRead::readProperty(l, tag, e, ctx, Pid::LINE_STYLE)) {
     } else if (TRead::readProperty(l, tag, e, ctx, Pid::DASH_LINE_LEN)) {

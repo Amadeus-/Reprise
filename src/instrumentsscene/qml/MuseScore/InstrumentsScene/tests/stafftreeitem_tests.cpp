@@ -21,8 +21,6 @@
  */
 #include <gmock/gmock.h>
 
-#include "containers.h"
-
 #include "engraving/compat/scoreaccess.h"
 #include "engraving/dom/factory.h"
 #include "engraving/dom/masterscore.h"
@@ -67,8 +65,8 @@ protected:
             return m_score->partById(partId) != nullptr;
         }));
 
-        ON_CALL(*m_parts, staff(_)).WillByDefault(Invoke([this](const ID& staffId) -> const Staff* {
-            return muse::contains(m_stavesMissingFromPartScore, staffId) ? nullptr : m_score->staffById(staffId);
+        ON_CALL(*m_parts, staff(_)).WillByDefault(Invoke([this](const ID& staffId) {
+            return m_score->staffById(staffId);
         }));
 
         m_itemsOwner = new QObject();
@@ -92,12 +90,6 @@ protected:
         return part;
     }
 
-    //! Not in the part score the panel shows
-    void removeFromPartScore(const Staff* staff)
-    {
-        m_stavesMissingFromPartScore.push_back(staff->id());
-    }
-
     //! Without an instrument row
     StaffTreeItem* buildStaffTreeItem(const Staff* staff)
     {
@@ -107,19 +99,19 @@ protected:
         return item;
     }
 
-    //! Same rows as LayoutPanelTreeModel::buildMasterPartItem(), without the "add staff" row
     PartTreeItem* buildPartTreeItem(const Part* part)
     {
-        PartTreeItem* partItem = new PartTreeItem(m_masterNotation, m_notation, m_itemsOwner);
-        partItem->init(part);
+        PartTreeItem* item = new PartTreeItem(m_masterNotation, m_notation, m_itemsOwner);
+        item->init(part);
 
-        for (const Staff* staff : part->staves()) {
-            StaffTreeItem* staffItem = new StaffTreeItem(m_masterNotation, m_notation, partItem);
-            staffItem->init(staff);
-            partItem->appendChild(staffItem);
-        }
+        return item;
+    }
 
-        return partItem;
+    void appendStaffItem(PartTreeItem* partItem, const Staff* staff)
+    {
+        StaffTreeItem* item = new StaffTreeItem(m_masterNotation, m_notation, partItem);
+        item->init(staff);
+        partItem->appendChild(item);
     }
 
     MasterScore* m_score = nullptr;
@@ -127,7 +119,6 @@ protected:
     std::shared_ptr<NotationPartsMock> m_parts;
 
 private:
-    IDList m_stavesMissingFromPartScore;
     QObject* m_itemsOwner = nullptr;
 
     std::shared_ptr<NotationMock> m_notation;
@@ -150,40 +141,9 @@ TEST_F(InstrumentsScene_StaffTreeItemTests, Init_StaffInScore)
 
     // [THEN] It's visible, has its settings, and can be selected and removed
     EXPECT_TRUE(item->isVisible());
-    EXPECT_TRUE(item->settingsAvailable());
     EXPECT_TRUE(item->settingsEnabled());
     EXPECT_TRUE(item->isSelectable());
     EXPECT_TRUE(item->isRemovable());
-}
-
-TEST_F(InstrumentsScene_StaffTreeItemTests, Init_StaffTypeName)
-{
-    // [GIVEN] A staff whose staff type has a name
-    Staff* staff = addPart()->staff(0);
-    staff->staffType(Fraction(0, 1))->setLongName(u"Percussion");
-
-    // [WHEN] Its row is built
-    const StaffTreeItem* item = buildStaffTreeItem(staff);
-
-    // [THEN] The row shows the staff type's name
-    EXPECT_EQ(item->title(), QString("Percussion"));
-}
-
-TEST_F(InstrumentsScene_StaffTreeItemTests, Init_LinkedStaff)
-{
-    // [GIVEN] An instrument with a tablature staff linked to its standard staff
-    Part* part = addPart(2);
-    part->staff(0)->staffType(Fraction(0, 1))->setLongName(u"Standard");
-    part->staff(1)->staffType(Fraction(0, 1))->setLongName(u"Tablature");
-    part->staff(1)->linkTo(part->staff(0));
-
-    // [WHEN] Their rows are built
-    const StaffTreeItem* standardItem = buildStaffTreeItem(part->staff(0));
-    const StaffTreeItem* tablatureItem = buildStaffTreeItem(part->staff(1));
-
-    // [THEN] Only the linked copy is marked
-    EXPECT_EQ(standardItem->title(), QString("Standard"));
-    EXPECT_EQ(tablatureItem->title(), QString("[LINK] Tablature"));
 }
 
 TEST_F(InstrumentsScene_StaffTreeItemTests, Init_HiddenStaff)
@@ -225,7 +185,7 @@ TEST_F(InstrumentsScene_StaffTreeItemTests, Init_StaffMissingFromPartScore)
     // [GIVEN] A staff of the main score that isn't in the part score
     Staff* staff = addPart()->staff(0);
     staff->staffType(Fraction(0, 1))->setLongName(u"Percussion");
-    removeFromPartScore(staff);
+    ON_CALL(*m_parts, staff(staff->id())).WillByDefault(Return(nullptr));
 
     // [WHEN] Its row is built
     const StaffTreeItem* item = buildStaffTreeItem(staff);
@@ -236,11 +196,27 @@ TEST_F(InstrumentsScene_StaffTreeItemTests, Init_StaffMissingFromPartScore)
     EXPECT_FALSE(item->isVisible());
 }
 
+TEST_F(InstrumentsScene_StaffTreeItemTests, CollectRemoval_Staff)
+{
+    // [GIVEN] A staff's row
+    const Staff* staff = addPart()->staff(0);
+    const StaffTreeItem* item = buildStaffTreeItem(staff);
+
+    // [WHEN] Its removal is collected
+    INotationParts::ItemsRemoval removal;
+    item->collectRemoval(removal);
+
+    // [THEN] Only the staff is in it
+    EXPECT_EQ(removal, (INotationParts::ItemsRemoval { {}, IDList { staff->id() }, {} }));
+}
+
 TEST_F(InstrumentsScene_StaffTreeItemTests, SetVisible_HidesStaff)
 {
     // [GIVEN] An instrument with two visible staves
     const Part* part = addPart(2);
     PartTreeItem* partItem = buildPartTreeItem(part);
+    appendStaffItem(partItem, part->staff(0));
+    appendStaffItem(partItem, part->staff(1));
 
     // [THEN] Only the first staff is hidden on the score
     EXPECT_CALL(*m_parts, setStaffVisible(part->staff(0)->id(), false));
@@ -260,6 +236,8 @@ TEST_F(InstrumentsScene_StaffTreeItemTests, SetVisible_ShowsHiddenPart)
     Part* part = addPart(2);
     part->setShow(false);
     PartTreeItem* partItem = buildPartTreeItem(part);
+    appendStaffItem(partItem, part->staff(0));
+    appendStaffItem(partItem, part->staff(1));
 
     // [THEN] The instrument and the first staff are shown on the score
     EXPECT_CALL(*m_parts, setPartVisible(part->id(), true));
@@ -272,4 +250,21 @@ TEST_F(InstrumentsScene_StaffTreeItemTests, SetVisible_ShowsHiddenPart)
     // [THEN] The instrument row is shown, the other staff row stays hidden
     EXPECT_TRUE(partItem->isVisible());
     EXPECT_FALSE(partItem->childAtRow(1)->isVisible());
+}
+
+TEST_F(InstrumentsScene_StaffTreeItemTests, CanAcceptDrop_StaffOnStaff_True)
+{
+    // [GIVEN] An instrument with two staves
+    const Part* part = addPart(2);
+    PartTreeItem* partItem = buildPartTreeItem(part);
+    appendStaffItem(partItem, part->staff(0));
+    appendStaffItem(partItem, part->staff(1));
+
+    // [WHEN] The first staff is dragged onto the second
+    const AbstractLayoutPanelTreeItem* dragged = partItem->childAtRow(0);
+    const AbstractLayoutPanelTreeItem* target = partItem->childAtRow(1);
+
+    // [THEN] It moves onto the second staff's row, and there is no drop target
+    EXPECT_TRUE(target->canAcceptDrop(dragged, LayoutPanelItemType::ON_ITEM_TOP_HALF));
+    EXPECT_EQ(target->dropTarget(dragged, LayoutPanelItemType::ON_ITEM_TOP_HALF), nullptr);
 }

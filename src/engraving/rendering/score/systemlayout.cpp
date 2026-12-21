@@ -95,6 +95,23 @@
 using namespace mu::engraving;
 using namespace mu::engraving::rendering::score;
 
+// A measure that must stay on the same system as the next one.
+// A break or the start or end of a lock splits a measure repeat group.
+static bool keepWithNext(const MeasureBase* mb)
+{
+    if (mb->noBreak()) {
+        return true;
+    }
+    if (mb->lineBreak() || mb->pageBreak() || mb->sectionBreak() || mb->isEndOfSystemLock() || mb->isEndOfPageLock()) {
+        return false;
+    }
+    const MeasureBase* next = mb->nextMM();
+    if (next && (next->isStartOfSystemLock() || next->isStartOfPageLock())) {
+        return false;
+    }
+    return mb->isMeasure() && toMeasure(mb)->measureRepeatKeepsWithNext();
+}
+
 //---------------------------------------------------------
 //   collectSystem
 //---------------------------------------------------------
@@ -198,7 +215,7 @@ System* SystemLayout::collectSystem(LayoutContext& ctx)
 
             MeasureLayout::createEndBarLines(m, true, ctx);
 
-            if (m->noBreak() || systemLock) {
+            if (keepWithNext(m) || systemLock) {
                 MeasureLayout::removeSystemTrailer(m, ctx);
             } else {
                 MeasureLayout::addSystemTrailer(m, m->nextMeasure(), ctx);
@@ -223,12 +240,12 @@ System* SystemLayout::collectSystem(LayoutContext& ctx)
         }
 
         bool doBreak = !systemLock && system->measures().size() > 1 && curSysWidth > targetSystemWidth
-                       && !ctx.state().prevMeasure()->noBreak();
+                       && !keepWithNext(ctx.state().prevMeasure());
         if (doBreak) {
             breakMeasure = ctx.mutState().curMeasure();
             system->removeLastMeasure();
             ctx.mutState().curMeasure()->setSystem(oldSystem);
-            while (ctx.state().prevMeasure() && ctx.state().prevMeasure()->noBreak() && system->measures().size() > 1) {
+            while (ctx.state().prevMeasure() && keepWithNext(ctx.state().prevMeasure()) && system->measures().size() > 1) {
                 ctx.mutState().setTick(ctx.state().tick() - ctx.state().curMeasure()->ticks());
                 if (ctx.state().curMeasure()->isMeasure()) {
                     ctx.mutState().setMeasureNumber(toMeasure(ctx.state().curMeasure())->measureNumber());
@@ -248,10 +265,9 @@ System* SystemLayout::collectSystem(LayoutContext& ctx)
 
             if (sharedTrackMapChanged) {
                 // The last added measure caused sharedTrackMap to change. Now we are removing that measure so we must restore it.
-                // If this causes another change to the track map, relayout measures within the system
-                if (StaveSharingLayout::updateStaveSharingForFullSystem(system->first(), system->last(), ctx)) {
-                    StaveSharingLayout::relayoutMeasuresOnTrackMapChanged(system, ctx);
-                }
+                // This recreates generated clefs, key and time signatures even if the track map ends up unchanged, so always relayout
+                StaveSharingLayout::updateStaveSharingForFullSystem(system->first(), system->last(), ctx);
+                StaveSharingLayout::relayoutMeasuresOnTrackMapChanged(system, ctx);
             }
 
             break;
@@ -323,12 +339,12 @@ System* SystemLayout::collectSystem(LayoutContext& ctx)
                     }
                 }
             }
-            if (!ctx.state().curMeasure()->noBreak()) {
+            if (!keepWithNext(ctx.state().curMeasure())) {
                 // current measure is not a nobreak,
                 // so next measure could possibly start a system
                 prevMeasureState.curHeader = nmb->header();
             }
-            if (!nmb->noBreak()) {
+            if (!keepWithNext(nmb)) {
                 // next measure is not a nobreak
                 // so it could possibly end a system
                 prevMeasureState.curTrailer = nmb->trailer();
@@ -368,6 +384,8 @@ System* SystemLayout::collectSystem(LayoutContext& ctx)
                 const MeasureBase* pbmb = ctx.state().prevMeasure()->mbWithPrecedingSectionBreak();
                 bool localFirstSystem = pbmb->sectionBreak() && !ctx.conf().isMode(LayoutMode::FLOAT);
                 MeasureBase* nm = breakMeasure ? breakMeasure : m;
+                // Before the header, as this can change the system start's clefs and key signatures
+                prevMeasureState.restoreStaveSharing(ctx, breakMeasure != nullptr);
                 if (prevMeasureState.curHeader) {
                     MeasureLayout::addSystemHeader(m, localFirstSystem, ctx);
                 } else {
@@ -375,7 +393,7 @@ System* SystemLayout::collectSystem(LayoutContext& ctx)
                 }
                 for (;;) {
                     // TODO: what if the nobreak group takes the entire system - is this correct?
-                    if (prevMeasureState.curTrailer && !m->noBreak()) {
+                    if (prevMeasureState.curTrailer && !keepWithNext(m)) {
                         MeasureLayout::addSystemTrailer(m, m->nextMeasure(), ctx);
                     } else {
                         MeasureLayout::removeSystemTrailer(m, ctx);
@@ -385,12 +403,12 @@ System* SystemLayout::collectSystem(LayoutContext& ctx)
 
                     MeasureLayout::updateGraceNotes(m, ctx);
 
-                    prevMeasureState.restoreMeasure(ctx);
+                    prevMeasureState.restoreMeasure();
                     MeasureLayout::layoutMeasureElements(m, ctx);
                     BeamLayout::restoreBeams(m, ctx);
                     SystemLayout::restoreOldSystemLayout(m->system(), ctx);
 
-                    if (m == nm || !m->noBreak()) {
+                    if (m == nm || !keepWithNext(m)) {
                         break;
                     }
                     m = m->nextMeasure();
@@ -409,6 +427,9 @@ System* SystemLayout::collectSystem(LayoutContext& ctx)
      * SYSTEM NOW HAS A COMPLETE SET OF MEASURES
      * Now perform all operation to finalize system.
      * **********************************************************/
+
+    StaveSharingLayout::updateEndOfSystemClefs(system, ctx);
+    StaveSharingLayout::removeStaleRestateLabels(system, ctx);
 
     // Break cross-measure beams
     if (ctx.state().prevMeasure() && ctx.state().prevMeasure()->isMeasure()) {
@@ -1296,7 +1317,7 @@ void SystemLayout::layoutSystemElements(System* system, LayoutContext& ctx)
 
     /* The skyline grows as elements are laid out, so whatever is laid out first ends up closest to the
      * staff. We changed the stacking order of lyrics, from after pedals to before dynamics, so we use
-     * this style to keep compatibility for <5.0 scores. This will no longer be necessary if we implement
+     * this style to keep compatibility for <4.8 scores. This will no longer be necessary if we implement
      * a proper customisable stacking order. */
     const LyricsStackingOrder lyricsStackingOrder = ctx.conf().styleV(Sid::lyricsStackingOrder).value<LyricsStackingOrder>();
 
@@ -1929,7 +1950,7 @@ void SystemLayout::processLines(System* system, LayoutContext& ctx, const std::v
     std::vector<SpannerSegment*> segments;
     for (Spanner* sp : lines) {
         SpannerSegment* ss = TLayout::layoutSystem(sp, system, ctx);        // create/layout spanner segment for this system
-        if (ss->autoplace()) {
+        if (ss->autoplaceApplies() && ss->autoplace()) {
             segments.push_back(ss);
         }
     }
@@ -2456,7 +2477,7 @@ void SystemLayout::restoreLayout2(System* system, LayoutContext& ctx)
     SystemHeaderLayout::setInstrumentNamesVerticalPos(system, ctx);
 }
 
-void SystemLayout::setMeasureHeight(System* system, double height, const LayoutContext& ctx)
+void SystemLayout::setMeasureHeight(System* system, double height, LayoutContext& ctx)
 {
     double spatium = system->spatium();
     for (MeasureBase* m : system->measures()) {
@@ -3224,7 +3245,7 @@ void SystemLayout::MeasureState::clear()
     staveSharingStates.clear();
 }
 
-void SystemLayout::MeasureState::restoreMeasure(LayoutContext& ctx)
+void SystemLayout::MeasureState::restoreStaveSharing(LayoutContext& ctx, bool triedOnPrevSystem)
 {
     bool mapChanged = false;
     Fraction tick = measure->tick();
@@ -3240,10 +3261,17 @@ void SystemLayout::MeasureState::restoreMeasure(LayoutContext& ctx)
         }
         mapChanged = true;
     }
-    if (mapChanged) {
+    // Trying the measure at the end of the previous system rebuilt its shared notation as part of that system
+    const bool hasStaveSharing = muse::contains_if(ctx.dom().parts(), [](const Part* p) {
+        return p->isSharedPart() && toSharedPart(p)->show();
+    });
+    if (mapChanged || (triedOnPrevSystem && hasStaveSharing)) {
         StaveSharingLayout::updateNotationWithoutRecomputingTrackMap(measure, ctx);
     }
+}
 
+void SystemLayout::MeasureState::restoreMeasure()
+{
     measure->mutldata()->setPosX(measurePos);
     measure->setWidth(measureWidth);
     for (auto pair : elementPositions) {

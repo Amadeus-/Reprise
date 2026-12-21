@@ -403,6 +403,7 @@ enum class ElementType {
     HARMONIC_MARK_SEGMENT = int(mu::engraving::ElementType::HARMONIC_MARK_SEGMENT),
     PICK_SCRAPE_SEGMENT   = int(mu::engraving::ElementType::PICK_SCRAPE_SEGMENT),
     TEXTLINE_SEGMENT      = int(mu::engraving::ElementType::TEXTLINE_SEGMENT),
+    BOXLINE_SEGMENT       = int(mu::engraving::ElementType::BOXLINE_SEGMENT),
     VOLTA_SEGMENT         = int(mu::engraving::ElementType::VOLTA_SEGMENT),
     PEDAL_SEGMENT         = int(mu::engraving::ElementType::PEDAL_SEGMENT),
     LYRICSLINE_SEGMENT    = int(mu::engraving::ElementType::LYRICSLINE_SEGMENT),
@@ -439,6 +440,7 @@ enum class ElementType {
     TEXTLINE              = int(mu::engraving::ElementType::TEXTLINE),
     TEXTLINE_BASE         = int(mu::engraving::ElementType::TEXTLINE_BASE),
     NOTELINE              = int(mu::engraving::ElementType::NOTELINE),
+    BOXLINE               = int(mu::engraving::ElementType::BOXLINE),
     LYRICSLINE            = int(mu::engraving::ElementType::LYRICSLINE),
     PARTIAL_LYRICSLINE    = int(mu::engraving::ElementType::PARTIAL_LYRICSLINE),
     GLISSANDO             = int(mu::engraving::ElementType::GLISSANDO),
@@ -4745,6 +4747,12 @@ enum class SymId {
     accidentalNaturalParens = int(mu::engraving::SymId::accidentalNaturalParens),
     accidentalSharpParens = int(mu::engraving::SymId::accidentalSharpParens),
     accidentalDoubleSharpParens = int(mu::engraving::SymId::accidentalDoubleSharpParens),
+
+    noteheadBlackOversized = int(mu::engraving::SymId::noteheadBlackOversized),
+    noteheadHalfOversized = int(mu::engraving::SymId::noteheadHalfOversized),
+    noteheadWholeOversized = int(mu::engraving::SymId::noteheadWholeOversized),
+    noteheadDoubleWholeOversized = int(mu::engraving::SymId::noteheadDoubleWholeOversized),
+    noteheadDoubleWholeSquareOversized = int(mu::engraving::SymId::noteheadDoubleWholeSquareOversized),
 
     noteLongaUp = int(mu::engraving::SymId::noteLongaUp),
     noteLongaDown = int(mu::engraving::SymId::noteLongaDown),

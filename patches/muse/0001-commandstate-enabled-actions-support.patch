@@ -1,0 +1,26 @@
+diff --git a/framework/ui/internal/uiactionsregister.cpp b/framework/ui/internal/uiactionsregister.cpp
+index d5f5ac68e..0e2a6ed01 100644
+--- a/framework/ui/internal/uiactionsregister.cpp
++++ b/framework/ui/internal/uiactionsregister.cpp
+@@ -187,7 +187,7 @@ UiActionState UiActionsRegister::actionState(const ActionCode& code) const
+ {
+     if (muse::strings::startsWith(code, rcommand::COMMAND_SCHEME)) {
+         const rcommand::CommandState& state = commandsState()->commandState(rcommand::Command(code));
+-        return UiActionState { state.enabled, state.checked };
++        return UiActionState { state.enabled(), state.checked };
+     }
+
+     const Info& inf = info(code);
+diff --git a/framework/ui/uimodule.cpp b/framework/ui/uimodule.cpp
+index d8ba628ae..c58041a02 100644
+--- a/framework/ui/uimodule.cpp
++++ b/framework/ui/uimodule.cpp
+@@ -38,6 +38,9 @@
+ #include "internal/uistate.h"
+ #include "internal/navigationcontroller.h"
+ #include "internal/dragcontroller.h"
++#ifdef MUSE_MODULE_ACTIONS_SUPPORT
++#include "internal/uiactionsregister.h"
++#endif
+ #include "view/iconcodes.h"
+ #include "view/widgetstyle.h"

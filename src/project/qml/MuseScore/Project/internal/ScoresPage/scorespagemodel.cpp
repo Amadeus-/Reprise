@@ -99,7 +99,7 @@ void ScoresPageModel::init()
 
 bool ScoresPageModel::importEnabled() const
 {
-    return commandsState()->commandState(reprise::REPRISE_IMPORT_PDF_COMMAND).enabled;
+    return commandsState()->commandState(reprise::REPRISE_IMPORT_PDF_COMMAND).enabled();
 }
 
 void ScoresPageModel::createNewScore()
@@ -113,9 +113,10 @@ void ScoresPageModel::openScore(const QString& scorePath, const QString& display
     //! user commits; restored on the open's completion (currentNotationChanged) or the timeout backstop -- see init().
     beginScanOpenBusyCursor();
 
-    commandDispatcher()->dispatch(project::PROJECT_OPEN_COMMAND, { { "url", muse::Val(QUrl::fromLocalFile(
-                                                                                          scorePath).toString()) }, { "display_name", muse::Val(
-                                                                                                                          displayNameOverride) } });
+    commandDispatcher()->dispatch(project::OpenCommand {
+        QUrl::fromLocalFile(scorePath).toString().toStdString(),
+        displayNameOverride.toStdString()
+    });
 }
 
 void ScoresPageModel::beginScanOpenBusyCursor()
@@ -188,7 +189,7 @@ void ScoresPageModel::clearRecentScores()
                             int(muse::IInteractive::Button::Cancel))
     .onResolve(this, [this](const muse::IInteractive::Result& res) {
         if (res.isButton(muse::IInteractive::Button::Clear)) {
-            commandDispatcher()->dispatch(project::PROJECT_CLEAR_RECENT_COMMAND);
+            commandDispatcher()->dispatch(project::ClearRecentCommand::id);
         }
     });
 

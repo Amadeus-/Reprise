@@ -206,16 +206,16 @@ void AutomationController::init()
             [this](const TypeTextCommand& c) { return typeText(c); }));
 
     commandDispatcher()->onRequest<GetFocusCommand>(
-        this, std::function<muse::RetVal<GetFocusCommand::Output>(const GetFocusCommand&)>(
-            [this](const GetFocusCommand&) { return getFocus(); }));
+        this, std::function<muse::RetVal<GetFocusCommand::Output>()>(
+            [this]() { return getFocus(); }));
 
     commandDispatcher()->onRequest<FocusChainDumpCommand>(
         this, std::function<muse::RetVal<FocusChainDumpCommand::Output>(const FocusChainDumpCommand&)>(
             [this](const FocusChainDumpCommand& c) { return focusChainDump(c); }));
 
     commandDispatcher()->onRequest<GetNavStateCommand>(
-        this, std::function<muse::RetVal<GetNavStateCommand::Output>(const GetNavStateCommand&)>(
-            [this](const GetNavStateCommand&) { return getNavState(); }));
+        this, std::function<muse::RetVal<GetNavStateCommand::Output>()>(
+            [this]() { return getNavState(); }));
 
     //! ---- W2 (STATE + DRIVE) ----
     commandDispatcher()->onRequest<ListControlsCommand>(
@@ -231,8 +231,8 @@ void AutomationController::init()
             [this](const ItemTreeCommand& c) { return itemTree(c); }));
 
     commandDispatcher()->onRequest<NavTreeCommand>(
-        this, std::function<muse::RetVal<NavTreeCommand::Output>(const NavTreeCommand&)>(
-            [this](const NavTreeCommand&) { return navTree(); }));
+        this, std::function<muse::RetVal<NavTreeCommand::Output>()>(
+            [this]() { return navTree(); }));
 
     commandDispatcher()->onRequest<SetControlPropertyCommand>(
         this, std::function<muse::RetVal<SetControlPropertyCommand::Output>(const SetControlPropertyCommand&)>(
@@ -243,12 +243,12 @@ void AutomationController::init()
             [this](const InvokeMethodCommand& c) { return invokeMethod(c); }));
 
     commandDispatcher()->onRequest<GetSelectionCommand>(
-        this, std::function<muse::RetVal<GetSelectionCommand::Output>(const GetSelectionCommand&)>(
-            [this](const GetSelectionCommand&) { return getSelection(); }));
+        this, std::function<muse::RetVal<GetSelectionCommand::Output>()>(
+            [this]() { return getSelection(); }));
 
     commandDispatcher()->onRequest<UndoStateCommand>(
-        this, std::function<muse::RetVal<UndoStateCommand::Output>(const UndoStateCommand&)>(
-            [this](const UndoStateCommand&) { return undoState(); }));
+        this, std::function<muse::RetVal<UndoStateCommand::Output>()>(
+            [this]() { return undoState(); }));
 
     //! ---- W3 (BREADTH) ----
     commandDispatcher()->onRequest<SendMouseCommand>(
@@ -284,8 +284,8 @@ void AutomationController::init()
             [this](const EventCaptureCommand& c) { return eventCapture(c); }));
 
     commandDispatcher()->onRequest<ImportCancelCommand>(
-        this, std::function<muse::RetVal<ImportCancelCommand::Output>(const ImportCancelCommand&)>(
-            [this](const ImportCancelCommand&) { return importCancel(); }));
+        this, std::function<muse::RetVal<ImportCancelCommand::Output>()>(
+            [this]() { return importCancel(); }));
 
     //! ---- S1 (instrument selection) KEYSTONE SCAFFOLDING ----
     commandDispatcher()->onRequest<AssignInstrumentCommand>(

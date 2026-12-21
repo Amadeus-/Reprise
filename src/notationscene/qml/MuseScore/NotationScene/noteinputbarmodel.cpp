@@ -29,8 +29,9 @@
 #include "notation/inotationnoteinput.h"
 #include "notation/inotationselection.h"
 #include "notation/inotationundostack.h"
-
 #include "notation/notationcommands.h"
+
+#include "notationscene/notationmenus.h"
 
 using namespace mu;
 using namespace mu::notation;
@@ -182,7 +183,7 @@ void NoteInputBarModel::load()
 
         if (citem.intent == CROSS_STAFF_BEAMING_SUBITEMS) {
             MenuItem* item = makeServiceItem(CROSS_STAFF_BEAMING_SUBITEMS, QString::number(section));
-            item->setSubitems(makeCrossStaffBeamingItems());
+            item->setSubitems(makeCrossStaffItems());
             items << item;
         } else if (citem.intent == TUPLET_SUBITEMS) {
             MenuItem* item = makeServiceItem(TUPLET_SUBITEMS, QString::number(section));
@@ -198,6 +199,40 @@ void NoteInputBarModel::load()
 
     items << makeAddItem(QString::number(++section));
     setItems(items);
+    updateMenusEnabled(items);
+}
+
+void NoteInputBarModel::onCommandStateChanged(const rcommand::Command& command, const rcommand::CommandState& state)
+{
+    AbstractMenuModel::onCommandStateChanged(command, state);
+    updateMenusEnabled(items());
+}
+
+bool NoteInputBarModel::updateMenusEnabled(const MenuItemList& items)
+{
+    // an item that only opens a menu is enabled while any of its items is
+    bool anyEnabled = false;
+    for (MenuItem* item : items) {
+        if (!item) {
+            continue;
+        }
+
+        if (!item->command().isValid()) {
+            // a separator
+            if (item->translatedTitle().isEmpty()) {
+                continue;
+            }
+
+            const MenuItemList& subitems = item->subitems();
+            if (!subitems.empty()) {
+                item->setCommandState(rcommand::CommandState(updateMenusEnabled(subitems), item->checked()));
+            }
+        }
+
+        anyEnabled |= item->enabled();
+    }
+
+    return anyEnabled;
 }
 
 void NoteInputBarModel::updateTupletItemChecked()
@@ -238,6 +273,7 @@ MenuItem* NoteInputBarModel::makeCommandItem(const muse::rcommand::Command& comm
     const rcommand::CommandInfo info = commandsRegister()->commandInfo(command);
     MenuItem* item = new MenuItem(info, this);
     item->setSection(section);
+    item->setCommandState(commandsState()->commandState(command));
     return item;
 }
 
@@ -251,11 +287,11 @@ MenuItem* NoteInputBarModel::makeAddItem(const QString& section)
     return item;
 }
 
-MenuItemList NoteInputBarModel::makeCrossStaffBeamingItems()
+MenuItemList NoteInputBarModel::makeCrossStaffItems()
 {
     MenuItemList items {
-        makeMenuItem(MOVE_UP_COMMAND),
-        makeMenuItem(MOVE_DOWN_COMMAND)
+        makeMenuItem(CrossStaffMoveUpCommand::id),
+        makeMenuItem(CrossStaffMoveDownCommand::id)
     };
 
     return items;
@@ -346,18 +382,7 @@ MenuItemList NoteInputBarModel::makeIntervalsItems()
 
 MenuItemList NoteInputBarModel::makeMeasuresItems()
 {
-    MenuItemList items {
-        makeMenuItem(InsertMeasureCommand::id),
-        makeMenuItem(AppendMeasureCommand::id),
-        makeSeparator(),
-        makeMenuItem(InsertMeasuresCommand::id),
-        makeMenuItem(InsertMeasuresAfterSelectionCommand::id),
-        makeSeparator(),
-        makeMenuItem(InsertMeasuresAtStartOfScoreCommand::id),
-        makeMenuItem(AppendMeasuresCommand::id)
-    };
-
-    return items;
+    return makeItems(MEASURES_MENU_COMMANDS);
 }
 
 MenuItemList NoteInputBarModel::makeFramesItems()
@@ -416,7 +441,8 @@ MenuItemList NoteInputBarModel::makeLinesItems()
         makeMenuItem(AddHairpinDiminuendoCommand::id),
         makeMenuItem(AddOttava8vaCommand::id),
         makeMenuItem(AddOttava8vbCommand::id),
-        makeMenuItem(AddNoteLineCommand::id)
+        makeMenuItem(AddNoteLineCommand::id),
+        makeMenuItem(AddBoxLineCommand::id)
     };
 
     return items;

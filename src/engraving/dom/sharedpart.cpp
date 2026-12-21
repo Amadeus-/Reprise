@@ -70,8 +70,6 @@ void SharedPart::addOriginPart(Part* p)
     }
 
     p->setSharedPart(this);
-
-    computeIsSameInstruments();
 }
 
 void SharedPart::removeOriginPart(Part* p)
@@ -79,8 +77,6 @@ void SharedPart::removeOriginPart(Part* p)
     DO_ASSERT(muse::remove(m_originParts, p));
 
     p->setSharedPart(nullptr);
-
-    computeIsSameInstruments();
 }
 
 void SharedPart::sortOriginParts()
@@ -96,13 +92,20 @@ void SharedPart::sortOriginParts()
     });
 }
 
-Part* SharedPart::mappedOriginPart(track_idx_t sharedTrack, const Fraction& tick) const
+Staff* SharedPart::mappedOriginStaff(track_idx_t sharedTrack, const Fraction& tick) const
 {
     const SharedTrackMap& trackMap = staveSharingStateAtTick(tick.negative() ? Fraction(0, 1) : tick).sharedTrackMap();
 
     track_idx_t originTrack = muse::key(trackMap, sharedTrack, muse::nidx);
 
-    const Staff* originStaff = originTrack != muse::nidx ? score()->staff(track2staff(originTrack)) : nullptr;
+    Staff* originStaff = originTrack != muse::nidx ? score()->staff(track2staff(originTrack)) : nullptr;
+
+    return originStaff;
+}
+
+Part* SharedPart::mappedOriginPart(track_idx_t sharedTrack, const Fraction& tick) const
+{
+    const Staff* originStaff = mappedOriginStaff(sharedTrack, tick);
     return originStaff ? originStaff->part() : nullptr;
 }
 
@@ -119,7 +122,12 @@ const Part* SharedPart::originPart(track_idx_t sharedTrack, const Fraction& tick
 
 Part* SharedPart::originPartForStaff(staff_idx_t sharedStaffIdx, const Fraction& tick) const
 {
-    return mappedOriginPart(staff2track(sharedStaffIdx, 0), tick);
+    return mappedOriginPart(staff2track(sharedStaffIdx), tick);
+}
+
+Staff* SharedPart::originStaffForStaff(staff_idx_t sharedStaffIdx, const Fraction& tick) const
+{
+    return mappedOriginStaff(staff2track(sharedStaffIdx), tick);
 }
 
 const StaveSharingState& SharedPart::staveSharingStateAtTick(const Fraction& tick) const
@@ -218,6 +226,32 @@ Fraction SharedPart::nextUserModifiedStaveSharingTick(const Fraction& tick) cons
     return score()->endTick();
 }
 
+std::optional<Fraction> SharedPart::currentUserModifiedStaveSharingTick(const Fraction& tick) const
+{
+    // Computed states are skipped, as layout can store one at the start of each system within a user change's range
+    for (auto iter = m_staveSharingStateByTick.upper_bound(tick); iter != m_staveSharingStateByTick.begin();) {
+        --iter;
+        if (iter->second.isUserModified()) {
+            return iter->second.isReset() ? std::nullopt : std::optional<Fraction>(iter->first);
+        }
+    }
+
+    return std::nullopt;
+}
+
+std::optional<Fraction> SharedPart::prevUserModifiedStaveSharingTick(const Fraction& tick) const
+{
+    // Computed states are skipped, as layout can store one at the start of each system within a user change's range
+    for (auto iter = m_staveSharingStateByTick.lower_bound(tick); iter != m_staveSharingStateByTick.begin();) {
+        --iter;
+        if (iter->second.isUserModified()) {
+            return iter->second.isReset() ? std::nullopt : std::optional<Fraction>(iter->first);
+        }
+    }
+
+    return std::nullopt;
+}
+
 bool SharedPart::isSameInstrumentsAtTick(const Fraction& tick)
 {
     if (m_originParts.empty()) {
@@ -232,11 +266,6 @@ bool SharedPart::isSameInstrumentsAtTick(const Fraction& tick)
     }
 
     return true;
-}
-
-void SharedPart::computeIsSameInstruments()
-{
-    m_isSameInstruments = isSameInstrumentsAtTick(Fraction(0, 1));
 }
 
 static std::pair<String, int> splitTrailingNumber(const String& name)

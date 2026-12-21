@@ -43,6 +43,7 @@ target_sources(project PRIVATE
     iconvertfiletoscoreservice.h
     iprojectsession.h
     projectcommands.h
+    projectcommandsenums.h
     notationpageinfo.cpp
     notationpageinfo.h
 
@@ -81,6 +82,9 @@ target_sources(project PRIVATE
     internal/convertfiletoscoreservice.h
     internal/convertfiletoscorescenario.cpp
     internal/convertfiletoscorescenario.h
+    internal/idownloadfileservice.h
+    internal/downloadfileservice.cpp
+    internal/downloadfileservice.h
     internal/iprojectcommandscontroller.h
     internal/projectactionscontroller.cpp
     internal/projectactionscontroller.h

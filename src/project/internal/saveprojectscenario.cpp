@@ -332,15 +332,14 @@ Promise<Ret> SaveProjectScenario::uploadAudioToAudioCom(const AudioFile& audio, 
     });
 }
 
-Promise<Ret> SaveProjectScenario::saveProjectAt(const muse::rcommand::Params& params)
+Promise<Ret> SaveProjectScenario::saveProjectAt(const muse::io::path_t& path)
 {
-    const std::string& path = params.at("path").toString();
     if (path.empty()) {
         return resolvedPromise(make_ret(Ret::Code::BadArgs));
     }
 
     // Reprise: normalize separators so a backslash MCP save-at arg is robust at the fork entry point.
-    const muse::io::path_t normalizedPath = muse::io::Dir::fromNativeSeparators(muse::io::path_t(path));
+    const muse::io::path_t normalizedPath = muse::io::Dir::fromNativeSeparators(path);
 
     return runIfNotBusy(BusyStatus::Saving, [this, normalizedPath]() {
         return saveProjectAt(SaveLocation(normalizedPath));
@@ -1293,7 +1292,7 @@ Promise<int> SaveProjectScenario::warnScoreHasBecomeCorruptedAfterSave(const Ret
 {
     const QString errDetailsMessage = QString::fromStdString(ret.toString()).toHtmlEscaped();
 
-    const QString supportForumLink = String("<a href=\"%1\" style=\"text-decoration: none\">MuseScore.org</a>")
+    const QString supportForumLink = QString(u"<a href=\"%1\" style=\"text-decoration: none\">MuseScore.org</a>")
                                      .arg(configuration()->supportForumUrl().toString());
 
     const std::string title = muse::trc("project/save", "An error occurred while saving your score");
@@ -2006,7 +2005,7 @@ Promise<Ret> SaveProjectScenario::showCloudSaveError(const Ret& ret, const Cloud
     case int(cloud::Err::NetworkError):
         msg = muse::mtrc("project/cloud", "Could not connect to <a href=\"%1\">MuseScore.com</a>. "
                                           "Please check your internet connection or try again later.")
-              .arg(u"https://musescore.com").toStdString();
+              .arg(configuration()->dotComUrl("error_dialog").toString()).toStdString();
         break;
     default:
         msg = muse::trc("project/cloud", "Please try again later, or get help for this problem on MuseScore.com.");

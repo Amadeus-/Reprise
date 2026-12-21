@@ -46,7 +46,6 @@
 #include "../dom/tie.h"
 #include "../dom/tuplet.h"
 
-using namespace mu;
 using namespace mu::engraving;
 
 //---------------------------------------------------------
@@ -305,12 +304,14 @@ void EditVoice::changeSelectedElementsVoice(Transaction&, Score* score, voice_id
                 r->setTicks(chord->ticks());
                 r->setTuplet(chord->tuplet());
                 // if there were grace notes, move them
+                size_t graceIndex = 0;
                 while (!chord->graceNotes().empty()) {
                     Chord* gc = chord->graceNotes().front();
                     Chord* ngc = Factory::copyChord(*gc);
                     elementScore->undoRemoveElement(gc);
                     ngc->setOwnershipParent(dstChord);
                     ngc->setTrack(dstChord->track());
+                    ngc->setGraceIndex(graceIndex++);
                     elementScore->undoAddElement(ngc);
                 }
                 // remove chord, replace with rest

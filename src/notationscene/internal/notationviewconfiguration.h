@@ -41,6 +41,8 @@ public:
 
     int doubleClickIntervalMs() const override;
     int cursorFlashTimeMs() const override;
+    bool isSystemDragSupported() const override;
+    std::string iconsFontFamily() const override;
 
     muse::draw::Color notationColor() const override;
     void setNotationColor(const muse::draw::Color& color) override;

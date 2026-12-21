@@ -25,6 +25,7 @@
 
  #include "../notationcommands.h"
 #include "rcommand/commandtypes.h"
+#include "types/ret.h"
 
 using namespace muse;
 using namespace muse::rcommand;
@@ -70,8 +71,9 @@ static const std::vector<Command> HAS_SELECTION_REQUIRED_COMMANDS = {
     ToggleSnapToPrevCommand::id,
     ToggleSnapToNextCommand::id,
     MirrorNoteheadCommand::id,
-    MOVE_UP_COMMAND,
-    MOVE_DOWN_COMMAND,
+    CrossStaffMoveCommand::id,
+    CrossStaffMoveUpCommand::id,
+    CrossStaffMoveDownCommand::id,
     ChangeDynamicCommand::id,
     IncreaseDynamicCommand::id,
     DecreaseDynamicCommand::id,
@@ -246,13 +248,15 @@ static const std::vector<Command> SYSTEM_SELECTED_COMMANDS = {
 
 // Commands that are disabled when a VBoxBase is present in the selection...
 static const std::vector<Command> NO_VBOXBASE_COMMANDS = {
-    MOVE_MEASURE_TO_PREV_SYSTEM_COMMAND,
-    MOVE_MEASURE_TO_NEXT_SYSTEM_COMMAND
+    MoveMeasureToSystemCommand::id,
+    MoveMeasureToPrevSystemCommand::id,
+    MoveMeasureToNextSystemCommand::id
 };
 
 static const std::vector<Command> MOVE_SYSTEM_PAGE_COMMANDS = {
-    MOVE_SYSTEM_TO_PREV_PAGE_COMMAND,
-    MOVE_SYSTEM_TO_NEXT_PAGE_COMMAND,
+    MoveSystemToPageCommand::id,
+    MoveSystemToPrevPageCommand::id,
+    MoveSystemToNextPageCommand::id,
 };
 
 static const std::map<Command, MoveSelectionType> MOVE_SELECTION_COMMANDS = {
@@ -275,6 +279,28 @@ static const std::vector<Command> LAYOUT_BREAK_COMMANDS = {
     ToggleSectionBreakCommand::id
 };
 
+/* SYSTEM_LAYOUT_COMMANDS, PAGE_LAYOUT_COMMANDS
+ * Commands that only have an effect in some view modes. These overlap with the
+ * selection-based lists: view mode is checked first (see isAvailableInViewMode),
+ * and then those lists decide as usual.
+ */
+static const std::vector<Command> SYSTEM_LAYOUT_COMMANDS = {
+    ApplySystemLockCommand::id,
+    ToggleSystemLockCommand::id,
+    ToggleScoreLockCommand::id,
+    MoveMeasureToPrevSystemCommand::id,
+    MoveMeasureToNextSystemCommand::id
+};
+
+static const std::vector<Command> PAGE_LAYOUT_COMMANDS = {
+    ApplyPageLockCommand::id,
+    TogglePageLockCommand::id,
+    ToggleScorePageLockCommand::id,
+    LockAllSystemsAndPagesCommand::id,
+    MoveSystemToPrevPageCommand::id,
+    MoveSystemToNextPageCommand::id
+};
+
 static const std::map<Command, ScoreConfigType> SCORE_CONFIG_COMMANDS = {
     { ShowInvisibleCommand::id, ScoreConfigType::ShowInvisibleElements },
     { ShowUnprintableCommand::id, ScoreConfigType::ShowUnprintableElements },
@@ -289,17 +315,6 @@ static const std::vector<Command> STYLE_COMMANDS = {
 };
 
 static const std::vector<Command> TAB_COMMANDS = {
-    SET_DURATION_WHOLE_TAB_COMMAND,
-    SET_DURATION_HALF_TAB_COMMAND,
-    SET_DURATION_QUARTER_TAB_COMMAND,
-    SET_DURATION_EIGHTH_TAB_COMMAND,
-    SET_DURATION_16TH_TAB_COMMAND,
-    SET_DURATION_32ND_TAB_COMMAND,
-    SET_DURATION_64TH_TAB_COMMAND,
-    SET_DURATION_128TH_TAB_COMMAND,
-    SET_DURATION_256TH_TAB_COMMAND,
-    SET_DURATION_512TH_TAB_COMMAND,
-    SET_DURATION_1024TH_TAB_COMMAND,
     EnterRestTabCommand::id,
     AddFret0Command::id,
     AddFret1Command::id,
@@ -317,8 +332,109 @@ static const std::vector<Command> TAB_COMMANDS = {
     AddFret13Command::id,
     AddFret14Command::id,
 
-    GOTO_STRING_ABOVE_COMMAND,
-    GOTO_STRING_BELOW_COMMAND
+    GotoStringAboveCommand::id,
+    GotoStringBelowCommand::id
+};
+
+static const std::vector<Command> INTERVAL_COMMANDS = {
+    AddIntervalCommand::id,
+    AddInterval1Command::id,
+    AddInterval2Command::id,
+    AddInterval3Command::id,
+    AddInterval4Command::id,
+    AddInterval5Command::id,
+    AddInterval6Command::id,
+    AddInterval7Command::id,
+    AddInterval8Command::id,
+    AddInterval9Command::id,
+    AddInterval10Command::id,
+    AddIntervalMinus2Command::id,
+    AddIntervalMinus3Command::id,
+    AddIntervalMinus4Command::id,
+    AddIntervalMinus5Command::id,
+    AddIntervalMinus6Command::id,
+    AddIntervalMinus7Command::id,
+    AddIntervalMinus8Command::id,
+    AddIntervalMinus9Command::id,
+    AddIntervalMinus10Command::id,
+};
+
+static const std::vector<Command> ADD_STAFF_TEXT_COMMANDS = {
+    AddStaffTextCommand::id,
+    AddDynamicCommand::id,
+    AddExpressionTextCommand::id,
+    AddInstrumentChangeTextCommand::id,
+    AddFingeringTextCommand::id,
+    AddStickingTextCommand::id,
+    AddChordTextCommand::id,
+    AddRomanNumeralTextCommand::id,
+    AddNashvilleNumberTextCommand::id,
+    AddLyricsCommand::id,
+    AddFiguredBassCommand::id,
+};
+
+static const std::vector<Command> ADD_LINE_COMMANDS = {
+    AddHairpinCommand::id,
+    AddHairpinCrescendoCommand::id,
+    AddHairpinDiminuendoCommand::id,
+    AddOttavaCommand::id,
+    AddOttava8vaCommand::id,
+    AddOttava8vbCommand::id,
+    AddNoteLineCommand::id,
+    AddBoxLineCommand::id,
+};
+
+// Commands that edit or add to the selection. A shared stave's content is generated
+// from its origin staves, so these are disabled while the selection is on a shared stave
+
+template<typename ... Lists>
+static std::vector<Command> joined(const Lists&... lists)
+{
+    std::vector<Command> result;
+    (muse::join(result, lists), ...);
+    return result;
+}
+
+static const std::vector<Command> SHARED_STAVE_BLOCKED_COMMANDS = joined(
+    std::vector<Command> {
+    SetDurationCommand::id,
+    ToggleDotsCommand::id,
+    ToggleAccidentalCommand::id,
+    ToggleArticulationCommand::id,
+    UseVoiceCommand::id,
+    ToggleRestCommand::id,
+    FlipCommand::id,
+    CrossStaffMoveCommand::id,
+    CrossStaffMoveUpCommand::id,
+    CrossStaffMoveDownCommand::id,
+    AddFretboardDiagramCommand::id,
+    RepeatSelectionCommand::id,
+},
+    NOTE_COMMANDS, TUPLET_COMMANDS, ADD_COMMANDS, NOTE_INPUT_COMMANDS,
+    INTERVAL_COMMANDS, ADD_STAFF_TEXT_COMMANDS, ADD_LINE_COMMANDS,
+    commands(DURATION_COMMANDS), commands(DOT_COUNT_COMMANDS), commands(ACCIDENTAL_COMMANDS),
+    commands(ADD_ARTICULATION_COMMANDS), commands(VOICE_COMMANDS));
+
+static const std::vector<Command> AUTOMATION_COMMANDS = {
+    AutomationNavigateCommand::id,
+    AutomationNudgeCommand::id,
+    AutomationDeleteCommand::id,
+    AutomationNextNodeCommand::id,
+    AutomationPrevNodeCommand::id,
+    AutomationClosestNodeAboveCommand::id,
+    AutomationClosestNodeBelowCommand::id,
+    AutomationClosestNodeTopCommand::id,
+    AutomationClosestNodeBottomCommand::id,
+    AutomationNudgeUpCommand::id,
+    AutomationNudgeDownCommand::id,
+    AutomationNudgeUpMoreCommand::id,
+    AutomationNudgeDownMoreCommand::id,
+    AutomationNudgeLeftCommand::id,
+    AutomationNudgeRightCommand::id,
+    AutomationNudgeLeftMoreCommand::id,
+    AutomationNudgeRightMoreCommand::id,
+    AutomationDeletePrevNodeCommand::id,
+    AutomationDeleteNextNodeCommand::id,
 };
 
 static const std::vector<Command> DEBUG_COMMANDS = {
@@ -348,15 +464,9 @@ void NotationCommandsState::init()
         return;
     }
 
-    projectSession()->projectChanged().onNotify(this, [this]() {
+    controller()->hasNotationChanged().onReceive(this, [this](bool) {
         updateCommandStates();
     });
-
-    if (interactive()) {
-        interactive()->opened().onReceive(this, [this](const muse::Uri&) {
-            updateCommandStates();
-        });
-    }
 
     controller()->selectionChanged().onNotify(this, [this]() {
         updateCommandStates(HAS_SELECTION_REQUIRED_COMMANDS);
@@ -373,10 +483,13 @@ void NotationCommandsState::init()
         updateCommandStates({ MakeIntoSystemCommand::id });
         updateCommandStates({ MakeIntoPageCommand::id });
         updateCommandStates(TAB_COMMANDS);
+        updateCommandStates(SHARED_STAVE_BLOCKED_COMMANDS);
     });
 
     controller()->stackChanged().onNotify(this, [this]() {
         updateCommandStates(UNDO_REDO_COMMANDS);
+        // turning stave sharing on or off changes which staves are shared
+        updateCommandStates(SHARED_STAVE_BLOCKED_COMMANDS);
     });
 
     controller()->textEditingChanged().onReceive(this, [this](bool) {
@@ -406,6 +519,8 @@ void NotationCommandsState::init()
         updateCommandStates(NOTE_OR_REST_SELECTED_COMMANDS);
         updateCommandStates(TUPLET_COMMANDS);
         updateCommandStates(TAB_COMMANDS);
+        // also notified when switching to another notation, which has its own selection
+        updateCommandStates(SHARED_STAVE_BLOCKED_COMMANDS);
     });
 
     controller()->scoreConfigChanged().onReceive(this, [this](ScoreConfigType configType) {
@@ -418,10 +533,16 @@ void NotationCommandsState::init()
 
     controller()->automationModeEnabledChanged().onNotify(this, [this]() {
         updateCommandStates({ ToggleAutomationCommand::id });
+        updateCommandStates(AUTOMATION_COMMANDS);
     });
 
     controller()->debuggingOptionsChanged().onNotify(this, [this]() {
         updateCommandStates(DEBUG_COMMANDS);
+    });
+
+    controller()->viewModeChanged().onNotify(this, [this]() {
+        updateCommandStates(SYSTEM_LAYOUT_COMMANDS);
+        updateCommandStates(PAGE_LAYOUT_COMMANDS);
     });
 
     updateCommandStates();
@@ -429,10 +550,7 @@ void NotationCommandsState::init()
 
 void NotationCommandsState::deinit()
 {
-    projectSession()->projectChanged().disconnect(this);
-    if (interactive()) {
-        interactive()->opened().disconnect(this);
-    }
+    controller()->hasNotationChanged().disconnect(this);
     controller()->selectionChanged().disconnect(this);
     controller()->stackChanged().disconnect(this);
     controller()->textEditingChanged().disconnect(this);
@@ -442,6 +560,7 @@ void NotationCommandsState::deinit()
     controller()->notationStyleChanged().disconnect(this);
     controller()->automationModeEnabledChanged().disconnect(this);
     controller()->debuggingOptionsChanged().disconnect(this);
+    controller()->viewModeChanged().disconnect(this);
 }
 
 void NotationCommandsState::updateCommandStates(const std::vector<Command>& commands)
@@ -463,7 +582,7 @@ void NotationCommandsState::updateCommandStates(const std::vector<Command>& comm
 
 CommandState NotationCommandsState::doCommandState(const Command& command) const
 {
-    if (!isProjectOpened()) {
+    if (!isProjectOpened() || !isAvailableInViewMode(command)) {
         return CommandState(false, false);
     }
 
@@ -598,6 +717,10 @@ CommandState NotationCommandsState::doCommandState(const Command& command) const
         return CommandState(true, controller()->isAutomationModeEnabled());
     }
 
+    if (muse::contains(AUTOMATION_COMMANDS, command)) {
+        return CommandState(controller()->isAutomationModeEnabled(), false);
+    }
+
     if (muse::contains(DEBUG_COMMANDS, command)) {
         return CommandState(true, controller()->isDebuggingCommandEnabled(command));
     }
@@ -608,6 +731,15 @@ CommandState NotationCommandsState::doCommandState(const Command& command) const
 CommandState NotationCommandsState::commandState(const Command& command) const
 {
     CommandState state = doCommandState(command);
+
+    //! NOTE Check SHARED_STAVE here to preserve the checked state.
+    // The stave sharing commands cut across lots of different categories of commands
+    // which calculate their checked state in different ways
+    // eg. selecting a staccato note on a shared stave
+    // currently sets the staccato button to disabled and checked to reflect what’s in the score.
+    if (state.enabled() && muse::contains(SHARED_STAVE_BLOCKED_COMMANDS, command) && controller()->selectionIsOnSharedStave()) {
+        state.ret = muse::make_ret(Ret::Code::NotAllowed); // TODO
+    }
     // LOGDA() << "command: " << command
     //         << ", enabled: " << state.enabled
     //         << ", checked: " << state.checked;
@@ -621,13 +753,17 @@ async::Channel<Command, CommandState> NotationCommandsState::commandStateChanged
 
 bool NotationCommandsState::isProjectOpened() const
 {
-    if (!projectSession()->project()) {
-        return false;
-    }
+    //! NOTE Essentially answers the question whether the project is open
+    return controller()->hasNotation();
+}
 
-    if (!interactive() || !interactive()->isOpened(PROJECT_PAGE_URI).val) {
-        return false;
+bool NotationCommandsState::isAvailableInViewMode(const Command& command) const
+{
+    if (muse::contains(SYSTEM_LAYOUT_COMMANDS, command)) {
+        return isSystemLayoutAvailable(controller()->viewMode());
     }
-
+    if (muse::contains(PAGE_LAYOUT_COMMANDS, command)) {
+        return isPageLayoutAvailable(controller()->viewMode());
+    }
     return true;
 }

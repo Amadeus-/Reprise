@@ -133,7 +133,6 @@ if(BUILD_CONFIGURATION STREQUAL "APP-WEB")
     endif()
 
     set(MUSE_MODULE_UI_SYSTEMDRAG_SUPPORTED OFF)
-    set(MUSE_MODULE_INTERACTIVE_SYNC_SUPPORTED OFF)
 
     set(MUE_GENERAL_APP ON)
     set(MUSE_MODULE_SHORTCUTS ON)
@@ -317,6 +316,16 @@ endif()
 set(MUSE_APP_REVISION ${MUSESCORE_REVISION})
 set(MUSE_APP_BUILD_NUMBER ${CMAKE_BUILD_NUMBER})
 set(MUSE_APP_INSTALL_PREFIX ${CMAKE_INSTALL_PREFIX})
+
+# MuseScore uses only the async interactive
+set(MUSE_MODULE_INTERACTIVE_SYNC_SUPPORTED OFF)
+
+# Reprise: restore the synchronous IInteractive API on desktop (web stays OFF above). Reprise's PDF-import flow
+# (importpdfcontroller selectOpeningFileSync/openSync) depends on it; this preserves shipped 0.22.0 behavior.
+# DELIBERATE TEMPORARY: re-enables a [[deprecated]] muse API; async migration is a deferred backlog item.
+if(NOT MUE_CONFIGURATION_IS_APPWEB)
+    set(MUSE_MODULE_INTERACTIVE_SYNC_SUPPORTED ON)
+endif()
 
 include(${MUSE_FRAMEWORK_SRC_PATH}/cmake/MuseSetupConfiguration.cmake)
 

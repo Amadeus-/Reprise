@@ -34,6 +34,7 @@
 #include "engraving/dom/measure.h"
 #include "engraving/dom/note.h"
 #include "engraving/dom/part.h"
+#include "engraving/dom/slur.h"
 #include "engraving/dom/staff.h"
 #include "engraving/dom/system.h"
 #include "engraving/editing/editexcerpt.h"
@@ -45,7 +46,7 @@
 
 using namespace mu::engraving;
 
-static const String SPANNERS_DATA_DIR("spanners_data/");
+static const muse::io::path_t SPANNERS_DATA_DIR("spanners_data/");
 
 class Engraving_SpannersTests : public ::testing::Test
 {
@@ -151,7 +152,7 @@ TEST_F(Engraving_SpannersTests, spanners01)
     dropData.dropElement  = gliss;
     note->drop(score->transactionManager()->currentOrDummyTransaction(), dropData);
 
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"glissando01.mscx", SPANNERS_DATA_DIR + u"glissando01-ref.mscx"));
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "glissando01.mscx", SPANNERS_DATA_DIR + "glissando01-ref.mscx"));
     delete score;
 }
 
@@ -164,10 +165,10 @@ TEST_F(Engraving_SpannersTests, spanners01)
 //---------------------------------------------------------
 TEST_F(Engraving_SpannersTests, spanners02)
 {
-    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + u"glissando-crossstaff01.mscx");
+    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + "glissando-crossstaff01.mscx");
     ASSERT_TRUE(score);
 
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"glissando-crossstaff01.mscx", SPANNERS_DATA_DIR + u"glissando-crossstaff01-ref.mscx"));
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "glissando-crossstaff01.mscx", SPANNERS_DATA_DIR + "glissando-crossstaff01-ref.mscx"));
     delete score;
 }
 
@@ -179,7 +180,7 @@ TEST_F(Engraving_SpannersTests, spanners03)
     EditData dropData(0);
     Glissando* gliss;
 
-    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + u"glissando-graces01.mscx");
+    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + "glissando-graces01.mscx");
     ASSERT_TRUE(score);
 
     // GLISSANDO FROM MAIN NOTE TO AFTER-GRACE
@@ -243,7 +244,7 @@ TEST_F(Engraving_SpannersTests, spanners03)
     dropData.dropElement  = gliss;
     note->drop(score->transactionManager()->currentOrDummyTransaction(), dropData);
 
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"glissando-graces01.mscx", SPANNERS_DATA_DIR + u"glissando-graces01-ref.mscx"));
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "glissando-graces01.mscx", SPANNERS_DATA_DIR + "glissando-graces01-ref.mscx"));
     delete score;
 }
 
@@ -253,7 +254,7 @@ TEST_F(Engraving_SpannersTests, spanners03)
 
 TEST_F(Engraving_SpannersTests, spanners04)
 {
-    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + u"glissando-cloning01.mscx");
+    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + "glissando-cloning01.mscx");
     ASSERT_TRUE(score);
 
     // add a linked staff to the existing staff
@@ -271,7 +272,7 @@ TEST_F(Engraving_SpannersTests, spanners04)
     score->undoInsertStaff(newStaff, 1, false);
     Excerpt::cloneStaff(oldStaff, newStaff);
 
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"glissando-cloning01.mscx", SPANNERS_DATA_DIR + u"glissando-cloning01-ref.mscx"));
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "glissando-cloning01.mscx", SPANNERS_DATA_DIR + "glissando-cloning01-ref.mscx"));
     delete score;
 }
 
@@ -282,7 +283,7 @@ TEST_F(Engraving_SpannersTests, spanners04)
 
 TEST_F(Engraving_SpannersTests, DISABLED_spanners05)
 {
-    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + u"glissando-cloning02.mscx");
+    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + "glissando-cloning02.mscx");
     ASSERT_TRUE(score);
 
     // create parts
@@ -299,7 +300,7 @@ TEST_F(Engraving_SpannersTests, DISABLED_spanners05)
 
     score->Score::undo(new AddExcerpt(ex));
 
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"glissando-cloning02.mscx", SPANNERS_DATA_DIR + u"glissando-cloning02-ref.mscx"));
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "glissando-cloning02.mscx", SPANNERS_DATA_DIR + "glissando-cloning02-ref.mscx"));
     delete score;
 }
 
@@ -332,7 +333,7 @@ TEST_F(Engraving_SpannersTests, spanners06)
     dropData.dropElement  = gliss;
     note->drop(score->transactionManager()->currentOrDummyTransaction(), dropData);
 
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"glissando-cloning03.mscx", SPANNERS_DATA_DIR + u"glissando-cloning03-ref.mscx"));
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "glissando-cloning03.mscx", SPANNERS_DATA_DIR + "glissando-cloning03-ref.mscx"));
     delete score;
 }
 
@@ -346,7 +347,7 @@ TEST_F(Engraving_SpannersTests, spanners07)
     EditData dropData(0);
     Glissando* gliss;
 
-    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + u"glissando-cloning04.mscx");
+    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + "glissando-cloning04.mscx");
     ASSERT_TRUE(score);
 
     // DROP A GLISSANDO ON FIRST NOTE
@@ -365,7 +366,7 @@ TEST_F(Engraving_SpannersTests, spanners07)
     dropData.dropElement  = gliss;
     note->drop(score->transactionManager()->currentOrDummyTransaction(), dropData);
 
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"glissando-cloning04.mscx", SPANNERS_DATA_DIR + u"glissando-cloning04-ref.mscx"));
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "glissando-cloning04.mscx", SPANNERS_DATA_DIR + "glissando-cloning04-ref.mscx"));
     delete score;
 }
 
@@ -380,26 +381,26 @@ TEST_F(Engraving_SpannersTests, spanners07)
 
 TEST_F(Engraving_SpannersTests, spanners09)
 {
-    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + u"lyricsline02.mscx");
+    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + "lyricsline02.mscx");
     ASSERT_TRUE(score);
-    EXPECT_TRUE(ScoreRW::saveScore(score, u"lyricsline02-before.mscx"));
+    EXPECT_TRUE(ScoreRW::saveScore(score, "lyricsline02-before.mscx"));
 
     // DELETE SECOND MEASURE AND VERIFY
     Measure* msr   = score->firstMeasure();
     ASSERT_TRUE(msr);
     msr = msr->nextMeasure();
     ASSERT_TRUE(msr);
-    score->startCmd(TranslatableString::untranslatable("Engraving spanners tests"));
-    score->select(msr);
-    score->cmdTimeDelete();
-    score->endCmd();
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"lyricsline02.mscx", SPANNERS_DATA_DIR + u"lyricsline02-ref.mscx"));
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving spanners tests"), [&](Transaction& tx) {
+        score->select(msr);
+        score->cmdTimeDelete(tx);
+    });
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "lyricsline02.mscx", SPANNERS_DATA_DIR + "lyricsline02-ref.mscx"));
 
     // UNDO AND VERIFY
     EditData ed;
     score->undoStack()->undo(&ed);
     score->doLayout();   // measure needs to be renumbered
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"lyricsline02.mscx", u"lyricsline02-before.mscx", /*compareWithSavedFile*/ true));
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "lyricsline02.mscx", "lyricsline02-before.mscx", /*compareWithSavedFile*/ true));
     delete score;
 }
 
@@ -414,26 +415,26 @@ TEST_F(Engraving_SpannersTests, spanners09)
 
 TEST_F(Engraving_SpannersTests, spanners10)
 {
-    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + u"lyricsline03.mscx");
+    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + "lyricsline03.mscx");
     ASSERT_TRUE(score);
-    EXPECT_TRUE(ScoreRW::saveScore(score, u"lyricsline03-before.mscx"));
+    EXPECT_TRUE(ScoreRW::saveScore(score, "lyricsline03-before.mscx"));
 
     // DELETE SECOND MEASURE AND VERIFY
     Measure* msr   = score->firstMeasure();
     ASSERT_TRUE(msr);
     msr = msr->nextMeasure();
     ASSERT_TRUE(msr);
-    score->startCmd(TranslatableString::untranslatable("Engraving spanners tests"));
-    score->select(msr);
-    score->cmdTimeDelete();
-    score->endCmd();
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"lyricsline03.mscx", SPANNERS_DATA_DIR + u"lyricsline03-ref.mscx"));
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving spanners tests"), [&](Transaction& tx) {
+        score->select(msr);
+        score->cmdTimeDelete(tx);
+    });
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "lyricsline03.mscx", SPANNERS_DATA_DIR + "lyricsline03-ref.mscx"));
 
     // UNDO AND VERIFY
     EditData ed;
     score->undoStack()->undo(&ed);
     score->doLayout();   // measure needs to be renumbered
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"lyricsline03.mscx", u"lyricsline03-before.mscx", /*compareWithSavedFile*/ true));
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "lyricsline03.mscx", "lyricsline03-before.mscx", /*compareWithSavedFile*/ true));
     delete score;
 }
 
@@ -448,26 +449,26 @@ TEST_F(Engraving_SpannersTests, spanners10)
 
 TEST_F(Engraving_SpannersTests, spanners11)
 {
-    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + u"lyricsline04.mscx");
+    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + "lyricsline04.mscx");
     ASSERT_TRUE(score);
-    EXPECT_TRUE(ScoreRW::saveScore(score, u"lyricsline04-before.mscx"));
+    EXPECT_TRUE(ScoreRW::saveScore(score, "lyricsline04-before.mscx"));
 
     // DELETE SECOND MEASURE AND VERIFY
     Measure* msr   = score->firstMeasure();
     ASSERT_TRUE(msr);
     msr = msr->nextMeasure();
     ASSERT_TRUE(msr);
-    score->startCmd(TranslatableString::untranslatable("Engraving spanners tests"));
-    score->select(msr);
-    score->cmdTimeDelete();
-    score->endCmd();
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"lyricsline04.mscx", SPANNERS_DATA_DIR + u"lyricsline04-ref.mscx"));
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving spanners tests"), [&](Transaction& tx) {
+        score->select(msr);
+        score->cmdTimeDelete(tx);
+    });
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "lyricsline04.mscx", SPANNERS_DATA_DIR + "lyricsline04-ref.mscx"));
 
     // UNDO AND VERIFY
     EditData ed;
     score->undoStack()->undo(&ed);
     score->doLayout();   // measure needs to be renumbered
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"lyricsline04.mscx", u"lyricsline04-before.mscx", /*compareWithSavedFile*/ true));
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "lyricsline04.mscx", "lyricsline04-before.mscx", /*compareWithSavedFile*/ true));
     delete score;
 }
 
@@ -482,26 +483,26 @@ TEST_F(Engraving_SpannersTests, spanners11)
 
 TEST_F(Engraving_SpannersTests, spanners12)
 {
-    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + u"lyricsline05.mscx");
+    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + "lyricsline05.mscx");
     ASSERT_TRUE(score);
-    EXPECT_TRUE(ScoreRW::saveScore(score, u"lyricsline05-before.mscx"));
+    EXPECT_TRUE(ScoreRW::saveScore(score, "lyricsline05-before.mscx"));
 
     // DELETE SECOND MEASURE AND VERIFY
     Measure* msr   = score->firstMeasure();
     ASSERT_TRUE(msr);
     msr = msr->nextMeasure();
     ASSERT_TRUE(msr);
-    score->startCmd(TranslatableString::untranslatable("Engraving spanners tests"));
-    score->select(msr);
-    score->cmdTimeDelete();
-    score->endCmd();
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"lyricsline05.mscx", SPANNERS_DATA_DIR + u"lyricsline05-ref.mscx"));
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving spanners tests"), [&](Transaction& tx) {
+        score->select(msr);
+        score->cmdTimeDelete(tx);
+    });
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "lyricsline05.mscx", SPANNERS_DATA_DIR + "lyricsline05-ref.mscx"));
 
     // UNDO AND VERIFY
     EditData ed;
     score->undoStack()->undo(&ed);
     score->doLayout();   // measure needs to be renumbered
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"lyricsline05.mscx", u"lyricsline05-before.mscx", /*compareWithSavedFile*/ true));
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "lyricsline05.mscx", "lyricsline05-before.mscx", /*compareWithSavedFile*/ true));
     delete score;
 }
 
@@ -515,9 +516,9 @@ TEST_F(Engraving_SpannersTests, DISABLED_spanners13)
 {
     LayoutBreak* brk;
 
-    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + u"lyricsline06.mscx");
+    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + "lyricsline06.mscx");
     ASSERT_TRUE(score);
-    EXPECT_TRUE(ScoreRW::saveScore(score, u"lyricsline06-before.mscx"));
+    EXPECT_TRUE(ScoreRW::saveScore(score, "lyricsline06-before.mscx"));
 
     // DROP A BREAK AT FIRST MEASURE AND VERIFY
     Measure* msr   = score->firstMeasure();
@@ -536,13 +537,13 @@ TEST_F(Engraving_SpannersTests, DISABLED_spanners13)
     for (System* sys : score->systems()) {
         EXPECT_TRUE(sys->spannerSegments().size() == 1);
     }
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"lyricsline06.mscx", SPANNERS_DATA_DIR + u"lyricsline06-ref.mscx"));
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "lyricsline06.mscx", SPANNERS_DATA_DIR + "lyricsline06-ref.mscx"));
 
     // UNDO AND VERIFY
     EditData ed;
     score->undoStack()->undo(&ed);
     score->doLayout();        // systems need to be re-computed
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"lyricsline06.mscx", u"lyricsline06-before.mscx", /*compareWithSavedFile*/ true));
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "lyricsline06.mscx", "lyricsline06-before.mscx", /*compareWithSavedFile*/ true));
     delete score;
 }
 
@@ -553,7 +554,7 @@ TEST_F(Engraving_SpannersTests, DISABLED_spanners13)
 
 TEST_F(Engraving_SpannersTests, DISABLED_spanners14)
 {
-    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + u"glissando-cloning05.mscx");
+    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + "glissando-cloning05.mscx");
     ASSERT_TRUE(score);
 
     // create parts
@@ -570,7 +571,7 @@ TEST_F(Engraving_SpannersTests, DISABLED_spanners14)
 //      nscore->setName(parts.front()->partName());
 
     score->Score::undo(new AddExcerpt(ex));
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"glissando-cloning05.mscx", SPANNERS_DATA_DIR + u"glissando-cloning05-ref.mscx"));
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "glissando-cloning05.mscx", SPANNERS_DATA_DIR + "glissando-cloning05-ref.mscx"));
     delete score;
 }
 
@@ -581,7 +582,7 @@ TEST_F(Engraving_SpannersTests, DISABLED_spanners14)
 
 TEST_F(Engraving_SpannersTests, spanners15)
 {
-    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + u"linecolor01.mscx");
+    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + "linecolor01.mscx");
     ASSERT_TRUE(score);
 
     for (auto it = score->spanner().cbegin(); it != score->spanner().cend(); ++it) {
@@ -594,7 +595,7 @@ TEST_F(Engraving_SpannersTests, spanners15)
         }
     }
 
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"linecolor01.mscx", SPANNERS_DATA_DIR + u"linecolor01-ref.mscx"));
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "linecolor01.mscx", SPANNERS_DATA_DIR + "linecolor01-ref.mscx"));
     delete score;
 }
 
@@ -605,16 +606,16 @@ TEST_F(Engraving_SpannersTests, spanners15)
 
 TEST_F(Engraving_SpannersTests, spanners16)
 {
-    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + u"smallstaff01.mscx");
+    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + "smallstaff01.mscx");
     ASSERT_TRUE(score);
 
-    EXPECT_TRUE(ScoreComp::saveCompareScore(score, u"smallstaff01.mscx", SPANNERS_DATA_DIR + u"smallstaff01-ref.mscx"));
+    EXPECT_TRUE(ScoreComp::saveCompareScore(score, "smallstaff01.mscx", SPANNERS_DATA_DIR + "smallstaff01-ref.mscx"));
     delete score;
 }
 
 void Engraving_SpannersTests::linkedHairpinRangeRoundTrip(bool existingIds)
 {
-    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + u"linked-hairpin-range.mscx");
+    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + "linked-hairpin-range.mscx");
     ASSERT_TRUE(score);
     Hairpin* hairpin = Factory::createHairpin(score->dummy());
     hairpin->setTrack(0);
@@ -630,11 +631,11 @@ void Engraving_SpannersTests::linkedHairpinRangeRoundTrip(bool existingIds)
     score->doLayout();
 
     auto deleteRange = [&](Measure* measure) {
-        score->startCmd(TranslatableString::untranslatable("Shorten linked hairpins"));
-        score->select(measure, SelectType::SINGLE, 0);
-        score->select(measure, SelectType::RANGE, 1);
-        score->cmdDeleteSelection();
-        score->endCmd();
+        score->transactionManager()->transaction(TranslatableString::untranslatable("Shorten linked hairpins"), [&](Transaction& tx) {
+            score->select(measure, SelectType::SINGLE, 0);
+            score->select(measure, SelectType::RANGE, 1);
+            score->cmdDeleteSelection(tx);
+        });
     };
     deleteRange(score->firstMeasure());
     score->undoRedo(true, nullptr);
@@ -653,8 +654,8 @@ void Engraving_SpannersTests::linkedHairpinRangeRoundTrip(bool existingIds)
             entry.second->assignNewEID();
         }
     }
-    ASSERT_TRUE(ScoreRW::saveScore(score, u"linked-hairpin-range-test.mscx"));
-    MasterScore* reopened = ScoreRW::readScore(u"linked-hairpin-range-test.mscx", true);
+    ASSERT_TRUE(ScoreRW::saveScore(score, "linked-hairpin-range-test.mscx"));
+    MasterScore* reopened = ScoreRW::readScore("linked-hairpin-range-test.mscx", true);
     ASSERT_TRUE(reopened);
     ASSERT_EQ(reopened->spannerMap().map().size(), 2u);
     for (const auto& entry : reopened->spannerMap().map()) {
@@ -678,4 +679,321 @@ TEST_F(Engraving_SpannersTests, linkedHairpinRangeFirstSave)
 TEST_F(Engraving_SpannersTests, linkedHairpinRangeExistingIds)
 {
     linkedHairpinRangeRoundTrip(true);
+}
+
+//---------------------------------------------------------
+///  timeDeleteSlurEndpoint
+///   Remove the measure containing one end of a slur: the slur must be
+///   reconnected to the nearest chord outside the removed measure
+//---------------------------------------------------------
+
+static void timeDeleteSlurEndpoint(const String& fileName, int measureIdx, const Fraction& expectedTick, const Fraction& expectedTick2)
+{
+    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + fileName);
+    ASSERT_TRUE(score);
+
+    auto slurs = [&]() {
+        std::vector<Slur*> result;
+        for (const auto& [tick, spanner] : score->spanner()) {
+            if (spanner->isSlur()) {
+                result.push_back(toSlur(spanner));
+            }
+        }
+        return result;
+    };
+    auto isInScore = [&](const ChordRest* cr) {
+        return cr && score->findCR(cr->tick(), cr->track()) == cr;
+    };
+
+    const std::vector<Slur*> slursBefore = slurs();
+    ASSERT_EQ(slursBefore.size(), 1);
+
+    Measure* measure = score->crMeasure(measureIdx);
+    ASSERT_TRUE(measure);
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving spanners tests"), [&](Transaction& tx) {
+        score->select(measure);
+        score->cmdTimeDelete(tx);
+    });
+
+    const std::vector<Slur*> slursAfter = slurs();
+    ASSERT_EQ(slursAfter.size(), 1);
+    Slur* slur = slursAfter.front();
+    EXPECT_TRUE(isInScore(slur->startCR()));
+    EXPECT_TRUE(isInScore(slur->endCR()));
+    EXPECT_EQ(slur->tick(), expectedTick);
+    EXPECT_EQ(slur->tick2(), expectedTick2);
+
+    score->undoRedo(true, nullptr);
+    EXPECT_EQ(slurs(), slursBefore);
+
+    delete score;
+}
+
+TEST_F(Engraving_SpannersTests, timeDeleteSlurStartMidMeasure)
+{
+    timeDeleteSlurEndpoint(u"slur-timedelete-midbar.mscx", 0, Fraction(0, 1), Fraction(3, 4));
+}
+
+TEST_F(Engraving_SpannersTests, timeDeleteSlurEndMidMeasure)
+{
+    timeDeleteSlurEndpoint(u"slur-timedelete-midbar.mscx", 1, Fraction(1, 2), Fraction(3, 4));
+}
+
+TEST_F(Engraving_SpannersTests, timeDeleteSlurStartBeforeRestMeasure)
+{
+    timeDeleteSlurEndpoint(u"slur-timedelete-restbar.mscx", 0, Fraction(1, 1), Fraction(3, 2));
+}
+
+TEST_F(Engraving_SpannersTests, timeDeleteSlurEndAfterRestMeasure)
+{
+    timeDeleteSlurEndpoint(u"slur-timedelete-restbar.mscx", 2, Fraction(0, 1), Fraction(3, 4));
+}
+
+//---------------------------------------------------------
+///  timeDeleteLinkedSlurEndpoint
+///   As timeDeleteSlurEndpoint, with a linked staff: each linked
+///   slur must be reconnected once, not duplicated, to chords on its own staff.
+///   The range [startTick, endTick) is deleted on all staves
+//---------------------------------------------------------
+
+static void timeDeleteLinkedSlurEndpoint(const Fraction& startTick, const Fraction& endTick)
+{
+    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + "slur-timedelete-midbar.mscx");
+    ASSERT_TRUE(score);
+
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving spanners tests"), [&](Transaction&) {
+        Staff* staff = score->staff(0);
+        Staff* linkedStaff = Factory::createStaff(staff->part());
+        linkedStaff->setPart(staff->part());
+        score->undoInsertStaff(linkedStaff, 1, false);
+        Excerpt::cloneStaff(staff, linkedStaff);
+    });
+
+    auto slurTracks = [&]() {
+        std::vector<track_idx_t> result;
+        for (const auto& [tick, spanner] : score->spanner()) {
+            if (spanner->isSlur()) {
+                result.push_back(spanner->track());
+            }
+        }
+        std::sort(result.begin(), result.end());
+        return result;
+    };
+    auto expectAnchoredOnOwnStaff = [&]() {
+        for (const auto& [tick, spanner] : score->spanner()) {
+            if (!spanner->isSlur()) {
+                continue;
+            }
+            const ChordRest* startCR = spanner->startCR();
+            const ChordRest* endCR = spanner->endCR();
+            ASSERT_TRUE(startCR && endCR);
+            EXPECT_EQ(startCR->track(), spanner->track());
+            EXPECT_EQ(endCR->track(), spanner->track2());
+            EXPECT_EQ(score->findCR(startCR->tick(), startCR->track()), startCR);
+            EXPECT_EQ(score->findCR(endCR->tick(), endCR->track()), endCR);
+        }
+    };
+    const std::vector<track_idx_t> expectedTracks { staff2track(0), staff2track(1) };
+    ASSERT_EQ(slurTracks(), expectedTracks);
+    expectAnchoredOnOwnStaff();
+
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving spanners tests"), [&](Transaction& tx) {
+        Segment* start = score->tick2segment(startTick, true, SegmentType::ChordRest);
+        Segment* end = score->tick2segment(endTick, true, SegmentType::ChordRest); // null at the end of the score
+        score->selection().setRange(start, end, 0, score->nstaves());
+        score->selection().updateSelectedElements();
+        score->cmdTimeDelete(tx);
+    });
+    EXPECT_EQ(slurTracks(), expectedTracks);
+    expectAnchoredOnOwnStaff();
+
+    score->undoRedo(true, nullptr);
+    EXPECT_EQ(slurTracks(), expectedTracks);
+    expectAnchoredOnOwnStaff();
+
+    delete score;
+}
+
+TEST_F(Engraving_SpannersTests, timeDeleteLinkedSlurStart)
+{
+    timeDeleteLinkedSlurEndpoint(Fraction(0, 1), Fraction(1, 1));
+}
+
+TEST_F(Engraving_SpannersTests, timeDeleteLinkedSlurEnd)
+{
+    timeDeleteLinkedSlurEndpoint(Fraction(1, 1), Fraction(2, 1));
+}
+
+// The range ends mid-measure, so the partial delete changes the ticks of every linked slur before reconnection
+TEST_F(Engraving_SpannersTests, timeDeleteLinkedSlurStartPartialRange)
+{
+    timeDeleteLinkedSlurEndpoint(Fraction(0, 1), Fraction(5, 4));
+}
+
+//---------------------------------------------------------
+///  timeDeleteSlurToGraceNote
+///   Remove the measure containing one end of a slur whose other end is
+///   on a grace note of the nearest chord outside the removed measure:
+///   reconnecting to that grace note would make a zero-length slur, so
+///   the slur must be removed
+//---------------------------------------------------------
+
+static void timeDeleteSlurToGraceNote(NoteType graceType)
+{
+    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + "slur-timedelete-restbar.mscx");
+    ASSERT_TRUE(score);
+
+    auto slurs = [&]() {
+        std::vector<Slur*> result;
+        for (const auto& [tick, spanner] : score->spanner()) {
+            if (spanner->isSlur()) {
+                result.push_back(toSlur(spanner));
+            }
+        }
+        return result;
+    };
+
+    // Replace the slur with one to/from a grace note:
+    // before the first chord of measure 3, from measure 1; or after the last chord of measure 1, to measure 3
+    const bool graceBefore = graceType == NoteType::APPOGGIATURA;
+    Chord* graceParent = toChord(score->findCR(graceBefore ? Fraction(2, 1) : Fraction(3, 4), 0));
+    Chord* otherEnd = toChord(score->findCR(graceBefore ? Fraction(0, 1) : Fraction(2, 1), 0));
+    ASSERT_TRUE(graceParent && otherEnd);
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving spanners tests"), [&](Transaction&) {
+        for (Slur* slur : slurs()) {
+            score->undoRemoveElement(slur);
+        }
+        score->setGraceNote(graceParent, graceParent->upNote()->pitch(), graceType, Constants::DIVISION / 2);
+        Chord* grace = graceParent->graceNotes().front();
+        if (graceBefore) {
+            score->addSlur(otherEnd, grace, nullptr);
+        } else {
+            score->addSlur(grace, otherEnd, nullptr);
+        }
+    });
+    const std::vector<Slur*> slursBefore = slurs();
+    ASSERT_EQ(slursBefore.size(), 1);
+    ASSERT_TRUE(graceBefore ? slursBefore.front()->endCR()->isGrace() : slursBefore.front()->startCR()->isGrace());
+
+    // Remove measure 1 (slur start) or measure 3 (slur end); measure 2 is a full-measure rest
+    Measure* measure = score->crMeasure(graceBefore ? 0 : 2);
+    ASSERT_TRUE(measure);
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving spanners tests"), [&](Transaction& tx) {
+        score->select(measure);
+        score->cmdTimeDelete(tx);
+    });
+    EXPECT_TRUE(slurs().empty());
+
+    score->undoRedo(true, nullptr);
+    EXPECT_EQ(slurs(), slursBefore);
+
+    delete score;
+}
+
+TEST_F(Engraving_SpannersTests, timeDeleteSlurStartBeforeGraceEnd)
+{
+    timeDeleteSlurToGraceNote(NoteType::APPOGGIATURA);
+}
+
+TEST_F(Engraving_SpannersTests, timeDeleteSlurEndAfterGraceStart)
+{
+    timeDeleteSlurToGraceNote(NoteType::GRACE8_AFTER);
+}
+
+//---------------------------------------------------------
+///  timeDeleteCrossStaffSlur
+///   Remove the measure containing one end of a cross-staff slur whose
+///   nearest chord outside the removed measure is at the same tick as
+///   the other end, on the other staff: reconnecting would make a
+///   zero-length slur, so the slur must be removed. If there is a grace
+///   note to reconnect to instead, the slur must be kept on it
+//---------------------------------------------------------
+
+static void timeDeleteCrossStaffSlur(int measureIdx, NoteType graceType)
+{
+    MasterScore* score = ScoreRW::readScore(SPANNERS_DATA_DIR + "slur-timedelete-crossstaff.mscx");
+    ASSERT_TRUE(score);
+
+    auto slurs = [&]() {
+        std::vector<Slur*> result;
+        for (const auto& [tick, spanner] : score->spanner()) {
+            if (spanner->isSlur()) {
+                result.push_back(toSlur(spanner));
+            }
+        }
+        return result;
+    };
+
+    // Slur from beat 3 of measure 1 on the upper staff to beat 1 of measure 2 on the lower staff
+    Chord* start = toChord(score->findCR(Fraction(1, 2), staff2track(0)));
+    Chord* end = toChord(score->findCR(Fraction(1, 1), staff2track(1)));
+    ASSERT_TRUE(start && end);
+
+    // A grace note before beat 1 of measure 2 on the upper staff, or after beat 3 of measure 1 on the lower staff
+    const bool hasGrace = graceType != NoteType::NORMAL;
+    Chord* graceParent = nullptr;
+    if (hasGrace) {
+        const bool graceBefore = graceType == NoteType::APPOGGIATURA;
+        graceParent = toChord(score->findCR(graceBefore ? Fraction(1, 1) : Fraction(1, 2), staff2track(graceBefore ? 0 : 1)));
+        ASSERT_TRUE(graceParent);
+    }
+
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving spanners tests"), [&](Transaction&) {
+        if (graceParent) {
+            score->setGraceNote(graceParent, graceParent->upNote()->pitch(), graceType, Constants::DIVISION / 2);
+        }
+        score->addSlur(start, end, nullptr);
+    });
+    const std::vector<Slur*> slursBefore = slurs();
+    ASSERT_EQ(slursBefore.size(), 1);
+    ASSERT_EQ(slursBefore.front()->track(), staff2track(0));
+    ASSERT_EQ(slursBefore.front()->track2(), staff2track(1));
+
+    Measure* measure = score->crMeasure(measureIdx);
+    ASSERT_TRUE(measure);
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving spanners tests"), [&](Transaction& tx) {
+        score->select(measure);
+        score->cmdTimeDelete(tx);
+    });
+
+    const std::vector<Slur*> slursAfter = slurs();
+    if (hasGrace) {
+        ASSERT_EQ(slursAfter.size(), 1);
+        Slur* slur = slursAfter.front();
+        const ChordRest* startCR = slur->startCR();
+        const ChordRest* endCR = slur->endCR();
+        ASSERT_TRUE(startCR && endCR);
+        EXPECT_TRUE(measureIdx == 0 ? startCR->isGraceBefore() : endCR->isGraceAfter());
+        EXPECT_TRUE(startCR->isBefore(endCR));
+        const Fraction expectedTick = measureIdx == 0 ? Fraction(0, 1) : Fraction(1, 2);
+        EXPECT_EQ(slur->tick(), expectedTick);
+        EXPECT_EQ(slur->tick2(), expectedTick);
+    } else {
+        EXPECT_TRUE(slursAfter.empty());
+    }
+
+    score->undoRedo(true, nullptr);
+    EXPECT_EQ(slurs(), slursBefore);
+
+    delete score;
+}
+
+TEST_F(Engraving_SpannersTests, timeDeleteCrossStaffSlurStart)
+{
+    timeDeleteCrossStaffSlur(0, NoteType::NORMAL);
+}
+
+TEST_F(Engraving_SpannersTests, timeDeleteCrossStaffSlurEnd)
+{
+    timeDeleteCrossStaffSlur(1, NoteType::NORMAL);
+}
+
+TEST_F(Engraving_SpannersTests, timeDeleteCrossStaffSlurStartToGraceBefore)
+{
+    timeDeleteCrossStaffSlur(0, NoteType::APPOGGIATURA);
+}
+
+TEST_F(Engraving_SpannersTests, timeDeleteCrossStaffSlurEndToGraceAfter)
+{
+    timeDeleteCrossStaffSlur(1, NoteType::GRACE8_AFTER);
 }
