@@ -29,6 +29,7 @@
 
 #include "modularity/ioc.h"
 #include "async/asyncable.h"
+#include "global/iglobalconfiguration.h"
 
 #include "project/iprojectsession.h"
 #include "project/irecentfilescontroller.h"
@@ -146,6 +147,11 @@ class ImportConfirmModel : public QObject, public muse::Contextable, public muse
     //! appear on. Never written here (the import flow owns it); when no valid map is held, load() falls back to measure spans.
     muse::GlobalInject<mu::reprise::IProofingMapService> proofingMapService;
 
+    //! 0.21.15 INSTRUMENT-NAME PREFERENCE-MEMORY: resolves <userAppDataPath> so the per-template remembered staff/short names
+    //! can be read (seed in load()/chooseInstrument) and written (record in applyAndContinue()) at
+    //! <userAppDataPath>/instrument-name-prefs.json -- the same app-data dir the feedback offline queue uses.
+    muse::GlobalInject<muse::IGlobalConfiguration> globalConfiguration;
+
 public:
     explicit ImportConfirmModel(QObject* parent = nullptr);
     ~ImportConfirmModel() override;
@@ -207,6 +213,16 @@ private:
     //! ones): metaTags + the title-frame Text (Fork A), tempo (Fork C), key sig, pickup, and a native-scoped time-sig re-bar
     //! (Fork B). Returns true if anything was applied (so the caller re-saves the .repr).
     bool applyEditsToScore();
+
+    //! 0.21.15 INSTRUMENT-NAME PREFERENCE-MEMORY. The absolute path of the global prefs file (<userAppDataPath>/
+    //! instrument-name-prefs.json). Empty when IGlobalConfiguration is unresolvable (then the seed/record are safe no-ops).
+    QString instrumentNamePrefsPath() const;
+
+    //! 0.21.15 INSTRUMENT-NAME PREFERENCE-MEMORY (RECORD). Called from applyAndContinue() after the score edits land: for each
+    //! row that resolves to a CONCRETE instrument template AND whose staff/short field the user DELIBERATELY edited
+    //! (nameEdited || shortEdited), remember that template's number-stripped long + short STEM (last-write-wins). Generic /
+    //! placeholder templates and purely auto-derived rows are skipped. A no-op when the prefs path is unresolvable.
+    void recordNamePrefs();
 
     //! 0.21.7 NON-BLOCKING CONFIRM read-only guard: lock / unlock the current notation's undo stack while the dialog is open.
     //! The dialog is now modeless (the user can scroll/zoom/pan the score behind it to inspect the import), so the score must be

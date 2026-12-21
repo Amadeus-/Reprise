@@ -48,6 +48,7 @@
 
 #include "internal/partinstrumentguess.h"
 #include "internal/partinstrumentassign.h"
+#include "internal/instrumentnameprefs.h"
 
 #include "project/iprojectsession.h"
 #include "project/inotationproject.h"
@@ -486,6 +487,9 @@ void ImportConfirmModel::load()
     //! transpose label shows the chosen instrument's key (e.g. "B-flat"), so the user can see the transposition a pick implies.
     if (m_instruments)
     {
+        //! 0.21.15 INSTRUMENT-NAME PREFERENCE-MEMORY: resolve the prefs file once; empty when unresolvable (seed becomes a no-op).
+        const QString prefsPath = instrumentNamePrefsPath();
+
         std::vector<PartInstrumentRow> rows;
         for (const mu::engraving::Part* part : score->parts())
         {
@@ -552,6 +556,31 @@ void ImportConfirmModel::load()
             QString defLong;
             QString defShort;
             defaultNamesInScore(scannedLong, templLong, templShort, defLong, defShort);
+
+            //! 0.21.15 INSTRUMENT-NAME PREFERENCE-MEMORY (SEED): when this part resolves to a CONCRETE template for which the
+            //! user has a remembered preference, seed the auto-fill defaults from that preference INSTEAD of the generic
+            //! heuristic -- the short gets the remembered stem + this part's own re-derived scan number ("Sop." + "II" = "Sop.
+            //! II"), the long gets the remembered long for a non-numbered part (a numbered part keeps its scanned numbered long).
+            //! The effective template is the chosen/guessed one, else the importer-detected instrument (so a kept-detected Piano
+            //! still seeds from the "piano" pref). Precedence: a persisted manual edit (the reopen overlay below) > this pref >
+            //! the generic default. Only for concrete templates; a reopen with a saved record is untouched by this.
+            const QString effectiveTemplateId = row.chosenTemplateId.isEmpty() ? row.detectedInstrumentId : row.chosenTemplateId;
+            if (!prefsPath.isEmpty() && !effectiveTemplateId.isEmpty())
+            {
+                //! Concreteness via the resolved template's trackName, else the displayed detected/chosen name (see recordNamePrefs).
+                const mu::engraving::InstrumentTemplate* et = findInstrumentTemplateById(effectiveTemplateId);
+                const QString checkName = et ? et->trackName.toQString()
+                                             : (row.chosenInstrumentName.isEmpty() ? row.detectedInstrumentName : row.chosenInstrumentName);
+                if (!isGenericInstrumentTemplateName(checkName))
+                {
+                    const InstrumentNamePref pref = InstrumentNamePrefs(prefsPath).get(effectiveTemplateId);
+                    if (pref.valid)
+                    {
+                        applyNamePrefToDefaults(scannedLong, pref.longName, pref.shortStem, defLong, defShort);
+                    }
+                }
+            }
+
             row.nameInScore = defLong;
             row.shortNameInScore = defShort;
 
@@ -1218,6 +1247,10 @@ void ImportConfirmModel::applyAndContinue()
     //! INCREMENT 4: apply the user's confirmed edits to the already-open score (undo-wrapped).
     const bool applied = applyEditsToScore();
 
+    //! 0.21.15 INSTRUMENT-NAME PREFERENCE-MEMORY (RECORD): remember the user's edited staff/short names per concrete instrument
+    //! template so a future import of the same instrument auto-fills them. Edit-triggered + last-write-wins (see recordNamePrefs).
+    recordNamePrefs();
+
     //! INCREMENT 5: record the "Confirm the basics" provenance (what the user confirmed + what Audiveris detected) on the
     //! project, then re-save the .repr so importconfirm.json is embedded (written only on Save and Continue, never on Cancel),
     //! and re-prepend the .repr so the Scans-home recent card re-reads the edited Title/Composer.
@@ -1288,6 +1321,73 @@ void ImportConfirmModel::applyAndContinue()
     }
 
     LOGI() << "Reprise confirm dialog: applyAndContinue (applied=" << applied << ")";
+
+    return;
+}
+
+QString ImportConfirmModel::instrumentNamePrefsPath() const
+{
+    if (!globalConfiguration())
+    {
+        return QString();
+    }
+
+    //! Same app-data dir the feedback offline queue writes to; one flat JSON file alongside it.
+    return globalConfiguration()->userAppDataPath().toQString() + "/instrument-name-prefs.json";
+}
+
+void ImportConfirmModel::recordNamePrefs()
+{
+    if (!m_instruments)
+    {
+        return;
+    }
+
+    const QString prefsPath = instrumentNamePrefsPath();
+    if (prefsPath.isEmpty())
+    {
+        return;
+    }
+
+    InstrumentNamePrefs prefs(prefsPath);
+
+    for (const PartInstrumentRow& r : m_instruments->rows())
+    {
+        //! Only remember a row the user DELIBERATELY touched -- a purely auto-derived name adds no signal and would just store
+        //! OMR noise. The dirty flags (nameEdited / shortEdited) are the deliberate-edit signal.
+        if (!r.nameEdited && !r.shortEdited)
+        {
+            continue;
+        }
+
+        //! Key the pref by the template the part actually resolves to: the chosen/guessed one, else the importer-detected
+        //! instrument (so editing a kept-detected Piano still remembers "piano").
+        const QString templateId = r.chosenTemplateId.isEmpty() ? r.detectedInstrumentId : r.chosenTemplateId;
+        if (templateId.isEmpty())
+        {
+            continue;
+        }
+
+        //! Record ONLY for a concrete instrument -- never a generic/placeholder ("Voice", "MusicXML Part", ...), which carries
+        //! no reusable preference. Piano / Grand Piano ARE concrete (see isGenericInstrumentTemplateName). The concreteness
+        //! check prefers the resolved template's trackName, but falls back to the row's DISPLAYED instrument name when the id is
+        //! not an instruments.xml template id (an importer-detected instrument kept as-is) -- the pref is still keyed by the
+        //! stable id string, which is what the next import's detected id will match.
+        const mu::engraving::InstrumentTemplate* t = findInstrumentTemplateById(templateId);
+        const QString checkName = t ? t->trackName.toQString()
+                                    : (r.chosenInstrumentName.isEmpty() ? r.detectedInstrumentName : r.chosenInstrumentName);
+        if (isGenericInstrumentTemplateName(checkName))
+        {
+            continue;
+        }
+
+        //! Remember the NUMBER-STRIPPED displayed names: the staff-name long without its instance numeral ("I Soprano" ->
+        //! "Soprano") and the short-name STEM without its numeral ("Sop. I" -> "Sop."). The seed re-derives each part's own scan
+        //! number at import time, so storing the stem (not the numbered short) is what makes the memory reusable across parts.
+        const QString longPref = stripInstrumentNumber(r.nameInScore);
+        const QString shortStem = stripInstrumentNumber(r.shortNameInScore);
+        prefs.upsert(templateId, longPref, shortStem);
+    }
 
     return;
 }
@@ -1489,6 +1589,19 @@ void ImportConfirmModel::chooseInstrument(int row)
         QString defShort;
         defaultNamesInScore(capturedScannedLong, templ.instrumentName.longName().toQString(),
                             templ.instrumentName.shortName().toQString(), defLong, defShort);
+
+        //! 0.21.15 INSTRUMENT-NAME PREFERENCE-MEMORY: a Choose re-pick re-seeds from the NEWLY-picked instrument's remembered
+        //! preference (when one exists for a concrete template), exactly like load()'s seed. setChosenByPartId still respects the
+        //! user-edited dirty flags, so a manual edit is never clobbered.
+        const QString prefsPath = instrumentNamePrefsPath();
+        if (!prefsPath.isEmpty() && !templId.isEmpty() && !isGenericInstrumentTemplateName(templName))
+        {
+            const InstrumentNamePref pref = InstrumentNamePrefs(prefsPath).get(templId);
+            if (pref.valid)
+            {
+                applyNamePrefToDefaults(capturedScannedLong, pref.longName, pref.shortStem, defLong, defShort);
+            }
+        }
 
         m_instruments->setChosenByPartId(capturedPartId, templId, templName,
                                          PartInstrumentListModel::GuessState::UserPicked, label, defLong, defShort);

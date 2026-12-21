@@ -481,4 +481,74 @@ InstrumentClassification classifyInstrumentForPart(const QString& recognizedName
 
     return c;
 }
+
+QString stripInstrumentNumber(const QString& name)
+{
+    const QString s = name.trimmed();
+    if (s.isEmpty())
+    {
+        return s;
+    }
+
+    //! A trailing instance marker ("Soprano II", "Sop. I", "Violin 2"): the numeral run must sit at the end, preceded by
+    //! whitespace or the string start, so a real word that happens to end in Roman letters is not clipped. Cut it off and trim.
+    static const QRegularExpression trailRe("(?:^|\\s+)(?:\\d+|[ivxlcm]+)\\s*$", QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch tm = trailRe.match(s);
+    if (tm.hasMatch())
+    {
+        const QString out = s.left(tm.capturedStart(0)).trimmed();
+        return out.isEmpty() ? s : out;   //! never return a blank long from a numeral-only name
+    }
+
+    //! A leading instance marker ("I Soprano", "2 Violin"): a numeral run at the start followed by whitespace.
+    static const QRegularExpression leadRe("^(?:\\d+|[ivxlcm]+)\\s+", QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch lm = leadRe.match(s);
+    if (lm.hasMatch())
+    {
+        const QString out = s.mid(lm.capturedLength(0)).trimmed();
+        return out.isEmpty() ? s : out;
+    }
+
+    return s;
+}
+
+bool isGenericInstrumentTemplateName(const QString& trackName)
+{
+    //! normalizeInstrumentName trims + lowercases + strips any trailing instance number, so "Voice 2" / "Instrument 1" fold in.
+    const QString n = normalizeInstrumentName(trackName);
+    static const char* kGeneric[] = { "", "voice", "musicxml part", "part", "unknown", "instrument" };
+    for (const char* g : kGeneric)
+    {
+        if (n == QString::fromUtf8(g))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void applyNamePrefToDefaults(const QString& scannedLong, const QString& prefLong, const QString& prefShortStem,
+                             QString& outLong, QString& outShort)
+{
+    const QString suffix = instrumentNumberSuffix(scannedLong.trimmed());
+
+    //! SHORT: remembered stem + the part's own re-derived scan number suffix (short-then-numeral), per the 0.21.12 join. Applied
+    //! only when the stem is non-empty, so a pref that never recorded a short leaves the generic default untouched.
+    const QString stem = prefShortStem.trimmed();
+    if (!stem.isEmpty())
+    {
+        outShort = suffix.isEmpty() ? stem : (stem + " " + suffix);
+    }
+
+    //! LONG: a NON-numbered part takes the remembered long; a NUMBERED part keeps its scanned numbered long (outLong as computed
+    //! by defaultNamesInScore) so "II Soprano" is preserved rather than reconstructed from the base.
+    const QString longPref = prefLong.trimmed();
+    if (suffix.isEmpty() && !longPref.isEmpty())
+    {
+        outLong = longPref;
+    }
+
+    return;
+}
 }

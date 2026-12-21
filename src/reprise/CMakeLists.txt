@@ -81,6 +81,8 @@ target_sources(reprise PRIVATE
     internal/partinstrumentassign.h
     internal/partinstrumentguess.cpp
     internal/partinstrumentguess.h
+    internal/instrumentnameprefs.cpp
+    internal/instrumentnameprefs.h
 )
 
 #! NOTE: Reprise's Import-PDF flow reaches into project (IProjectSession, PROJECT_OPEN_COMMAND) and into

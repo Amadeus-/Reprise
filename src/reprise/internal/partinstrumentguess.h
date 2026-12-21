@@ -98,4 +98,25 @@ QString abbreviateInstrumentName(const QString& name);
 //! raw, often-poor scanned short. Pure logic, no IoC; the caller sets the row fields (respecting the user-edited dirty flags).
 void defaultNamesInScore(const QString& scannedLong, const QString& templateLong, const QString& templateShort,
                          QString& outLong, QString& outShort);
+
+//! 0.21.15 INSTRUMENT-NAME PREFERENCE-MEMORY. Remove a leading OR trailing instance marker (an Arabic number or Roman numeral)
+//! from a name, preserving the rest and its case, e.g. "I Soprano" -> "Soprano", "Soprano II" -> "Soprano", "Sop. I" -> "Sop.",
+//! "Piano" -> "Piano". The inverse-ish of instrumentNumberSuffix (which EXTRACTS the marker). Used to derive the number-stripped
+//! name/short STEM that is remembered per instrument template. A name that is ONLY a numeral is returned unchanged (never blank).
+QString stripInstrumentNumber(const QString& name);
+
+//! 0.21.15 INSTRUMENT-NAME PREFERENCE-MEMORY. Is `trackName` a GENERIC placeholder instrument template name (Audiveris's default
+//! "Voice" / "MusicXML Part" / "Part" / "Unknown" / "Instrument", or empty) rather than a concrete instrument worth remembering a
+//! preference for? NOTE: unlike isScannedNamePlaceholder, this does NOT treat "Piano" / "Grand Piano" as generic -- those ARE
+//! concrete instruments (the scanned-name placeholder set folds them in only because Audiveris labels unknown parts "Piano").
+bool isGenericInstrumentTemplateName(const QString& trackName);
+
+//! 0.21.15 INSTRUMENT-NAME PREFERENCE-MEMORY. Overlay a REMEMBERED preference (prefLong + prefShortStem, both number-stripped)
+//! onto already-computed auto-fill defaults (outLong/outShort, usually from defaultNamesInScore). SHORT becomes the remembered
+//! stem + the part's OWN re-derived scan number suffix (short-then-numeral: "Sop." + scan "II" -> "Sop. II"; non-numbered ->
+//! just "Sop."), applied only when the stem is non-empty. LONG becomes the remembered long for a NON-numbered part, but a
+//! NUMBERED part KEEPS its scanned numbered long (preserving the validated keep-scanned-numbered-long behaviour). Pure logic;
+//! the caller still honours the user-edited dirty flags when it writes the fields.
+void applyNamePrefToDefaults(const QString& scannedLong, const QString& prefLong, const QString& prefShortStem,
+                             QString& outLong, QString& outShort);
 }
