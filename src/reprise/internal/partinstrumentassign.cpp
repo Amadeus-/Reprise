@@ -278,9 +278,14 @@ AssignResult assignInstrumentToPart(mu::notation::INotationPtr notation, const Q
     //! because the instrument transpose already equals the staff transpose (no transpositionChanged re-fire). The Perfect-
     //! Octave steps are auto-neutralised for keys by transpose()'s fullOctave guard (an octave shift leaves the key sig
     //! unchanged), so only the reduced simple-interval step actually moves the key -- correct, since keys are octave-
-    //! invariant. needTransposeChordNames=TRUE: chord symbols (harmony/fretboard) transpose WITH the instrument, so a
-    //! transposing part's chord roots shift by the written interval (e.g. a Bb instrument's chords move UP a major 2nd in
-    //! written view), consistent with the notes and the written key. Proven by MCP export-diff: written <fifths> == printed.
+    //! invariant. needTransposeChordNames=TRUE: chord symbols (harmony/fretboard) are compensated ALONGSIDE the notes and
+    //! key, so a transposing part's WRITTEN chord root is PRESERVED (== the printed page) while the sounding/concert root
+    //! drops by the interval -- exactly mirroring the note/key compensation. replaceInstrument drifts the stored (written)
+    //! root UP by the instrument interval (it has no concert-root reference to recompute from, so it is left shifted); the
+    //! compensating DOWN transpose via transpose.cpp transposeHarmony brings it back to the printed root. WITHOUT this flag
+    //! the chord root is left drifted (a Bb clarinet's printed C chord becomes a written D -- inconsistent with the F# notes
+    //! it sits over). PROVEN by MCP export-diff A/B: flag OFF -> written <root> 16 (D); flag ON -> written <root> 14 (C),
+    //! notes/key byte-identical either way (concert <root> drops C->Bb). So the chord tracks the notes in both views.
     auto transposeByIndex = [&](int32_t idx) -> bool
     {
         if (!selectPartRange())
@@ -294,7 +299,7 @@ AssignResult assignInstrumentToPart(mu::notation::INotationPtr notation, const Q
         opts.key = mu::engraving::Key::C;
         opts.interval = static_cast<int>(idx);
         opts.needTransposeKeys = true;
-        opts.needTransposeChordNames = false;
+        opts.needTransposeChordNames = true;
         opts.needTransposeDoubleSharpsFlats = false;
 
         return interaction->transpose(opts);
