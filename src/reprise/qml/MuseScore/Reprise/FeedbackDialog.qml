@@ -66,9 +66,9 @@ StyledDialogView {
 
     //! 0.21.10/0.21.13/0.21.14/0.21.16 FLOATING-SURFACE CHROME: a transparent gutter for the shared RepriseDialogSurface's drop
     //! shadow (the window grows by 2*margins each dimension); the base background is neutralized below so the gutter is see-through.
-    //! 0.21.16 #2 TIGHTENED the gutter 10 -> 6 to match the now-halved directional shadow (blur 2 / offset.y 3) so the window no
-    //! longer carries the old heavier-shadow empty border.
-    margins: 6
+    //! 0.21.17 #2 TIGHTENED the gutter 6 -> 4 to match the now-lightened directional shadow (blur 1.3 / offset.y 2) so the window
+    //! no longer carries the old heavier-shadow empty border.
+    margins: 4
 
     Binding { target: root.background; property: "color"; value: "transparent" }
     Binding { target: root.background; property: "border.width"; value: 0 }

@@ -79,9 +79,9 @@ StyledDialogView {
 
     //! 0.21.10/0.21.13/0.21.14/0.21.16 FLOATING-SURFACE CHROME: a transparent gutter for the shared RepriseDialogSurface's drop
     //! shadow (the window grows by 2*margins each dimension); the base background is neutralized below so the gutter is see-through.
-    //! 0.21.16 #2 TIGHTENED the gutter 10 -> 6 to match the now-halved directional shadow (blur 2 / offset.y 3 reaches ~5px below,
-    //! ~2px to the sides, ~0 above) so the window no longer carries the empty border the old heavier shadow needed.
-    margins: 6
+    //! 0.21.17 #2 TIGHTENED the gutter 6 -> 4 to match the now-lightened directional shadow (blur 1.3 / offset.y 2 reaches ~3px
+    //! below, ~1.3px to the sides, ~0 above) so the window no longer carries the empty border the old heavier shadow needed.
+    margins: 4
 
     //! Neutralize the muse base dialog background so ONLY the RepriseDialogSurface card paints (transparent fill + no border),
     //! leaving the margins gutter see-through for the shadow. (StyledDialogView exposes `background` as contentBackground.)
@@ -692,16 +692,18 @@ StyledDialogView {
                     }
                 }
 
-                //! 0.19.4 import edge-case notices: the three notices the old "Import finished" window used to show, re-surfaced
-                //! here so they are not lost now the Confirm dialog replaces it. Each appears ONLY when its snapshot flag is set
-                //! and reuses the skipped-pages banner's tint/stroke, stacking directly under it. A small model keeps their order:
-                //! (1) multi-movement split warning, (2) notes-only "couldn't read the text", (3) generic-instrument best-guess nudge.
-                //! Driven by the read-only multiMovement / textDropped / genericParts model flags (read from the import snapshot).
+                //! 0.19.4 import edge-case notices: the notices the old "Import finished" window used to show, re-surfaced here so
+                //! they are not lost now the Confirm dialog replaces it. Each appears ONLY when its snapshot flag is set and reuses
+                //! the skipped-pages banner's tint/stroke, stacking directly under it. A small model keeps their order:
+                //! (1) multi-movement split warning, (2) notes-only "couldn't read the text".
+                //! 0.21.17: the (3) generic-instrument "best guess" amber banner was REMOVED -- the Instrument Names tab already
+                //! marks each row guessed / please assign / you picked, so a standing top banner on every tab was redundant noise
+                //! (the in-tab best-guess sub-line was dropped in 0.21.16; this removes the last best-guess helper text anywhere).
+                //! Driven by the read-only multiMovement / textDropped model flags (read from the import snapshot).
                 Repeater {
                     model: [
                         { show: confirmModel.multiMovement, text: qsTrc("reprise", "Some pages in the middle could not be combined into one score yet, so only part of the music was imported. Importing each section separately is coming in a later version.") },
-                        { show: confirmModel.textDropped, text: qsTrc("reprise", "The text and lyrics couldn't be read on this scan, so only the notes were imported.") },
-                        { show: confirmModel.genericParts, text: qsTrc("reprise", "The instruments are a best guess — use the Instrument Names tab below to fix any that look wrong.") }
+                        { show: confirmModel.textDropped, text: qsTrc("reprise", "The text and lyrics couldn't be read on this scan, so only the notes were imported.") }
                     ]
 
                     Rectangle {
@@ -1151,9 +1153,10 @@ StyledDialogView {
                             bottomPadding: 2
                             visible: root.currentTab === 2
 
-                            //! 0.21.16: the in-tab best-guess sub-line was REMOVED as redundant -- the amber TOP BANNER
-                            //! ("The instruments are a best guess — use the Instrument Names tab below to fix any that look wrong")
-                            //! already says this on every tab, so repeating it here was just noise.
+                            //! 0.21.16/0.21.17: the best-guess helper text is gone entirely -- the in-tab sub-line was removed in
+                            //! 0.21.16 and the amber top banner that carried the same message was removed in 0.21.17. Each row's
+                            //! guessed / please assign / you picked badge already conveys per-part confidence, so no standing
+                            //! "best guess" note is needed anywhere in the dialog.
 
                             //! Empty state (no parts resolved from the score).
                             StyledTextLabel {

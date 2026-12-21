@@ -60,10 +60,10 @@ StyledDialogView {
     contentWidth: 468
     contentHeight: mainColumn.implicitHeight
 
-    //! 0.21.10/0.21.14/0.21.16 FLOATING-SURFACE CHROME: a ~6px transparent gutter for the shared RepriseDialogSurface's drop shadow
-    //! (the window grows by 2*margins each dimension); the base background is neutralized below so the gutter is see-through. 0.21.16
-    //! #2 TIGHTENED the gutter 10 -> 6 to match the now-halved directional shared shadow (blur 2 / offset.y 3, reaches ~5px below).
-    margins: 6
+    //! 0.21.10/0.21.14/0.21.17 FLOATING-SURFACE CHROME: a ~4px transparent gutter for the shared RepriseDialogSurface's drop shadow
+    //! (the window grows by 2*margins each dimension); the base background is neutralized below so the gutter is see-through. 0.21.17
+    //! #2 TIGHTENED the gutter 6 -> 4 to match the now-lightened directional shared shadow (blur 1.3 / offset.y 2, reaches ~3px below).
+    margins: 4
 
     Binding { target: root.background; property: "color"; value: "transparent" }
     Binding { target: root.background; property: "border.width"; value: 0 }

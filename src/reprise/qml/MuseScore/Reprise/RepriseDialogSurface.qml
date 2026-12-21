@@ -52,23 +52,24 @@ Item {
     property real cardRadius: 8
 
     data: [
-        //! 0.21.16 #2: HALVED the 0.21.14 drop shadow -- blur 3 / offset.y 4 / alpha 0.30 still read as too heavy (user-reported),
-        //! so the whole visual footprint is cut ~in half. Now blur 2 / offset.y 3 / alpha 0.16 (spread still 0). offset.y (3) still
-        //! EXCEEDS the blur (2), so the shadow's top still tucks UNDER the card (no top halo) and the weight stays DOWNWARD: it
-        //! extends ~offset.y+blur = ~5px below, only ~blur = ~2px to the sides, and ~0 above -- a slimmer contained vertical drop.
-        //! spread 0 keeps RectangularShadow's rect equal to the card (its spread is symmetric, so directionality comes from
-        //! offset.y > blur, not spread). INSTANCE overrides of the inherited RectangularShadow params (muse\ StyledRectangularShadow
-        //! stays byte-pristine). Shader-based, so the weight is confirmed in the real GUI, never from a headless grab.
-        //! REPRISE DIVERGENCE (src\reprise).
+        //! 0.21.17 #2: LIGHTENED the 0.21.16 drop shadow a further ~35% -- blur 2 / offset.y 3 / alpha 0.16 still read as too heavy
+        //! (user-reported), so the footprint is shaved again. Now blur 1.3 / offset.y 2 / alpha 0.10 (spread still 0). offset.y (2)
+        //! still EXCEEDS the blur (1.3), so the shadow's top still tucks UNDER the card (no top halo) and the weight stays DOWNWARD:
+        //! it extends ~offset.y+blur = ~3px below, only ~blur = ~1.3px to the sides, and ~0 above -- a fainter contained vertical
+        //! drop. The 1px #E4DCC8 hairline (card.border below) is now the primary edge that separates the card from the shell as the
+        //! shadow goes faint. spread 0 keeps RectangularShadow's rect equal to the card (its spread is symmetric, so directionality
+        //! comes from offset.y > blur, not spread). INSTANCE overrides of the inherited RectangularShadow params (muse\
+        //! StyledRectangularShadow stays byte-pristine). Shader-based, so the weight is confirmed in the real GUI, never from a
+        //! headless grab. REPRISE DIVERGENCE (src\reprise).
         StyledRectangularShadow {
             anchors.fill: card
             radius: card.radius
 
             offset.x: 0
-            offset.y: 3
-            blur: 2
+            offset.y: 2
+            blur: 1.3
             spread: 0
-            color: Qt.rgba(0.0, 0.0, 0.0, 0.16)
+            color: Qt.rgba(0.0, 0.0, 0.0, 0.10)
         },
 
         Rectangle {
