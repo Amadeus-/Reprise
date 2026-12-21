@@ -77,11 +77,11 @@ StyledDialogView {
 
     contentWidth: 520
 
-    //! 0.21.10/0.21.13/0.21.14 FLOATING-SURFACE CHROME: a transparent gutter for the shared RepriseDialogSurface's drop shadow
-    //! (the window grows by 2*margins each dimension); the base background is neutralized below so the gutter is see-through.
-    //! 0.21.14 #3 TIGHTENED the gutter 14 -> 10 to match the slimmer directional shadow (blur 3 / offset.y 4 reaches ~7px below,
-    //! ~3px to the sides, ~0 above) so the window no longer carries the empty border the old wider halo needed.
-    margins: 10
+    //! 0.21.10/0.21.13/0.21.14/0.21.16 FLOATING-SURFACE CHROME: a transparent gutter for the shared RepriseDialogSurface's drop
+    //! shadow (the window grows by 2*margins each dimension); the base background is neutralized below so the gutter is see-through.
+    //! 0.21.16 #2 TIGHTENED the gutter 10 -> 6 to match the now-halved directional shadow (blur 2 / offset.y 3 reaches ~5px below,
+    //! ~2px to the sides, ~0 above) so the window no longer carries the empty border the old heavier shadow needed.
+    margins: 6
 
     //! Neutralize the muse base dialog background so ONLY the RepriseDialogSurface card paints (transparent fill + no border),
     //! leaving the margins gutter see-through for the shadow. (StyledDialogView exposes `background` as contentBackground.)
@@ -1151,16 +1151,9 @@ StyledDialogView {
                             bottomPadding: 2
                             visible: root.currentTab === 2
 
-                            //! The generic-instrument nudge, kept above the list (shown when the importer best-guessed the parts).
-                            StyledTextLabel {
-                                width: parent.width
-                                visible: confirmModel.genericParts
-                                text: qsTrc("reprise", "The instruments are a best guess. Choose the right instrument for any part below — the transposition is applied for you.")
-                                color: root.inkMuted
-                                font: ui.theme.bodyFont
-                                horizontalAlignment: Text.AlignLeft
-                                wrapMode: Text.Wrap
-                            }
+                            //! 0.21.16: the in-tab best-guess sub-line was REMOVED as redundant -- the amber TOP BANNER
+                            //! ("The instruments are a best guess — use the Instrument Names tab below to fix any that look wrong")
+                            //! already says this on every tab, so repeating it here was just noise.
 
                             //! Empty state (no parts resolved from the score).
                             StyledTextLabel {
