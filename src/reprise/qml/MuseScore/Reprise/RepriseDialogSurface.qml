@@ -52,20 +52,24 @@ Item {
     property real cardRadius: 8
 
     data: [
-        //! 0.21.13: a CRISP, tight card elevation (Material/Win11), NOT the big diffuse halo of the muse default (blur 10 /
-        //! offset.y 2 / alpha 0.25 -- which read as a wide soft glow on the real GUI). These are INSTANCE overrides of the
-        //! inherited RectangularShadow params (muse\ StyledRectangularShadow stays byte-pristine): a short vertical drop, a
-        //! small blur, zero spread -> a soft but contained shadow that still separates the card from the same-coloured shell.
-        //! Shader-based, so the weight is confirmed in the real GUI, never from a headless grab. REPRISE DIVERGENCE (src\reprise).
+        //! 0.21.14 #3: a TIGHT, DIRECTIONAL (below-weighted) OS-style drop shadow, NOT an all-around halo. 0.21.13's blur 6 /
+        //! offset.y 3 still read as a soft glow wrapping the card on every side (user-reported), because the 6px blur reached
+        //! ~3px ABOVE the top edge. Now offset.y (4) EXCEEDS the blur (3), so the shadow's top tucks UNDER the card (no top
+        //! halo) and the weight falls DOWNWARD: it extends ~offset.y+blur = ~7px below, only ~blur = ~3px to the sides, and ~0
+        //! above -- a contained vertical drop like a standard window shadow. spread 0 keeps RectangularShadow's rect equal to
+        //! the card (RectangularShadow's spread is symmetric, so directionality comes from offset.y > blur, not spread). Alpha
+        //! nudged 0.22 -> 0.30 so the slimmer shadow still separates the card from the same-coloured shell. INSTANCE overrides
+        //! of the inherited RectangularShadow params (muse\ StyledRectangularShadow stays byte-pristine). Shader-based, so the
+        //! weight is confirmed in the real GUI, never from a headless grab. REPRISE DIVERGENCE (src\reprise).
         StyledRectangularShadow {
             anchors.fill: card
             radius: card.radius
 
             offset.x: 0
-            offset.y: 3
-            blur: 6
+            offset.y: 4
+            blur: 3
             spread: 0
-            color: Qt.rgba(0.0, 0.0, 0.0, 0.22)
+            color: Qt.rgba(0.0, 0.0, 0.0, 0.30)
         },
 
         Rectangle {

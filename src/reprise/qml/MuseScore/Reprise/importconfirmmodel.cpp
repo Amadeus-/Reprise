@@ -906,14 +906,16 @@ bool ImportConfirmModel::applyEditsToScore()
     const bool pickupCh = (m_pickup != m_origPickup) || (m_pickup && m_pickupBeats != m_origPickupBeats);
 
     //! S1 (instrument selection): did any part's FINAL chosen template differ from the importer-detected instrument? A row is
-    //! an assignment only when it has a non-empty chosenTemplateId that differs from its detected instrument id (a confident
-    //! pre-fill that equals the detected instrument, or an Unmatched/untouched row, is a no-op). The actual assignments run as
-    //! a SEPARATE follow-up step after the metadata transaction (the engine opens its own transactions -- never nested).
-    //! 0.21.9/0.21.10: a row is an ASSIGN when its chosen template differs from the detected instrument; otherwise it is a
-    //! NAME-ONLY change when the user EDITED either staff-name field (nameEdited / shortEdited -- e.g. fixing a garbled OCR
-    //! label or giving a distinct short, without reassigning the instrument). A row the user touched in NO way (not reassigned,
-    //! neither field edited) is left entirely alone, so an unassigned/unedited part never regresses. Either kind makes Save
-    //! non-trivial, and both are applied in the follow-up loop.
+    //! an assignment only when it has a non-empty chosenTemplateId that differs from its detected instrument id. The actual
+    //! assignments run as a SEPARATE follow-up step after the metadata transaction (the engine opens its own transactions --
+    //! never nested).
+    //! 0.21.14 #4b: WHAT THE DIALOG SHOWS IS WHAT LANDS IN THE SCORE, for EVERY part. An ASSIGN row (chosen template differs
+    //! from the detected instrument) runs the compensation-engine assign (which also applies its displayed long/short names).
+    //! Every OTHER (non-assign) row now has its CURRENT DISPLAYED long + short staff names applied via the name-only path --
+    //! whether AUTO-POPULATED or hand-edited -- so an untouched auto-filled short (e.g. Piano's "P.", a soprano's "S. II") is
+    //! no longer dropped. This SUPERSEDES the earlier "apply names only for a dirty (nameEdited/shortEdited) row" behaviour: the
+    //! dirty flags now govern ONLY whether a Choose pick may re-populate a field (setChosenByPartId), NEVER whether Save applies
+    //! it. So any non-assign part makes Save a name apply (nameChanged), and any part with rows makes Save non-trivial.
     bool instrChanged = false;
     bool nameChanged = false;
     if (m_instruments)
@@ -925,7 +927,7 @@ bool ImportConfirmModel::applyEditsToScore()
             {
                 instrChanged = true;
             }
-            else if (r.nameEdited || r.shortEdited)
+            else
             {
                 nameChanged = true;
             }
@@ -1120,7 +1122,8 @@ bool ImportConfirmModel::applyEditsToScore()
     //! NEVER nested inside it: the compensation engine (assignInstrumentToPart) opens its OWN undo transactions (replace +
     //! template clef + per-octave/reduced-interval transpose), and nesting the engine's transactions inside an already-open
     //! one would corrupt the undo stack -- exactly why "Fit title frame" is also a separate follow-up. A row left at the
-    //! importer-detected instrument (Unmatched / untouched -> empty chosenTemplateId) is skipped (no-op). The engine resolves
+    //! importer-detected instrument (empty chosenTemplateId, or a chosen template that equals the detected one) is NOT
+    //! reassigned -- but its displayed names are still applied below (0.21.14 #4b). The engine resolves
     //! master/transpose/clef/key internally; here we only map the chosen template id to its template and call it.
     if (m_instruments)
     {
@@ -1128,8 +1131,10 @@ bool ImportConfirmModel::applyEditsToScore()
         {
             const bool assignThis = !r.chosenTemplateId.isEmpty() && r.chosenTemplateId != r.detectedInstrumentId;
 
-            //! 0.21.10: the short name to apply -- the user's "Short name" when given, else the LONG name (a BLANK short means
-            //! "render the full name on every system", so the part's short = its long). Never the raw scanned short (BUG-4).
+            //! 0.21.10/0.21.14 #4b: the short name to apply -- the user's "Short name" when given, else the LONG name. A BLANK
+            //! short means "render the full name on every system", so the part's short = its long. This decision keys off the
+            //! ACTUALLY-EMPTY displayed short string (trimmed), NEVER a dirty flag -- so an auto-populated non-empty short (e.g.
+            //! "S. II") is applied as-is, and only a genuinely blank short falls back to the long. Never the raw scanned short.
             const QString shortApply = r.shortNameInScore.trimmed().isEmpty() ? r.nameInScore : r.shortNameInScore;
 
             //! 0.21.9/0.21.10: ASSIGN path -- a real instrument change. The engine applies the chosen template AND sets the
@@ -1158,21 +1163,19 @@ bool ImportConfirmModel::applyEditsToScore()
                 continue;
             }
 
-            //! 0.21.10: NAME-ONLY path -- the instrument is unchanged but the user edited either staff-name field. Apply BOTH
-            //! the long (nameInScore) and the short (shortApply -- the entered short, or the long when blank). A row the user
-            //! did not touch (neither field edited) falls through and is a no-op, so an unedited part never regresses.
-            if (r.nameEdited || r.shortEdited)
+            //! 0.21.14 #4b: NAME-ONLY path -- the instrument is unchanged, so apply the part's CURRENT DISPLAYED long
+            //! (nameInScore) + short (shortApply) for EVERY such part, whether AUTO-POPULATED or hand-edited. This no longer
+            //! gates on the dirty flags (the old behaviour dropped an untouched auto-filled short, e.g. Piano's "P."): the
+            //! dialog's displayed values are the user's confirmed intent, so what the dialog SHOWS is what lands in the score.
+            const bool ok = setPartNamesInScore(notation, r.partId, r.nameInScore, shortApply);
+            if (!ok)
             {
-                const bool ok = setPartNamesInScore(notation, r.partId, r.nameInScore, shortApply);
-                if (!ok)
-                {
-                    LOGW() << "Reprise confirm: setPartNamesInScore failed for part " << r.partId;
-                }
-                else
-                {
-                    LOGI() << "Reprise confirm: set name-in-score for part " << r.partId << " -> long='" << r.nameInScore
-                           << "' short='" << shortApply << "'";
-                }
+                LOGW() << "Reprise confirm: setPartNamesInScore failed for part " << r.partId;
+            }
+            else
+            {
+                LOGI() << "Reprise confirm: set name-in-score for part " << r.partId << " -> long='" << r.nameInScore
+                       << "' short='" << shortApply << "'";
             }
         }
     }

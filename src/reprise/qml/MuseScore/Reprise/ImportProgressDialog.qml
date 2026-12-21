@@ -67,10 +67,11 @@ StyledDialogView {
     contentWidth: 468
     contentHeight: mainColumn.implicitHeight
 
-    //! 0.21.10 FLOATING-SURFACE CHROME: a ~20px transparent gutter so the shared RepriseDialogSurface's drop shadow has room to
-    //! draw around the card (the window grows by 2*margins each dimension). The base contentBackground is neutralized to
-    //! transparent below so the gutter is actually see-through; the base shadow stays clipped (see RepriseDialogSurface).
-    margins: 20
+    //! 0.21.10/0.21.14 FLOATING-SURFACE CHROME: a ~10px transparent gutter so the shared RepriseDialogSurface's drop shadow has
+    //! room to draw around the card (the window grows by 2*margins each dimension). The base contentBackground is neutralized to
+    //! transparent below so the gutter is actually see-through; the base shadow stays clipped (see RepriseDialogSurface). 0.21.14
+    //! #3 TIGHTENED the gutter 20 -> 10 to match the slimmer directional shared shadow (blur 3 / offset.y 4, reaches ~7px below).
+    margins: 10
 
     //! Neutralize the muse base dialog background so ONLY the RepriseDialogSurface card paints -- transparent fill + no border,
     //! leaving the margins gutter see-through for the shadow. (muse StyledDialogView exposes `background` as contentBackground.)

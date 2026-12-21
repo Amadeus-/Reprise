@@ -64,10 +64,11 @@ StyledDialogView {
 
     contentWidth: 540
 
-    //! 0.21.10/0.21.13 FLOATING-SURFACE CHROME: a transparent gutter for the shared RepriseDialogSurface's drop shadow (the
-    //! window grows by 2*margins each dimension); the base background is neutralized below so the gutter is see-through. 0.21.13
-    //! TIGHTENED the gutter 20 -> 14 to match the slimmer shadow so the window no longer carries the old wide-halo empty border.
-    margins: 14
+    //! 0.21.10/0.21.13/0.21.14 FLOATING-SURFACE CHROME: a transparent gutter for the shared RepriseDialogSurface's drop shadow
+    //! (the window grows by 2*margins each dimension); the base background is neutralized below so the gutter is see-through.
+    //! 0.21.14 #3 TIGHTENED the gutter 14 -> 10 to match the slimmer directional shadow (blur 3 / offset.y 4) so the window no
+    //! longer carries the old wider-halo empty border.
+    margins: 10
 
     Binding { target: root.background; property: "color"; value: "transparent" }
     Binding { target: root.background; property: "border.width"; value: 0 }
@@ -439,6 +440,14 @@ StyledDialogView {
 
                 contentWidth: width
                 contentHeight: bodyColumn.implicitHeight + root.kBodyPadding
+
+                //! 0.21.14 #4a SCROLLBAR DISCOVERABILITY: show the vertical scrollbar WHENEVER the body overflows the viewport
+                //! (not only once the user mouse-wheels), so the scroll affordance is visible the moment a tall form opens;
+                //! AsNeeded (fades when idle) when everything fits. Overrides StyledFlickable's idle-hidden default scrollbar on
+                //! THIS instance (same idiom as PartsView / MixerPanel). Slim/muted StyledScrollBar, consistent with the dialog.
+                ScrollBar.vertical: StyledScrollBar {
+                    policy: bodyFlick.contentHeight > bodyFlick.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+                }
 
                 ColumnLayout {
                 id: bodyColumn

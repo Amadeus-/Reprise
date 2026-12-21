@@ -77,11 +77,11 @@ StyledDialogView {
 
     contentWidth: 520
 
-    //! 0.21.10/0.21.13 FLOATING-SURFACE CHROME: a transparent gutter for the shared RepriseDialogSurface's drop shadow (the
-    //! window grows by 2*margins each dimension); the base background is neutralized below so the gutter is see-through. 0.21.13
-    //! TIGHTENED the gutter 20 -> 14 to match the slimmer shadow (blur 6 / offset.y 3 reaches ~9px) so the window no longer
-    //! carries the empty border the old wide halo needed.
-    margins: 14
+    //! 0.21.10/0.21.13/0.21.14 FLOATING-SURFACE CHROME: a transparent gutter for the shared RepriseDialogSurface's drop shadow
+    //! (the window grows by 2*margins each dimension); the base background is neutralized below so the gutter is see-through.
+    //! 0.21.14 #3 TIGHTENED the gutter 14 -> 10 to match the slimmer directional shadow (blur 3 / offset.y 4 reaches ~7px below,
+    //! ~3px to the sides, ~0 above) so the window no longer carries the empty border the old wider halo needed.
+    margins: 10
 
     //! Neutralize the muse base dialog background so ONLY the RepriseDialogSurface card paints (transparent fill + no border),
     //! leaving the margins gutter see-through for the shadow. (StyledDialogView exposes `background` as contentBackground.)
@@ -594,6 +594,15 @@ StyledDialogView {
 
                 contentWidth: width
                 contentHeight: bodyColumn.implicitHeight + root.kBodyPadding
+
+                //! 0.21.14 #4a SCROLLBAR DISCOVERABILITY: show the vertical scrollbar WHENEVER the body overflows the viewport
+                //! (not only once the user mouse-wheels), so the scroll affordance is visible the moment a tall list opens;
+                //! AsNeeded (fades when idle) when everything fits. StyledFlickable's default scrollbar is idle-hidden, so this
+                //! overrides its attached ScrollBar.vertical on THIS instance (the same idiom as PartsView / MixerPanel). The
+                //! slim/muted StyledScrollBar (thickness 8, 0.3 opacity) stays consistent with the dialog. REPRISE DIVERGENCE.
+                ScrollBar.vertical: StyledScrollBar {
+                    policy: bodyFlick.contentHeight > bodyFlick.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
+                }
 
                 ColumnLayout {
                 id: bodyColumn
