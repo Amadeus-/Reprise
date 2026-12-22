@@ -161,6 +161,54 @@ StyledDialogView {
         root._reclamping = false
     }
 
+    //! 0.22.6 POSITION MEMORY (RESTORE). Reopen the window where the user last dragged it. Called from onOpened AFTER
+    //! WindowView::showView has centred the window (so window.x/y are real) and BEFORE reclampToScreen, so the position-aware
+    //! height clamp then recomputes from the RESTORED top. No-ops when: in --test (the window is pinned offscreen and that pin
+    //! owns the position), the window is not yet up, or nothing has been stored yet (first-ever run -> stay centred). A stale
+    //! value (e.g. from a now-disconnected monitor) is CLAMPED to the current screen's available work area so the whole window
+    //! always lands on-screen. REAL-GUI note: the final on-screen placement is window-manager behaviour, unfaithful headless.
+    //! REPRISE DIVERGENCE (src\reprise).
+    function restoreSavedPosition() {
+        if (repriseTest.active || !root.window) {
+            return
+        }
+
+        if (!confirmModel.hasSavedConfirmPosition()) {
+            return
+        }
+
+        var winW = root.window.width
+        var winH = root.window.height
+
+        var availLeft = Screen.virtualX
+        var availTop = Screen.virtualY
+        var availRight = Screen.virtualX + Screen.desktopAvailableWidth
+        var availBottom = Screen.virtualY + Screen.desktopAvailableHeight
+
+        var x = confirmModel.savedConfirmX()
+        var y = confirmModel.savedConfirmY()
+
+        //! Keep the whole window inside the work area: never past the right/bottom edge, never above/left of its origin.
+        x = Math.max(availLeft, Math.min(x, availRight - winW))
+        y = Math.max(availTop, Math.min(y, availBottom - winH))
+
+        root.window.x = x
+        root.window.y = y
+
+        confirmModel.logConfirmRestored(x, y)
+    }
+
+    //! 0.22.6 POSITION MEMORY (SAVE). Remember where the window sits now. Called ONLY on drag-RELEASE (the user's deliberate
+    //! move) -- never on the reclamp nudge, so repeated opens of a low-dragged window never creep the remembered spot upward.
+    //! Never persists the --test offscreen pin (-32000) or a null window.
+    function saveCurrentPosition() {
+        if (repriseTest.active || !root.window) {
+            return
+        }
+
+        confirmModel.saveConfirmPosition(Math.round(root.window.x), Math.round(root.window.y))
+    }
+
     //! 0.21.7 NON-BLOCKING CONFIRM (user-blocking fix #2): MODELESS now -- the user asked to look over the score behind the
     //! dialog (scroll/zoom/pan the proofing band/magnifier/score view) WHILE assigning instruments, so the dialog must NOT block
     //! the main window. modal:false -> DialogView sets Qt::NonModal (dialogview.cpp beforeOpen), leaving the main window live.
@@ -235,6 +283,9 @@ StyledDialogView {
     Connections {
         target: root
         function onOpened() {
+            //! 0.22.6: restore the remembered position FIRST (sets window.x/y), then run the position-aware height clamp from
+            //! that restored top. On the first-ever run (nothing stored) restore is a no-op and the window stays centred.
+            root.restoreSavedPosition()
             root.reclampToScreen()
         }
     }
@@ -483,6 +534,13 @@ StyledDialogView {
 
                         root.window.x += mouse.x - headerDrag.pressX
                         root.window.y += mouse.y - headerDrag.pressY
+                    }
+
+                    //! 0.22.6 POSITION MEMORY: persist the window's new top-left the instant the user finishes dragging it, so
+                    //! the next import reopens it here. Saved on release (one settings write per drag, not per pixel); guarded
+                    //! against --test (offscreen pin) inside saveCurrentPosition.
+                    onReleased: {
+                        root.saveCurrentPosition()
                     }
                 }
 

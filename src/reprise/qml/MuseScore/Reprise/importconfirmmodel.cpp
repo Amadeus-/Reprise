@@ -241,6 +241,45 @@ QAbstractItemModel* ImportConfirmModel::instrumentRows() const
     return m_instruments;
 }
 
+bool ImportConfirmModel::hasSavedConfirmPosition() const
+{
+    return repriseConfiguration() && repriseConfiguration()->hasConfirmDialogPosition();
+}
+
+int ImportConfirmModel::savedConfirmX() const
+{
+    return repriseConfiguration() ? repriseConfiguration()->confirmDialogX() : 0;
+}
+
+int ImportConfirmModel::savedConfirmY() const
+{
+    return repriseConfiguration() ? repriseConfiguration()->confirmDialogY() : 0;
+}
+
+void ImportConfirmModel::saveConfirmPosition(int x, int y)
+{
+    if (!repriseConfiguration())
+    {
+        return;
+    }
+
+    repriseConfiguration()->setConfirmDialogPosition(x, y);
+
+    //! DIAG (0.22.6): the save path is log-verifiable -- this line proves the dragged/closed position was written to settings.
+    LOGI() << "Reprise confirm dialog: saved window position x=" << x << " y=" << y;
+
+    return;
+}
+
+void ImportConfirmModel::logConfirmRestored(int x, int y)
+{
+    //! DIAG (0.22.6): the restore path is log-verifiable -- this line proves the remembered position was read from settings and
+    //! applied (post-clamp) to the window on open.
+    LOGI() << "Reprise confirm dialog: restored window position x=" << x << " y=" << y;
+
+    return;
+}
+
 void ImportConfirmModel::load()
 {
     //! Publish this live model so the dev confirm-drive MCP handlers can reach it by meta-call with no concrete-type coupling (the

@@ -58,6 +58,16 @@ public:
     virtual muse::io::path_t lastImportPdfDir() const = 0;
     virtual void setLastImportPdfDir(const muse::io::path_t& dir) = 0;
 
+    //! 0.22.6 CONFIRM-DIALOG POSITION MEMORY. The on-screen top-left the "Confirm import details" window was last moved to,
+    //! remembered GLOBALLY (across imports and sessions) so a future import reopens the dialog where the user left it. Stored as
+    //! two ints under reprise/ui/confirmDialog/*. Until the user first moves the dialog nothing is stored: hasConfirmDialogPosition()
+    //! is then false and the dialog centres on the main window as before. The QML applies a screen-bounds clamp on restore, so a
+    //! stale value from a now-disconnected monitor can never reopen the window off-screen.
+    virtual bool hasConfirmDialogPosition() const = 0;
+    virtual int confirmDialogX() const = 0;
+    virtual int confirmDialogY() const = 0;
+    virtual void setConfirmDialogPosition(int x, int y) = 0;
+
     //! Locate Audiveris by the C# Recognizer search order (PATH names audiveris/Audiveris/oemer, then the standard
     //! install folders under the common program-file bases). Empty if nothing is found.
     virtual muse::io::path_t detectAudiveris() const = 0;

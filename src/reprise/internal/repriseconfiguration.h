@@ -49,6 +49,11 @@ public:
     muse::io::path_t lastImportPdfDir() const override;
     void setLastImportPdfDir(const muse::io::path_t& dir) override;
 
+    bool hasConfirmDialogPosition() const override;
+    int confirmDialogX() const override;
+    int confirmDialogY() const override;
+    void setConfirmDialogPosition(int x, int y) override;
+
     muse::io::path_t detectAudiveris() const override;
 
 private:
