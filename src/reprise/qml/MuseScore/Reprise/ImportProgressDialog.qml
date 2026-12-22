@@ -264,7 +264,6 @@ StyledDialogView {
 
                     ColumnLayout {
                         Layout.alignment: Qt.AlignVCenter
-                        Layout.fillWidth: true
                         spacing: 1
 
                         StyledTextLabel {
@@ -285,6 +284,12 @@ StyledDialogView {
                             horizontalAlignment: Text.AlignLeft
                         }
                     }
+
+                    //! 0.22.3 slack-eating spacer: pushes the badge + close-X group to the header's right edge. A plain Item
+                    //! honors Layout.fillWidth reliably where the nested title ColumnLayout (with Layout.alignment) did NOT --
+                    //! the same fix already proven in FeedbackDialog's header and in the footer rows. (Removed the title
+                    //! ColumnLayout's own Layout.fillWidth above, which was silently ignored, in favour of this explicit spacer.)
+                    Item { Layout.fillWidth: true }
 
                     //! Gold circular success badge, shown immediately left of the X once recognition has finished.
                     Rectangle {

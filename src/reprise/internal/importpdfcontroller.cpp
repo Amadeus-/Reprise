@@ -1640,16 +1640,16 @@ void ImportPdfController::showRecognitionError()
 
     closeProgressPopup();
 
-    //! REPRISE_TEST_MODE (--test / headless capture): never pop the "Recognition failed" window on the user's screen. It is a
-    //! purely informational dialog with no view-model to drive the import, and the same failure was already recorded in the
-    //! progress-tracker snapshot (readable via reprise.get-import-errors), so a headless caller loses nothing. Log it here
-    //! instead of showing it. No muse\ edit -- this is the reprise-own open site. REPRISE DIVERGENCE (src\reprise).
+    //! REPRISE_TEST_MODE (--test / headless capture): 0.22.3 -- this window used to be entirely SUPPRESSED here (an early
+    //! return), so dev tooling could only read the failure via reprise.get-import-errors and never SEE the dialog. The dialog
+    //! now carries the SAME offscreen-pin + content-hide machinery as the progress/confirm popups (ImportErrorDialog.qml), so it
+    //! can be OPENED in test mode without ever painting a frame on the user's screen, and then CAPTURED via
+    //! capture-screenshot{target:"dialog"} (CaptureContentVisibleGuard re-shows content on the offscreen window for the grab).
+    //! Log the failure here as well for a non-capturing caller; fall through to open the (hidden) dialog. REPRISE DIVERGENCE.
     if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE"))
     {
-        LOGW() << "Reprise (test mode): recognition failed, error window suppressed. message=" << QString::fromStdString(snap.error)
+        LOGW() << "Reprise (test mode): recognition failed. message=" << QString::fromStdString(snap.error)
                << " details=" << QString::fromStdString(snap.details) << " logFile=" << QString::fromStdString(snap.logFilePath);
-
-        return;
     }
 
     UriQuery query("musescore://reprise/importpdf/error");

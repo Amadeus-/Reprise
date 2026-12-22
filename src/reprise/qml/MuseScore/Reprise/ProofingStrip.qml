@@ -128,10 +128,13 @@ Rectangle {
 
                     return base
                 }
-                //! Primary (not secondary) colour: fontSecondaryColor was too light to read on the cream band header in the
-                //! light theme. Primary is theme-aware (dark-on-cream in light, light in dark) and the hierarchy is kept by
-                //! weight -- the "Original scan" title is bodyBoldFont, this subtitle is regular.
+                //! 0.22.3 legibility: fontSecondaryColor was too light to read on the band header (light theme); full
+                //! fontPrimaryColor was then too heavy (it competed with the bold "Original scan" title -- no hierarchy).
+                //! Land in between: theme-aware fontPrimaryColor dimmed to 0.75 -- clearly SECONDARY (softer than the bold
+                //! title) yet still high-contrast/legible in BOTH themes (dark-on-light in light, light-on-dark in dark),
+                //! and more legible than the rejected fontSecondaryColor. The weight hierarchy is kept by the bold title.
                 color: ui.theme.fontPrimaryColor
+                opacity: 0.75
                 visible: bandModel.pages.length > 0
                 Layout.alignment: Qt.AlignVCenter
             }
