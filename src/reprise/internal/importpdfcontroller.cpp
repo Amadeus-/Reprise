@@ -25,7 +25,9 @@
 #include <cstdint>
 #include <set>
 
+#include <QAbstractItemModel>
 #include <QByteArray>
+#include <QHash>
 #include <QtGlobal>
 #include <QDir>
 #include <QEventLoop>
@@ -2639,6 +2641,68 @@ muse::RetVal<ConfirmSetFieldCommand::Output> ImportPdfController::confirmSetFiel
     {
         out.error = "the Confirm dialog is not open";
         return RV::make_ok(out);
+    }
+
+    //! 0.22.5 PER-PART NAME DRIVE. The Instrument Names tab's per-part "Staff name" (long) + "Short name" (short) are NOT model
+    //! Q_PROPERTYs -- they live in the `instrumentRows` list model, one editable pair per part row. To let a headless agent set
+    //! them (and verify the blank-short fix) WITHOUT synthetic clicks into a Repeater delegate, accept a ROW-SCOPED field token
+    //! on the EXISTING confirm-set-field tool: field = "partLongName:<row>" or "partShortName:<row>", value = the text (an EMPTY
+    //! value clears the short -> the blank-short case). Reuses the already-registered tool name (no NEW tool -> callable in the
+    //! same session that builds it), driving the model's Q_INVOKABLE setNameInScore / setShortNameInScore -- the exact write-back
+    //! path the QML TextInputFields use (so this exercises the real apply path, latching the row's edited flag like a user edit).
+    {
+        const std::string& f = cmd.field;
+        const bool isPartLong = f.rfind("partLongName:", 0) == 0;
+        const bool isPartShort = f.rfind("partShortName:", 0) == 0;
+        if (isPartLong || isPartShort)
+        {
+            bool okRow = false;
+            const int row = QString::fromStdString(f.substr(f.find(':') + 1)).trimmed().toInt(&okRow);
+            if (!okRow || row < 0)
+            {
+                out.error = "per-part field '" + cmd.field + "' needs a non-negative row index after ':'";
+                return RV::make_ok(out);
+            }
+
+            QAbstractItemModel* listModel = qobject_cast<QAbstractItemModel*>(model->property("instrumentRows").value<QObject*>());
+            if (!listModel)
+            {
+                out.error = "the Confirm dialog has no instrument rows model";
+                return RV::make_ok(out);
+            }
+
+            const int rowCount = listModel->rowCount();
+            if (row >= rowCount)
+            {
+                out.error = "row out of range (the dialog has " + std::to_string(rowCount) + " part row(s))";
+                return RV::make_ok(out);
+            }
+
+            const QString text = QString::fromStdString(cmd.value);
+            const char* setter = isPartLong ? "setNameInScore" : "setShortNameInScore";
+            QMetaObject::invokeMethod(listModel, setter, Qt::DirectConnection, Q_ARG(int, row), Q_ARG(QString, text));
+
+            //! Read the applied value straight back through the model's role data, resolving the role int by NAME (so this stays
+            //! decoupled from the model's private Roles enum).
+            const QByteArray wantRole = isPartLong ? QByteArray("nameInScore") : QByteArray("shortNameInScore");
+            int roleId = -1;
+            const QHash<int, QByteArray> rn = listModel->roleNames();
+            for (auto it = rn.cbegin(); it != rn.cend(); ++it)
+            {
+                if (it.value() == wantRole)
+                {
+                    roleId = it.key();
+                    break;
+                }
+            }
+
+            out.value = (roleId >= 0)
+                        ? listModel->data(listModel->index(row, 0), roleId).toString().toStdString()
+                        : cmd.value;
+            out.ok = true;
+
+            return RV::make_ok(out);
+        }
     }
 
     //! Normalize the field name to the model's Q_PROPERTY name (accept "tab" as a friendlier alias for the mirrored "currentTab").

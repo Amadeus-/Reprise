@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.5] — 2026-12-22
+
+### Fixed
+- **A blank "Short name" is now honored.** In the "Confirm import details" window's **Instrument Names** tab, if you clear a part's **Short name** and leave it empty, Reprise now shows no instrument label on the systems after the first — instead of repeating the full staff name on every system. The long (staff) name still appears on the first system as before.
+
 ## [0.22.4] — 2026-12-22
 
 ### Fixed

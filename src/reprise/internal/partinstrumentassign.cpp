@@ -372,7 +372,12 @@ bool setPartNamesInScore(mu::notation::INotationPtr notation, const QString& par
     {
         EditPart::setInstrumentName(tx, score, part, Part::MAIN_INSTRUMENT_TICK,
                                     XmlWriter::xmlString(mu::engraving::String::fromQString(nameInScore)));
-        if (!shortNameInScore.isEmpty())
+        //! 0.22.5 FIX: set the SHORT whenever a value is PROVIDED (non-null). An explicitly EMPTY short CLEARS the
+        //! abbreviature (sets an empty StaffName), which muse honors by rendering NO label on subsequent systems -- this is
+        //! how a blank "Short name" in the Confirm dialog is now applied. A NULL short (not provided) is still skipped,
+        //! leaving the current short untouched. (Was: empty == skip, which dropped the blank-means-no-label intent and left
+        //! the scanned/long short in place, so later systems wrongly repeated the staff name.)
+        if (!shortNameInScore.isNull())
         {
             EditPart::setInstrumentAbbreviature(tx, score, part, Part::MAIN_INSTRUMENT_TICK,
                                                 XmlWriter::xmlString(mu::engraving::String::fromQString(shortNameInScore)));

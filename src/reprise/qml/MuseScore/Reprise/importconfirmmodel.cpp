@@ -1160,11 +1160,15 @@ bool ImportConfirmModel::applyEditsToScore()
         {
             const bool assignThis = !r.chosenTemplateId.isEmpty() && r.chosenTemplateId != r.detectedInstrumentId;
 
-            //! 0.21.10/0.21.14 #4b: the short name to apply -- the user's "Short name" when given, else the LONG name. A BLANK
-            //! short means "render the full name on every system", so the part's short = its long. This decision keys off the
-            //! ACTUALLY-EMPTY displayed short string (trimmed), NEVER a dirty flag -- so an auto-populated non-empty short (e.g.
-            //! "S. II") is applied as-is, and only a genuinely blank short falls back to the long. Never the raw scanned short.
-            const QString shortApply = r.shortNameInScore.trimmed().isEmpty() ? r.nameInScore : r.shortNameInScore;
+            //! 0.22.5 FIX: a BLANK short name is now HONORED as a TRULY EMPTY short. It is applied as an empty (non-null)
+            //! string, so muse renders the LONG (staff) name on system 1 and NO instrument label on subsequent systems
+            //! (updateName removes the InstrumentName element for an empty name; formattedInstrumentName returns the raw
+            //! shortName and never re-derives it from the long). This SUPERSEDES the earlier 0.21.x behaviour that fell a blank
+            //! short back to the long name -- which wrongly repeated the staff name on every system (the "No.4 on every system"
+            //! bug). A non-blank short is applied exactly as shown; QString("") is non-null, so the assign path treats it as
+            //! "apply empty" (not "keep the current short"). Keys off the ACTUALLY-EMPTY displayed short string (trimmed),
+            //! NEVER a dirty flag -- so an auto-populated non-empty short (e.g. "S. II") is still applied as-is.
+            const QString shortApply = r.shortNameInScore.trimmed().isEmpty() ? QString("") : r.shortNameInScore;
 
             //! 0.21.9/0.21.10: ASSIGN path -- a real instrument change. The engine applies the chosen template AND sets the
             //! displayed staff names (nameInScore -> long, shortApply -> short), so the assign never clobbers the labels.
