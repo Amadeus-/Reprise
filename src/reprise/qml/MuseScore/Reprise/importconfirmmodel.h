@@ -39,6 +39,7 @@
 #include "internal/iimportprogresstracker.h"
 #include "internal/iproofingviewcontrol.h"
 #include "internal/iproofingmapservice.h"
+#include "internal/irepriseconfiguration.h"
 
 #include "partinstrumentlistmodel.h"
 
@@ -152,6 +153,11 @@ class ImportConfirmModel : public QObject, public muse::Contextable, public muse
     //! <userAppDataPath>/instrument-name-prefs.json -- the same app-data dir the feedback offline queue uses.
     muse::GlobalInject<muse::IGlobalConfiguration> globalConfiguration;
 
+    //! 0.22.6 CONFIRM-DIALOG POSITION MEMORY: the Reprise-private settings surface that remembers the "Confirm import details"
+    //! window's last on-screen top-left. The QML dialog saves its position here when the user drags it (and on close) and reads
+    //! it back on open to reopen in the same spot. GlobalInject -- the same settings store the Preferences page + import flow use.
+    muse::GlobalInject<mu::reprise::IRepriseConfiguration> repriseConfiguration;
+
 public:
     explicit ImportConfirmModel(QObject* parent = nullptr);
     ~ImportConfirmModel() override;
@@ -178,6 +184,21 @@ public:
     //! path), then on resolve records the picked template on the row (guessState = UserPicked) so the live display updates and
     //! applyAndContinue() will assign it. Async: a cancel leaves the row unchanged. A no-op if the row/score/scenario is absent.
     Q_INVOKABLE void chooseInstrument(int row);
+
+    //! 0.22.6 CONFIRM-DIALOG POSITION MEMORY. The dialog's QML calls these to persist / restore its own on-screen position so a
+    //! future import reopens the window where the user last dragged it. hasSavedConfirmPosition() is false on the first-ever run
+    //! (nothing stored) -> the QML leaves the window centred. savedConfirmX/Y() return the remembered top-left (meaningful only
+    //! when hasSavedConfirmPosition() is true); saveConfirmPosition() records the current top-left (called on drag-release and on
+    //! close). The QML owns the screen-bounds clamp on restore; this layer just reads/writes the ints.
+    Q_INVOKABLE bool hasSavedConfirmPosition() const;
+    Q_INVOKABLE int savedConfirmX() const;
+    Q_INVOKABLE int savedConfirmY() const;
+    Q_INVOKABLE void saveConfirmPosition(int x, int y);
+
+    //! 0.22.6: emit a DIAG that the remembered position was read back and applied to the window on open (the QML owns the
+    //! screen-bounds clamp, so it passes the FINAL applied x/y here). Pairs with saveConfirmPosition's save-side DIAG so the
+    //! whole write-then-read-then-apply cycle is visible in the reprise log without a real-GUI capture.
+    Q_INVOKABLE void logConfirmRestored(int x, int y);
 
 signals:
     //! Fired once load() has filled every field, so the read-only (hasScore/skippedReport) bindings refresh together.

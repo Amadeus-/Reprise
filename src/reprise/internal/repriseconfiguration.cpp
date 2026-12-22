@@ -22,6 +22,8 @@
 
 #include "repriseconfiguration.h"
 
+#include <limits>
+
 #include <QDir>
 #include <QFileInfo>
 #include <QStringList>
@@ -43,6 +45,12 @@ static const Settings::Key SCAN_RESOLUTION(module_name, "import/scanResolution")
 //! Audiveris program path (C# parity: points at the program's .exe; empty = auto-detect).
 static const Settings::Key AUDIVERIS_PATH(module_name, "omr/audiverisPath");
 
+//! 0.22.6 CONFIRM-DIALOG POSITION MEMORY: the last on-screen top-left of the "Confirm import details" window (two ints). The
+//! sentinel below marks "never moved yet" -> hasConfirmDialogPosition() returns false and the dialog centres as before.
+static const Settings::Key CONFIRM_DIALOG_X(module_name, "ui/confirmDialog/x");
+static const Settings::Key CONFIRM_DIALOG_Y(module_name, "ui/confirmDialog/y");
+static constexpr int CONFIRM_DIALOG_POS_UNSET = std::numeric_limits<int>::min();
+
 //! Global default OCR text language (Tesseract code) the intake dialog's language dropdown opens on.
 static const Settings::Key OCR_LANGUAGE(module_name, "omr/ocrLanguage");
 
@@ -58,6 +66,8 @@ void RepriseConfiguration::init()
     settings()->setDefaultValue(AUDIVERIS_PATH, Val(std::string()));
     settings()->setDefaultValue(OCR_LANGUAGE, Val(DEFAULT_OCR_LANGUAGE));
     settings()->setDefaultValue(LAST_IMPORT_PDF_DIR, Val(std::string()));
+    settings()->setDefaultValue(CONFIRM_DIALOG_X, Val(CONFIRM_DIALOG_POS_UNSET));
+    settings()->setDefaultValue(CONFIRM_DIALOG_Y, Val(CONFIRM_DIALOG_POS_UNSET));
 }
 
 muse::io::path_t RepriseConfiguration::audiverisPath() const
@@ -99,6 +109,28 @@ muse::io::path_t RepriseConfiguration::lastImportPdfDir() const
 void RepriseConfiguration::setLastImportPdfDir(const muse::io::path_t& dir)
 {
     settings()->setSharedValue(LAST_IMPORT_PDF_DIR, Val(dir.toStdString()));
+}
+
+bool RepriseConfiguration::hasConfirmDialogPosition() const
+{
+    return settings()->value(CONFIRM_DIALOG_X).toInt() != CONFIRM_DIALOG_POS_UNSET
+           && settings()->value(CONFIRM_DIALOG_Y).toInt() != CONFIRM_DIALOG_POS_UNSET;
+}
+
+int RepriseConfiguration::confirmDialogX() const
+{
+    return settings()->value(CONFIRM_DIALOG_X).toInt();
+}
+
+int RepriseConfiguration::confirmDialogY() const
+{
+    return settings()->value(CONFIRM_DIALOG_Y).toInt();
+}
+
+void RepriseConfiguration::setConfirmDialogPosition(int x, int y)
+{
+    settings()->setSharedValue(CONFIRM_DIALOG_X, Val(x));
+    settings()->setSharedValue(CONFIRM_DIALOG_Y, Val(y));
 }
 
 muse::io::path_t RepriseConfiguration::which(const QString& name) const

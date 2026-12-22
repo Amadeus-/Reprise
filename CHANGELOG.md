@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.6] — 2026-12-22
+
+### Added
+- **The "Confirm import details" window now remembers where you move it.** If you drag the window to a spot that suits you, Reprise reopens it in the same place on your next import — across sessions. It still opens centered the first time, and if a remembered spot would land off-screen (for example after unplugging a monitor) the window is nudged back onto your screen.
+
 ## [0.22.5] — 2026-12-22
 
 ### Fixed
