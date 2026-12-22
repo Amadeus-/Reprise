@@ -1745,6 +1745,9 @@ const std::set<std::string>& AutomationController::dispatchAllowlist()
         "notation/select/top-staff",
         "notation/select/empty-trailing-measure",
         "notation/select/notes-in-chord",
+        //! Safe, read-only app command: opens the "About Reprise" info dialog (no score/state mutation) so it can be
+        //! driven + captured headlessly under --test.
+        "app/about-musescore",
     };
 
     return s_allow;

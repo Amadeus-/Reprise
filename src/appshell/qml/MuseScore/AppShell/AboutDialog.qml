@@ -46,7 +46,7 @@ StyledDialogView {
         id: content
 
         anchors.fill: parent
-        spacing: 32
+        spacing: 18
 
         Image {
             id: logo
@@ -75,34 +75,10 @@ StyledDialogView {
             }
         }
 
-        Column {
-            spacing: 8
-            Layout.fillWidth: true
-
-            StyledTextLabel {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: qsTrc("appshell/about", "Version: %1").arg(aboutModel.museScoreVersion())
-                font: ui.theme.bodyBoldFont
-            }
-
-            Row {
-                spacing: 4
-                anchors.horizontalCenter: parent.horizontalCenter
-
-                StyledTextLabel {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: qsTrc("appshell/about", "Revision: %1").arg(aboutModel.museScoreRevisionLink())
-                }
-
-                FlatButton {
-                    anchors.verticalCenter: parent.verticalCenter
-                    icon: IconCode.COPY
-
-                    onClicked: {
-                        aboutModel.copyRevisionToClipboard()
-                    }
-                }
-            }
+        StyledTextLabel {
+            Layout.alignment: Qt.AlignHCenter
+            text: qsTrc("appshell/about", "Version: %1").arg(aboutModel.museScoreVersion())
+            font: ui.theme.bodyBoldFont
         }
 
         StyledTextLabel {
@@ -120,9 +96,9 @@ StyledDialogView {
             text: {
                 let repriseUrl = "https://github.com/Amadeus-/Reprise"
 
-                //: %1 will be a link to the Reprise GitHub repository
+                //: %1 will be a link reading "Github" to the Reprise GitHub repository
                 return qsTrc("appshell/about", "Visit %1 for new versions and more information.")
-                       .arg(`<a href="${repriseUrl}">github.com/Amadeus-/Reprise</a>`)
+                       .arg(`<a href="${repriseUrl}">Github</a>`)
             }
             wrapMode: Text.WordWrap
             maximumLineCount: 2
@@ -142,35 +118,41 @@ StyledDialogView {
             StyledTextLabel {
                 width: parent.width
                 horizontalAlignment: Text.AlignLeft
-                text: qsTrc("appshell/about", "Reprise %1").arg(aboutModel.repriseVersion())
+                //: %1 is a link reading "Qt", %2 is the version number (plain text)
+                text: qsTrc("appshell/about", "%1 %2")
+                      .arg('<a href="https://www.qt.io">Qt</a>')
+                      .arg(aboutModel.qtVersion())
             }
 
             StyledTextLabel {
                 width: parent.width
                 horizontalAlignment: Text.AlignLeft
-                text: qsTrc("appshell/about", "Qt %1").arg(aboutModel.qtVersion())
+                //: %1 is a link reading "MuseScore Studio"
+                text: qsTrc("appshell/about", "Built on %1 5.0")
+                      .arg('<a href="https://github.com/musescore/MuseScore">MuseScore Studio</a>')
             }
 
             StyledTextLabel {
                 width: parent.width
                 horizontalAlignment: Text.AlignLeft
-                text: qsTrc("appshell/about", "Built on MuseScore Studio 5.0")
+                text: {
+                    let audiverisLink = '<a href="https://github.com/Audiveris/audiveris">Audiveris</a>'
+
+                    //: %1 is a link reading "Audiveris", %2 (where present) is the version number (plain text)
+                    return aboutModel.audiverisVersion.length > 0
+                           ? qsTrc("appshell/about", "%1 %2").arg(audiverisLink).arg(aboutModel.audiverisVersion)
+                           : (aboutModel.audiverisProbed
+                              ? qsTrc("appshell/about", "%1: version unavailable").arg(audiverisLink)
+                              : qsTrc("appshell/about", "%1: checking...").arg(audiverisLink))
+                }
             }
 
             StyledTextLabel {
                 width: parent.width
                 horizontalAlignment: Text.AlignLeft
-                text: aboutModel.audiverisVersion.length > 0
-                      ? qsTrc("appshell/about", "Audiveris %1").arg(aboutModel.audiverisVersion)
-                      : (aboutModel.audiverisProbed
-                         ? qsTrc("appshell/about", "Audiveris: version unavailable")
-                         : qsTrc("appshell/about", "Audiveris: checking..."))
-            }
-
-            StyledTextLabel {
-                width: parent.width
-                horizontalAlignment: Text.AlignLeft
-                text: qsTrc("appshell/about", "Tesseract: bundled with Audiveris")
+                //: %1 is a link reading "Tesseract"
+                text: qsTrc("appshell/about", "%1: bundled with Audiveris")
+                      .arg('<a href="https://github.com/tesseract-ocr/tesseract">Tesseract</a>')
             }
         }
 

@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.2] — 2026-12-21
+
+### Changed
+- **Tidied the About dialog.** The version line now shows a clean version number, the internal revision line was removed, and the dialog's spacing and overall size were tightened to fit its content. The "Visit" line and each component name (Reprise, Qt, MuseScore Studio, Audiveris, Tesseract) are now hyperlinks to their projects.
+
 ## [0.22.1] — 2026-12-21
 
 ### Added

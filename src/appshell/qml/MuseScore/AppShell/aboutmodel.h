@@ -62,7 +62,6 @@ public:
     //! suffix. Used by the About "Components" block so the Reprise line matches the plain "Qt x" / "Audiveris x" format.
     Q_INVOKABLE QString repriseVersion() const;
 
-    Q_INVOKABLE QString museScoreRevisionLink() const;
     Q_INVOKABLE QString museScoreBuildDateTime() const;
     Q_INVOKABLE QVariantMap museScoreUrl() const;
     Q_INVOKABLE QVariantMap museScoreForumUrl() const;
@@ -80,8 +79,6 @@ public:
     //! from the constructor (About open), so these stay simple const reads.
     QString audiverisVersion() const;
     bool audiverisProbed() const;
-
-    Q_INVOKABLE void copyRevisionToClipboard() const;
 
     Q_INVOKABLE void toggleDevMode();
 
