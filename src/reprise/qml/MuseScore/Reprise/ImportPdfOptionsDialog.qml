@@ -51,7 +51,8 @@ StyledDialogView {
     //! and for a confidently-single-page PDF. When hidden, submit() defaults pages to "all".
     property bool showPageRange: true
 
-    //! Read-only header fields, all passed by the controller. fileName is the picked file's basename (with extension).
+    //! Read-only header fields, all passed by the controller. fileName is the picked file's FULL native path (e.g.
+    //! C:\Dev\...\x.png on Windows -- the complete absolute path incl. the drive letter, in platform separator form).
     //! pageCount is the frame count for an image, or the byte-scan page count for a PDF (0 == unknown). pdfConfident is
     //! true only when the PDF page count was determined with certainty -- when false the header shows "multiple" rather
     //! than a guessed number, so a wrong count is never displayed.

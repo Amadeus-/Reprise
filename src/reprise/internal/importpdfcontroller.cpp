@@ -27,6 +27,7 @@
 
 #include <QByteArray>
 #include <QtGlobal>
+#include <QDir>
 #include <QEventLoop>
 #include <QElapsedTimer>
 #include <QFile>
@@ -980,14 +981,14 @@ muse::Ret ImportPdfController::importPdf(const muse::rcommand::Params& params)
     query.addParam("imageWidth", Val(imageInfo.width));
     query.addParam("imageHeight", Val(imageInfo.height));
 
-    //! Read-only muted-header fields + the "why" caption data. fileName is the picked file's basename; pageCount +
+    //! Read-only muted-header fields + the "why" caption data. fileName is the picked file's FULL native path; pageCount +
     //! pdfConfident drive the "Pages:" line (a non-confident PDF shows "multiple", never a guess); embeddedDpi is the
     //! image's real resolution metadata if any (0 == omit the dpi suffix); detectedDpi is the PDF's raw detected native
     //! resolution shown in the "why" caption when matched.
-    //! Bare filename for the dialog header. QFileInfo (not muse io::filename) because the latter's FileInfo::fileName()
-    //! splits on '/' only -- a native Windows backslash path yields a drive-letter-dropped folder path instead of the
-    //! basename. QFileInfo handles both separators cross-platform (same helper already used in audiverisrunner).
-    query.addParam("fileName", Val(QFileInfo(pdfPath.toQString()).fileName().toStdString()));
+    //! Full native absolute path for the header (e.g. C:\Dev\...\x.png). QFileInfo::absoluteFilePath() yields a clean
+    //! absolute '/'-separated path (never a drive-letter-dropped folder path like muse io::filename would), and
+    //! QDir::toNativeSeparators converts it to the platform form (backslashes on Windows, incl. the drive letter).
+    query.addParam("fileName", Val(QDir::toNativeSeparators(QFileInfo(pdfPath.toQString()).absoluteFilePath()).toStdString()));
     query.addParam("pageCount", Val(imageInfo.pageCount));
     query.addParam("pdfConfident", Val(imageInfo.pdfConfident));
     query.addParam("embeddedDpi", Val(imageInfo.embeddedDpi));
@@ -1804,9 +1805,10 @@ muse::RetVal<CaptureImportDialogCommand::Output> ImportPdfController::captureImp
     query.addParam("showPageRange", Val(imageInfo.showPageRange));
     query.addParam("imageWidth", Val(imageInfo.width));
     query.addParam("imageHeight", Val(imageInfo.height));
-    //! Bare filename for the dialog header -- QFileInfo (handles both separators), not muse io::filename (splits on '/'
-    //! only, so a native Windows backslash path would show a drive-letter-dropped folder path). Matches importPdf().
-    query.addParam("fileName", Val(QFileInfo(filePath.toQString()).fileName().toStdString()));
+    //! Full native absolute path for the header (e.g. C:\Dev\...\x.png) -- QFileInfo::absoluteFilePath() +
+    //! QDir::toNativeSeparators, never muse io::filename (which splits on '/' only and would drop the drive letter).
+    //! Matches importPdf() so the captured dialog is identical to what a user sees.
+    query.addParam("fileName", Val(QDir::toNativeSeparators(QFileInfo(filePath.toQString()).absoluteFilePath()).toStdString()));
     query.addParam("pageCount", Val(imageInfo.pageCount));
     query.addParam("pdfConfident", Val(imageInfo.pdfConfident));
     query.addParam("embeddedDpi", Val(imageInfo.embeddedDpi));

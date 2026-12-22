@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.4] — 2026-12-22
+
+### Fixed
+- **The "Import Scan" window shows the scan's full file path.** The **File:** line in the import options window now shows the complete location of the file you picked — including the drive letter (for example `C:\Scores\song.pdf`) — instead of a path that was missing its drive letter.
+
 ## [0.22.3] — 2026-12-22
 
 ### Changed
