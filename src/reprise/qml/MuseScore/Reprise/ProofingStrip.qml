@@ -117,7 +117,12 @@ Rectangle {
                     //! reads e.g. "Page 5" instead of "Page 1". Falls back to the ordinal when an (older) entry has no sourcePage.
                     let realPage = (entry && entry.sourcePage !== undefined) ? (entry.sourcePage + 1) : (idx + 1)
                     let base = qsTrc("reprise", "Page %1").arg(realPage)
-                    if (bandModel.hasCurrent) {
+                    //! Header-region follow (hovering/selecting the title/composer frame above the first system) reads
+                    //! "Page N · header"; otherwise the followed measure number. currentIsHeader and hasCurrent are mutually
+                    //! exclusive in practice (followHeaderRegion sets header + hasCurrent; a measure follow clears header).
+                    if (bandModel.currentIsHeader) {
+                        base += qsTrc("reprise", " · header")
+                    } else if (bandModel.hasCurrent) {
                         base += qsTrc("reprise", " · measure %1").arg(bandModel.currentMeasure + 1)
                     }
 

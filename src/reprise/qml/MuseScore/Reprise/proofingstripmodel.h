@@ -88,6 +88,12 @@ class ProofingStripModel : public QObject, public muse::Contextable, public muse
     //! so a problem measure is visually distinct while proofing. Refreshed on every follow + on undo-stack change.
     Q_PROPERTY(bool currentMeasureIsProblem READ currentMeasureIsProblem NOTIFY followChanged)
 
+    //! true when the band is following the SCORE HEADER region (the area above the first measure/system on page 1 -- the
+    //! title/composer frame), driven by hovering/selecting an element in that frame. In this mode the highlight rect spans
+    //! the whole page-1 header strip, the header label reads "Page 1 · header" instead of "· measure M", and the problem
+    //! (red) colour is forced off. Mutually exclusive with a measure follow: followMeasure() clears it, followHeaderRegion() sets it.
+    Q_PROPERTY(bool currentIsHeader READ currentIsHeader NOTIFY followChanged)
+
     //! User-driven zoom factor for the band (mouse-wheel follow-centered zoom). 1.0 = fit-to-width; the setter clamps to
     //! [0.5, 4.0]. A Q_PROPERTY (not a plain QML property) so it survives a model rebuild and can later be driven by a dev
     //! tool; QML binds to model.userZoom and folds it into imgScale + the page width.
@@ -115,6 +121,7 @@ public:
     int rectH() const { return m_rectH; }
     int currentMeasure() const { return m_currentMeasure; }
     bool currentMeasureIsProblem() const { return m_currentMeasureIsProblem; }
+    bool currentIsHeader() const { return m_currentIsHeader; }
     double userZoom() const { return m_userZoom; }
 
     //! Clamp zoom to [0.5, 4.0] and, if it changed, store it + emit userZoomChanged (the QML folds it into imgScale and
@@ -185,6 +192,13 @@ private:
     //! (updateFollow) and the hover path (the debounce timer). measure < 0 clears hasCurrent (selection cleared).
     void followMeasure(int32_t measure);
 
+    //! Drive the band to the SCORE HEADER region on page 1: the rect [page-1 top -> first-measure scan top-Y], computed from the
+    //! map's first measure (globalMeasureIndex == 0) -- page = that entry's pageIndex, rect = { x:0, y:0, w: pages[page].imageWidth,
+    //! h: m0.y } in sheet-image pixel space. Sets m_currentIsHeader, forces the problem flag off, renders the page if needed, and
+    //! emits followChanged so the band scrolls to the top and labels it "· header". No-op (clears nothing) when no map / no first
+    //! measure is held. Reached from the hover sentinel (INotationInteraction::HOVERED_MEASURE_HEADER) and the selection path.
+    void followHeaderRegion();
+
     //! Hover-follow entry (subscribed ALONGSIDE selectionChanged): a LEADING-edge + fixed-window throttle -- the first move
     //! applies immediately (snappy), then further moves within the window are latched and applied once per window (the
     //! trailing timeout), so a continuous sweep updates at a steady rate instead of only after the mouse fully stops.
@@ -223,6 +237,10 @@ private:
     std::set<int32_t> m_problemMeasures;
     //! true when m_currentMeasure is in m_problemMeasures (the QML binds currentMeasureIsProblem to pick red vs accent blue).
     bool m_currentMeasureIsProblem = false;
+
+    //! true while the band is following the page-1 HEADER region (set by followHeaderRegion, cleared by followMeasure). Drives the
+    //! "· header" label and forces the highlight blue (never red). See the currentIsHeader Q_PROPERTY.
+    bool m_currentIsHeader = false;
 
     //! User-driven band zoom (mouse-wheel). 1.0 = fit-to-width; clamped to [0.25, 4.0] by setUserZoom. 0.18.2: the BAND
     //! DEFAULT is 0.5 (half fit-to-width) so a fresh import opens zoomed out; restored from the .repr per-document (0.18.2).
