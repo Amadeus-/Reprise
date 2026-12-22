@@ -70,7 +70,7 @@ Item {
             spacing: 0
 
             model: [
-                { "name": "scores", "title": qsTrc("appshell", "Scans"), "iconCode": IconCode.IMAGE_MOUNTAINS },
+                { "name": "scores", "title": qsTrc("appshell", "Scans"), "iconCode": IconCode.CAMERA },
                 { "name": "extensions", "title": qsTrc("appshell", "Plugins"), "iconCode":  IconCode.PLUGIN },
                 { "name": "learn", "title": qsTrc("appshell", "Learn"), "iconCode":  IconCode.MORTAR_BOARD }
             ]
