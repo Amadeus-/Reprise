@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.7] — 2026-12-22
+
+### Changed
+- **The "Scans" tab now uses a scanner icon.** On the home screen's left menu, the **Scans** entry shows a scanner-style icon in place of the generic picture placeholder, so it reads at a glance as the place for your scanned sheet music.
+
 ## [0.22.6] — 2026-12-22
 
 ### Added
