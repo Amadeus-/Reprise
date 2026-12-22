@@ -24,6 +24,9 @@
 
 #include <QString>
 
+#include "modularity/ioc.h"
+#include "global/iglobalconfiguration.h"
+
 #include "irepriseconfiguration.h"
 
 namespace mu::reprise {
@@ -54,10 +57,25 @@ public:
     int confirmDialogY() const override;
     void setConfirmDialogPosition(int x, int y) override;
 
+    void clearInstrumentNamePrefs() override;
+
+    std::string importLyricsFontFace() const override;
+    void setImportLyricsFontFace(const std::string& face) override;
+    double importLyricsFontSize() const override;
+    void setImportLyricsFontSize(double pt) override;
+    bool hasCustomImportLyricsFont() const override;
+
     muse::io::path_t detectAudiveris() const override;
 
 private:
     //! C# Recognizer.Which(): scan each PATH directory for <name>, <name>.exe, <name>.bat, <name>.cmd. Empty if none.
     muse::io::path_t which(const QString& name) const;
+
+    //! Resolve the shared instrument-name-prefs.json path (same app-data file ImportConfirmModel writes), via the injected
+    //! global config. Empty when IGlobalConfiguration is unresolvable (then clearInstrumentNamePrefs() is a safe no-op).
+    QString instrumentNamePrefsPath() const;
+
+    //! The global app configuration, consulted only to resolve the app-data folder the instrument-name prefs file lives in.
+    muse::GlobalInject<muse::IGlobalConfiguration> globalConfiguration;
 };
 }

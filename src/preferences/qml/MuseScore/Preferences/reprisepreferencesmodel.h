@@ -27,6 +27,8 @@
 
 #include "modularity/ioc.h"
 #include "async/asyncable.h"
+#include "interactive/iinteractive.h"
+#include "ui/iuiconfiguration.h"
 
 #include "reprise/internal/irepriseconfiguration.h"
 #include "reprise/internal/ilanguagepackservice.h"
@@ -45,8 +47,14 @@ class ReprisePreferencesModel : public QObject, public muse::Contextable, public
     Q_PROPERTY(int scanResolution READ scanResolution WRITE setScanResolution NOTIFY scanResolutionChanged)
     Q_PROPERTY(QString ocrLanguage READ ocrLanguage WRITE setOcrLanguage NOTIFY ocrLanguageChanged)
 
+    //! 0.22.8 IMPORT-ONLY LYRICS FONT: the family + size Reprise applies to an imported scan's lyrics (see IRepriseConfiguration).
+    Q_PROPERTY(QString lyricsFontFace READ lyricsFontFace WRITE setLyricsFontFace NOTIFY lyricsFontFaceChanged)
+    Q_PROPERTY(double lyricsFontSize READ lyricsFontSize WRITE setLyricsFontSize NOTIFY lyricsFontSizeChanged)
+
     muse::GlobalInject<mu::reprise::IRepriseConfiguration> repriseConfiguration;
     muse::GlobalInject<mu::reprise::ILanguagePackService> languagePackService;
+    muse::GlobalInject<muse::ui::IUiConfiguration> uiConfiguration;
+    muse::ContextInject<muse::IInteractive> interactive = { this };
 
 public:
     explicit ReprisePreferencesModel(QObject* parent = nullptr);
@@ -73,18 +81,31 @@ public:
     //! English pack or the current default language cannot be removed).
     Q_INVOKABLE QString removeLanguage(const QString& code);
 
+    //! The curated font-family list the lyrics-font combo builds its model from (muse's possibleFontFamilies()).
+    Q_INVOKABLE QStringList allFonts() const;
+
+    //! Control 1: ask (destructive confirm, Cancel default) then clear the remembered instrument-name store. The actual
+    //! delete runs through configuration()->clearInstrumentNamePrefs() only if the user confirms. A no-op on Cancel.
+    Q_INVOKABLE void requestClearInstrumentNames();
+
     QString audiverisPath() const;
     int scanResolution() const;
     QString ocrLanguage() const;
+    QString lyricsFontFace() const;
+    double lyricsFontSize() const;
 
 public slots:
     void setAudiverisPath(QString path);
     void setScanResolution(int dpi);
     void setOcrLanguage(QString code);
+    void setLyricsFontFace(QString face);
+    void setLyricsFontSize(double pt);
 
 signals:
     void audiverisPathChanged(QString audiverisPath);
     void scanResolutionChanged(int scanResolution);
     void ocrLanguageChanged(QString ocrLanguage);
+    void lyricsFontFaceChanged(QString lyricsFontFace);
+    void lyricsFontSizeChanged(double lyricsFontSize);
 };
 }

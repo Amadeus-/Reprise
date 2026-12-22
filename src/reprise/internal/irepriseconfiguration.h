@@ -68,6 +68,25 @@ public:
     virtual int confirmDialogY() const = 0;
     virtual void setConfirmDialogPosition(int x, int y) = 0;
 
+    //! 0.22.8 CLEAR REMEMBERED INSTRUMENT NAMES. Delete the instrument-name-prefs.json store (the per-template remembered
+    //! long/short staff names future imports auto-fill from). Resolves the same app-data path ImportConfirmModel writes it to
+    //! (via the injected IGlobalConfiguration). A safe no-op when the file does not exist; only affects FUTURE-import auto-fill,
+    //! never any already-open or saved score.
+    virtual void clearInstrumentNamePrefs() = 0;
+
+    //! 0.22.8 IMPORT-ONLY LYRICS FONT. The font family + size Reprise applies to the lyrics style (all verses) of a freshly
+    //! imported scan, so a scan's lyrics can match a chosen look without touching the global default style or any other score.
+    //! Defaults mirror muse's lyrics style (Edwin / 10pt): at the defaults the import restyle is a no-op and muse's behaviour is
+    //! unchanged (hasCustomImportLyricsFont() is then false). Stored under reprise/import/lyricsFont*.
+    virtual std::string importLyricsFontFace() const = 0;
+    virtual void setImportLyricsFontFace(const std::string& face) = 0;
+    virtual double importLyricsFontSize() const = 0;
+    virtual void setImportLyricsFontSize(double pt) = 0;
+
+    //! True only when the configured lyrics font differs from the muse baseline (Edwin / 10pt) -- the single gate the
+    //! import restyle checks, so an untouched (default) preference leaves the imported score's lyrics exactly as muse produced them.
+    virtual bool hasCustomImportLyricsFont() const = 0;
+
     //! Locate Audiveris by the C# Recognizer search order (PATH names audiveris/Audiveris/oemer, then the standard
     //! install folders under the common program-file bases). Empty if nothing is found.
     virtual muse::io::path_t detectAudiveris() const = 0;

@@ -58,6 +58,8 @@
 #include "engraving/dom/measurebase.h"
 #include "engraving/dom/box.h"
 #include "engraving/dom/property.h"
+#include "engraving/style/style.h"
+#include "engraving/style/styledef.h"
 
 #include "reprise/reprisecommands.h"
 #include "project/iopenprojectscenario.h"
@@ -141,6 +143,12 @@ void ImportProgressModel::initContext()
             //! the frame autosizes to its content and reset the padded stored height to the style default -- done BEFORE the
             //! auto-save so the .repr persists the tight frame. (Upstream importer untouched; this is a post-import fix-up.)
             tightenTitleFrame();
+
+            //! 0.22.8 IMPORT-ONLY LYRICS FONT: if the user configured a non-default lyrics font in Reprise Preferences, overwrite
+            //! THIS imported score's lyrics style (all verses) with it. A no-op at the default (Edwin/10pt), so muse's imported-
+            //! lyrics behaviour is otherwise unchanged. Like tightenTitleFrame: a direct, non-undoable import-setup fix-up applied
+            //! BEFORE the auto-save, so the .repr persists it; the global default style and every other score are untouched.
+            applyImportLyricsFont();
 
             //! Reprise Phase C: the imported score is now open + current in THIS window -- persist the whole session
             //! as a .repr bundle before flipping to Done.
@@ -1103,6 +1111,43 @@ void ImportProgressModel::tightenTitleFrame()
 
         break;   //! only the head title frame
     }
+
+    return;
+}
+
+void ImportProgressModel::applyImportLyricsFont()
+{
+    //! 0.22.8 IMPORT-ONLY LYRICS FONT. Gate on hasCustomImportLyricsFont(): at the muse baseline (Edwin/10pt) this is false and
+    //! we leave the imported score exactly as muse produced it (the open already forced the default lyric font via
+    //! setNeedUseDefaultFontOverride). Only a user-chosen font restyles -- and only THIS freshly imported score's style, never the
+    //! global default style and never any other score. Direct style setters (import setup, before the auto-save), matching
+    //! tightenTitleFrame; styleChanged() marks the relayout so the new lyric font lands in the live view before the .repr save.
+    if (!repriseConfiguration()->hasCustomImportLyricsFont())
+    {
+        return;
+    }
+
+    const notation::IMasterNotationPtr master = projectSession() ? projectSession()->masterNotation() : nullptr;
+    mu::engraving::Score* score = (master && master->notation() && master->notation()->elements())
+                                  ? master->notation()->elements()->msScore() : nullptr;
+    if (!score)
+    {
+        return;
+    }
+
+    const muse::String face = muse::String::fromStdString(repriseConfiguration()->importLyricsFontFace());
+    const double size = repriseConfiguration()->importLyricsFontSize();
+
+    //! Both verse parities (odd + even), face + size -- so every lyric line matches the chosen font.
+    score->style().set(mu::engraving::Sid::lyricsOddFontFace, face);
+    score->style().set(mu::engraving::Sid::lyricsOddFontSize, size);
+    score->style().set(mu::engraving::Sid::lyricsEvenFontFace, face);
+    score->style().set(mu::engraving::Sid::lyricsEvenFontSize, size);
+
+    //! Propagate the style change to the elements + trigger a full relayout (scanElements(updateStyle) + setLayoutAll()).
+    score->styleChanged();
+
+    LOGI() << "Reprise: applied import-only lyrics font '" << face << "' " << size << "pt to the imported score.";
 
     return;
 }

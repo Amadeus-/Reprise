@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.8] — 2026-12-22
+
+### Added
+- **A new Reprise preferences section for imported scores.** Open **Edit ▸ Preferences ▸ Reprise** to find two new controls. **Clear remembered instrument names** makes Reprise forget the instrument (staff) and short names it has learned from your earlier scans, so future imports stop auto-filling them — this affects future imports only, never a score you have already opened or saved, and it asks you to confirm first. **Lyrics font** lets you choose the font family and size Reprise uses for the lyrics of each sheet you import; it applies only to newly imported scans (not to the global default style or to scores you already have), and left at the default it changes nothing.
+
 ## [0.22.7] — 2026-12-22
 
 ### Changed

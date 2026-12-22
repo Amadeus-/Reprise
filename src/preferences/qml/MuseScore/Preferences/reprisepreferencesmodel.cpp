@@ -26,6 +26,7 @@
 #include <QJsonObject>
 
 #include "io/path.h"
+#include "translation.h"
 
 using namespace mu::preferences;
 
@@ -95,6 +96,40 @@ QString ReprisePreferencesModel::removeLanguage(const QString& code)
     return QString::fromStdString(ret.text());
 }
 
+QStringList ReprisePreferencesModel::allFonts() const
+{
+    return uiConfiguration()->possibleFontFamilies();
+}
+
+void ReprisePreferencesModel::requestClearInstrumentNames()
+{
+    const std::string title = muse::trc("preferences", "Clear remembered instrument names?");
+    const std::string question = muse::trc("preferences", "Reprise will forget the instrument (staff) and short names it has learned from your "
+                                                          "earlier scans, so future imports stop auto-filling them. This affects only future "
+                                                          "imports -- it does not change any score you have already opened or saved.\n\n"
+                                                          "This action cannot be undone.");
+
+    muse::IInteractive::ButtonData cancelBtn = interactive()->buttonData(muse::IInteractive::Button::Cancel);
+    cancelBtn.accent = true;
+
+    //! muse supplies no default text for Button::Clear, so build it explicitly as a destructive (non-accent) button keyed by
+    //! Button::Clear, so res.isButton(Button::Clear) below matches. Cancel stays the accented default.
+    muse::IInteractive::ButtonData clearBtn(muse::IInteractive::Button::Clear,
+                                            muse::trc("preferences", "Clear"), false, false,
+                                            muse::IInteractive::ButtonRole::DestructiveRole);
+
+    interactive()->warning(title, question, { cancelBtn, clearBtn }, cancelBtn.btn,
+                           { muse::IInteractive::Option::WithIcon },
+                           muse::trc("preferences", "Clear remembered instrument names"))
+    .onResolve(this, [this](const muse::IInteractive::Result& res) {
+        if (res.isButton(muse::IInteractive::Button::Clear)) {
+            repriseConfiguration()->clearInstrumentNamePrefs();
+        }
+    });
+
+    return;
+}
+
 QString ReprisePreferencesModel::audiverisPath() const
 {
     return repriseConfiguration()->audiverisPath().toQString();
@@ -141,4 +176,36 @@ void ReprisePreferencesModel::setOcrLanguage(QString code)
 
     repriseConfiguration()->setOcrLanguage(code.toStdString());
     emit ocrLanguageChanged(code);
+}
+
+QString ReprisePreferencesModel::lyricsFontFace() const
+{
+    return QString::fromStdString(repriseConfiguration()->importLyricsFontFace());
+}
+
+double ReprisePreferencesModel::lyricsFontSize() const
+{
+    return repriseConfiguration()->importLyricsFontSize();
+}
+
+void ReprisePreferencesModel::setLyricsFontFace(QString face)
+{
+    if (face == lyricsFontFace())
+    {
+        return;
+    }
+
+    repriseConfiguration()->setImportLyricsFontFace(face.toStdString());
+    emit lyricsFontFaceChanged(face);
+}
+
+void ReprisePreferencesModel::setLyricsFontSize(double pt)
+{
+    if (qFuzzyCompare(pt, lyricsFontSize()))
+    {
+        return;
+    }
+
+    repriseConfiguration()->setImportLyricsFontSize(pt);
+    emit lyricsFontSizeChanged(pt);
 }
