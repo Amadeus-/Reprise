@@ -122,6 +122,7 @@ qt_add_qml_module(preferences_qml
         internal/ProgramStartSection.qml
         internal/PublishMuseScoreComSection.qml
         internal/RemoteControlSection.qml
+        internal/RepriseImportStylingSection.qml
         internal/RepriseRecognitionSection.qml
         internal/RepriseTextRecognitionSection.qml
         internal/SaveToCloudSection.qml

@@ -106,5 +106,20 @@ PreferencesPage {
                 }
             }
         }
+
+        RepriseImportStylingSection {
+            id: importStylingSection
+
+            model: reprisePreferencesModel
+
+            navigation.section: root.navigationSection
+            navigation.order: root.navigationOrderStart + 3
+
+            onFocusChanged: {
+                if (activeFocus) {
+                    root.ensureContentVisibleRequested(Qt.rect(x, y, width, height))
+                }
+            }
+        }
     }
 }

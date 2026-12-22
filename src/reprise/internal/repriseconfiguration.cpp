@@ -31,6 +31,8 @@
 #include "settings.h"
 #include "global/types/val.h"
 
+#include "instrumentnameprefs.h"
+
 using namespace mu;
 using namespace mu::reprise;
 using namespace muse;
@@ -54,11 +56,20 @@ static constexpr int CONFIRM_DIALOG_POS_UNSET = std::numeric_limits<int>::min();
 //! Global default OCR text language (Tesseract code) the intake dialog's language dropdown opens on.
 static const Settings::Key OCR_LANGUAGE(module_name, "omr/ocrLanguage");
 
+//! 0.22.8 IMPORT-ONLY LYRICS FONT: the family + size applied to the lyrics style (all verses) of a freshly imported scan.
+static const Settings::Key IMPORT_LYRICS_FONT_FACE(module_name, "import/lyricsFontFace");
+static const Settings::Key IMPORT_LYRICS_FONT_SIZE(module_name, "import/lyricsFontSize");
+
 //! Default scan resolution (dpi). The useful range for notation really starts ~300.
 static constexpr int DEFAULT_SCAN_RESOLUTION = 300;
 
 //! The bundled baseline OCR language pack: English always ships beside the executable.
 static const std::string DEFAULT_OCR_LANGUAGE("eng");
+
+//! Baseline lyrics font, kept in lockstep with muse's lyricsOdd/EvenFont* style defaults (styledef.cpp: Edwin / 10pt). At
+//! these values the import restyle is a no-op, so the default preference leaves muse's imported-lyrics behaviour unchanged.
+static const std::string DEFAULT_IMPORT_LYRICS_FONT_FACE("Edwin");
+static constexpr double DEFAULT_IMPORT_LYRICS_FONT_SIZE = 10.0;
 
 void RepriseConfiguration::init()
 {
@@ -68,6 +79,8 @@ void RepriseConfiguration::init()
     settings()->setDefaultValue(LAST_IMPORT_PDF_DIR, Val(std::string()));
     settings()->setDefaultValue(CONFIRM_DIALOG_X, Val(CONFIRM_DIALOG_POS_UNSET));
     settings()->setDefaultValue(CONFIRM_DIALOG_Y, Val(CONFIRM_DIALOG_POS_UNSET));
+    settings()->setDefaultValue(IMPORT_LYRICS_FONT_FACE, Val(DEFAULT_IMPORT_LYRICS_FONT_FACE));
+    settings()->setDefaultValue(IMPORT_LYRICS_FONT_SIZE, Val(DEFAULT_IMPORT_LYRICS_FONT_SIZE));
 }
 
 muse::io::path_t RepriseConfiguration::audiverisPath() const
@@ -131,6 +144,61 @@ void RepriseConfiguration::setConfirmDialogPosition(int x, int y)
 {
     settings()->setSharedValue(CONFIRM_DIALOG_X, Val(x));
     settings()->setSharedValue(CONFIRM_DIALOG_Y, Val(y));
+}
+
+QString RepriseConfiguration::instrumentNamePrefsPath() const
+{
+    if (!globalConfiguration())
+    {
+        return QString();
+    }
+
+    //! The SAME app-data file ImportConfirmModel reads/writes (one flat JSON file beside the feedback offline queue).
+    return globalConfiguration()->userAppDataPath().toQString() + "/instrument-name-prefs.json";
+}
+
+void RepriseConfiguration::clearInstrumentNamePrefs()
+{
+    const QString prefsPath = instrumentNamePrefsPath();
+    if (prefsPath.isEmpty())
+    {
+        return;   //! no resolvable path -> nothing stored to clear
+    }
+
+    //! InstrumentNamePrefs::clear() is a safe no-op when the file does not exist, so this is always safe to call.
+    InstrumentNamePrefs(prefsPath).clear();
+
+    return;
+}
+
+std::string RepriseConfiguration::importLyricsFontFace() const
+{
+    const std::string face = settings()->value(IMPORT_LYRICS_FONT_FACE).toString();
+    return face.empty() ? DEFAULT_IMPORT_LYRICS_FONT_FACE : face;
+}
+
+void RepriseConfiguration::setImportLyricsFontFace(const std::string& face)
+{
+    settings()->setSharedValue(IMPORT_LYRICS_FONT_FACE, Val(face.empty() ? DEFAULT_IMPORT_LYRICS_FONT_FACE : face));
+}
+
+double RepriseConfiguration::importLyricsFontSize() const
+{
+    const double pt = settings()->value(IMPORT_LYRICS_FONT_SIZE).toDouble();
+    return pt > 0.0 ? pt : DEFAULT_IMPORT_LYRICS_FONT_SIZE;
+}
+
+void RepriseConfiguration::setImportLyricsFontSize(double pt)
+{
+    settings()->setSharedValue(IMPORT_LYRICS_FONT_SIZE, Val(pt > 0.0 ? pt : DEFAULT_IMPORT_LYRICS_FONT_SIZE));
+}
+
+bool RepriseConfiguration::hasCustomImportLyricsFont() const
+{
+    //! The import restyle's single gate: true only when the configured family/size differs from the muse baseline, so an
+    //! untouched (default) preference never restyles an imported score's lyrics.
+    return importLyricsFontFace() != DEFAULT_IMPORT_LYRICS_FONT_FACE
+           || importLyricsFontSize() != DEFAULT_IMPORT_LYRICS_FONT_SIZE;
 }
 
 muse::io::path_t RepriseConfiguration::which(const QString& name) const

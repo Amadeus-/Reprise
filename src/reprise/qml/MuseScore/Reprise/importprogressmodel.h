@@ -217,6 +217,12 @@ private:
     //! importer's padded stored height to the style default, so the frame is tight (upstream importer untouched).
     void tightenTitleFrame();
 
+    //! 0.22.8 IMPORT-ONLY LYRICS FONT: at the in-window Done site, if the user configured a non-default lyrics font in Reprise
+    //! Preferences, overwrite THIS imported score's lyrics style (odd + even verses, face + size) with it, then relayout. A no-op
+    //! at the muse baseline (Edwin/10pt). Direct style setters before the auto-save (like tightenTitleFrame); never touches the
+    //! global default style or any other score. In-window only -- a new-window import lives in a separate instance (its own open).
+    void applyImportLyricsFont();
+
     std::shared_ptr<AudiverisRunner> m_runner;
 
     QString m_title;
