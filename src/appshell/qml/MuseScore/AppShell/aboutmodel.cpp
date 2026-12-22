@@ -22,17 +22,11 @@
 
 #include "aboutmodel.h"
 
-#include <QClipboard>
-#include <QGuiApplication>
 #include <QUrl>
 
 #include "translation.h"
 
 using namespace mu::appshell;
-
-//! Reprise's own GitHub repository: the baked revision is a Reprise commit, so the Revision hyperlink + the clipboard
-//! string must resolve there, not upstream MuseScore.
-static const QString GITHUB_REVISION_URL("https://github.com/Amadeus-/Reprise/commit/");
 
 AboutModel::AboutModel(QObject* parent)
     : QObject(parent), muse::Contextable(muse::iocCtxForQmlObject(this))
@@ -47,26 +41,15 @@ AboutModel::AboutModel(QObject* parent)
 
 QString AboutModel::museScoreVersion() const
 {
-    QString version = QString::fromStdString(configuration()->museScoreVersion());
-    return application()->unstable()
-           ? muse::qtrc("appshell/about", "Unstable prerelease for %1").arg(version)
-           : version;
+    //! Reprise About: show the clean MAJOR.MINOR.PATCH app version (MUSE_APP_VERSION) only -- no "Unstable prerelease
+    //! for" label and no trailing build number.
+    return application()->version().toString();
 }
 
 QString AboutModel::repriseVersion() const
 {
     //! application()->version() is the bare version (no suffix); fullVersion() is the one that carries the suffix.
     return application()->version().toString();
-}
-
-QString AboutModel::museScoreRevisionLink() const
-{
-    const QString rev = QString::fromStdString(configuration()->museScoreRevision());
-    if (rev.isEmpty()) {
-        return muse::qtrc("global", "Unknown");
-    }
-    const QString revUrl = GITHUB_REVISION_URL + rev;
-    return QString("<a href=\"%1\">%2</a>").arg(revUrl, rev);
 }
 
 QString AboutModel::museScoreBuildDateTime() const
@@ -138,27 +121,6 @@ QString AboutModel::audiverisVersion() const
 bool AboutModel::audiverisProbed() const
 {
     return audiverisInfo()->probed();
-}
-
-void AboutModel::copyRevisionToClipboard() const
-{
-    QString osName = QSysInfo::prettyProductName();
-    if (QSysInfo::productType() == "windows" && (QSysInfo::productVersion() == "10" || QSysInfo::productVersion() == "11")) {
-        osName += " or later";
-    }
-
-    QString forClipboard = QString("OS: %1, Arch.: %2, Reprise version (%3-bit): %4-%5")
-                           .arg(osName, QSysInfo::currentCpuArchitecture())
-                           .arg(QSysInfo::WordSize)
-                           .arg(application()->version().toString(), application()->build());
-
-    const QString rev = QString::fromStdString(configuration()->museScoreRevision());
-    if (!rev.isEmpty()) {
-        const QString revUrl = GITHUB_REVISION_URL + rev;
-        forClipboard += QString(", revision: [%1](%2)").arg(rev, revUrl);
-    }
-
-    QGuiApplication::clipboard()->setText(forClipboard);
 }
 
 void AboutModel::toggleDevMode()
