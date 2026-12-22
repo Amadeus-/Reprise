@@ -114,8 +114,16 @@ public:
     virtual const HitElementContext& hitElementContext() const = 0;
     virtual void setHitElementContext(const HitElementContext& context) = 0;
 
+    // Reprise: sentinel hovered-measure index meaning "the cursor is over the score HEADER frame" -- the title/composer VBox
+    // (or any frame) ABOVE the first measure/system -- as distinct from -1 (no measure / empty canvas) and a real >= 0 measure.
+    // Emitted on hoveredMeasureChanged() by the scene input controller (src/notation) and consumed by the proofing band
+    // (ProofingStripModel, src/reprise) to follow the page-1 header region. Declared here so BOTH sides agree on the value;
+    // keep this the single source of truth (the band references HOVERED_MEASURE_HEADER, not a bare -2).
+    static constexpr int HOVERED_MEASURE_HEADER = -2;
+
     // Reprise: ungated hover-follow. setHoveredMeasure() pushes the global measure index (positional, pickup = 0) under the
-    // mouse, or -1 for none; hoveredMeasureChanged() notifies subscribers (the two-pane proofing band follows it).
+    // mouse, -1 for none, or HOVERED_MEASURE_HEADER when over the header frame; hoveredMeasureChanged() notifies subscribers
+    // (the two-pane proofing band follows it).
     virtual void setHoveredMeasure(int measureIndex) = 0;
     virtual muse::async::Channel<int> hoveredMeasureChanged() const = 0;
 

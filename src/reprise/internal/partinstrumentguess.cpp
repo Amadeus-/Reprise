@@ -183,7 +183,12 @@ QString normalizeInstrumentName(const QString& raw)
 //! a recognized instrument (neither as the part name, nor as the importer's detected trackName, nor as a generic musicXmlId hit).
 static bool isPlaceholderName(const QString& normalizedLower)
 {
-    static const char* kPlaceholders[] = { "", "voice", "piano", "grand piano", "musicxml part", "part", "unknown", "instrument" };
+    //! The trailing three are Audiveris's arbitrary GM synth-voice-family DEFAULT track-names (General MIDI programs 53/54/55:
+    //! Choir Aahs / Voice Oohs / Synth Voice). Audiveris emits one of these when it recognised staves but no real instrument --
+    //! e.g. an organ PEDAL part -- so they must NOT be trusted as a confident guess (they drop the part to amber "please assign"
+    //! instead of a confident-wrong green). Compared against the trimmed/lowercased normalized form (normalizeWithKey toLower).
+    static const char* kPlaceholders[] = { "", "voice", "piano", "grand piano", "musicxml part", "part", "unknown", "instrument",
+                                           "voice oohs", "choir aahs", "synth voice" };
     for (const char* p : kPlaceholders)
     {
         if (normalizedLower == QString::fromUtf8(p))

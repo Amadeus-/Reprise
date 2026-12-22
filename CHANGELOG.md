@@ -8,6 +8,14 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.1] — 2026-12-21
+
+### Added
+- **The original-scan band now follows the title block too.** When you hover over — or select — the title, composer or any text in the header area above the first line of music, the "Original scan" band jumps to the top of the first page and highlights the whole region above the first staff, with the label reading **Page 1 · header**. Previously the band only followed the measures of the music itself, so there was no quick way to line the top of the scan up against the title block you were proofing.
+
+### Fixed
+- **A pedal (or other unlabeled) part no longer pre-fills with a wrong instrument.** When a scan has a part the recognizer couldn't name — such as an organ pedal line — it sometimes arrived carrying one of the scanner's arbitrary default voice names (**Voice Oohs**, **Choir Aahs** or **Synth Voice**). Reprise used to treat those as a real instrument and mark the part a confident **guessed** choice; it now recognizes them as placeholders and marks the part **please assign** (amber) instead, so you're prompted to choose the right instrument rather than starting from a confidently wrong one.
+
 ## [0.22.0] — 2026-12-21
 
 ### Added

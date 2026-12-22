@@ -1160,6 +1160,15 @@ void NotationSceneInputController::updateHoveredMeasure(const HoverEvent& event)
     if (EngravingItem* item = interaction->hitElement(logicPos, hitWidth())) {
         if (const Measure* measure = item->findMeasure()) {
             measureIndex = measure->measureIndex();
+        } else if (MeasureBase* mb = item->findMeasureBase()) {
+            // Reprise: the hovered element is NOT inside a measure. If it sits in a FRAME positioned ABOVE the first measure
+            // (the title/composer VBox -- findMeasureBase() walks a hovered title Text up to its enclosing Box), report the
+            // HEADER sentinel so the proofing band follows the page-1 header region above the first system. Any other frame
+            // (a mid-score text frame) or empty canvas leaves measureIndex at -1. firstMeasure() is guarded for a frame-only score.
+            const Measure* firstMeasure = item->score() ? item->score()->firstMeasure() : nullptr;
+            if (mb->isBox() && firstMeasure && mb->isBefore(firstMeasure)) {
+                measureIndex = INotationInteraction::HOVERED_MEASURE_HEADER;
+            }
         }
 
         // Reprise: hitElement() sorts a note head ABOVE its stem/hook (elementIsLess), so over a head it returns the Note

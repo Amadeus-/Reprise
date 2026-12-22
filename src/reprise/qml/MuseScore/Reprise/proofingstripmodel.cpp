@@ -125,13 +125,21 @@ void ProofingStripModel::load()
         m_hoverDebounce->setInterval(50);
         connect(m_hoverDebounce, &QTimer::timeout, this, [this]()
         {
-            //! Trailing edge: apply the latest measure latched during the window (if any). Do NOT reopen the window here --
-            //! the next move re-arms the leading edge, which keeps the steady cadence without busy-spinning when idle.
-            if (m_pendingHoverMeasure >= 0)
+            //! Trailing edge: apply the latest target latched during the window (if any). Do NOT reopen the window here --
+            //! the next move re-arms the leading edge, which keeps the steady cadence without busy-spinning when idle. The
+            //! target is a real measure (>= 0) or the HEADER sentinel (-2); -1 means nothing pending.
+            if (m_pendingHoverMeasure != -1)
             {
-                const int32_t measure = m_pendingHoverMeasure;
+                const int32_t target = m_pendingHoverMeasure;
                 m_pendingHoverMeasure = -1;
-                followMeasure(measure);
+                if (target == mu::notation::INotationInteraction::HOVERED_MEASURE_HEADER)
+                {
+                    followHeaderRegion();
+                }
+                else
+                {
+                    followMeasure(target);
+                }
             }
         });
 
@@ -586,6 +594,7 @@ void ProofingStripModel::maybeSelectFirstOnOpen()
 void ProofingStripModel::updateFollow()
 {
     int32_t measure = -1;
+    bool header = false;
 
     const mu::notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
     if (notation && notation->interaction())
@@ -599,7 +608,21 @@ void ProofingStripModel::updateFollow()
             mu::engraving::MeasureBase* mb = sel->startMeasureBase();
             if (mb)
             {
-                measure = mb->isMeasure() ? mu::engraving::toMeasure(mb)->measureIndex() : -1;
+                if (mb->isMeasure())
+                {
+                    measure = mu::engraving::toMeasure(mb)->measureIndex();
+                }
+                else if (mb->isBox())
+                {
+                    //! A frame selection: if it sits ABOVE the first measure (the title/composer header frame), follow the
+                    //! page-1 header region instead of clearing. Any other frame (a mid-score text frame) leaves measure = -1.
+                    mu::engraving::Score* score = notation->elements() ? notation->elements()->msScore() : nullptr;
+                    mu::engraving::Measure* firstMeasure = score ? score->firstMeasure() : nullptr;
+                    if (firstMeasure && mb->isBefore(firstMeasure))
+                    {
+                        header = true;
+                    }
+                }
             }
         }
     }
@@ -613,23 +636,42 @@ void ProofingStripModel::updateFollow()
         proofingViewStateService()->syncFollowedMeasure(measure);
     }
 
-    //! Selection drives the follow directly (measure < 0 when nothing is selected -> clears hasCurrent).
-    followMeasure(measure);
+    //! Selection drives the follow directly. A header-frame selection follows the page-1 header region; otherwise the selected
+    //! measure (measure < 0 when nothing / a non-header frame is selected -> clears hasCurrent). syncFollowedMeasure above saw
+    //! measure == -1 for the header case, so it does not clobber the restored followed-measure target (it ignores a negative).
+    if (header)
+    {
+        followHeaderRegion();
+    }
+    else
+    {
+        followMeasure(measure);
+    }
 
     return;
 }
 
 void ProofingStripModel::scheduleHoverFollow(int32_t measure)
 {
-    //! Ignore a hover that resolves to no measure (empty canvas / non-measure, or the mouse left the view) and anything
-    //! while no map is held -- the band keeps showing the last followed measure rather than clearing on every stray move.
-    if (measure < 0 || !m_hasMap)
+    //! Ignore anything while no map is held, and a hover that resolves to no target: -1 (empty canvas / non-measure, or the
+    //! mouse left the view) -- the band keeps showing the last follow rather than clearing on every stray move. The HEADER
+    //! sentinel (-2, the title/composer frame above the first system) is a REAL target and passes through to a header follow.
+    if (!m_hasMap)
     {
         return;
     }
 
-    //! Already showing this measure -> nothing to do (and clear any stale pending so the trailing edge doesn't re-apply it).
-    if (measure == m_currentMeasure && m_hasCurrent)
+    const bool isHeader = (measure == mu::notation::INotationInteraction::HOVERED_MEASURE_HEADER);
+    if (measure < 0 && !isHeader)
+    {
+        return;
+    }
+
+    //! Already showing this target -> nothing to do (and clear any stale pending so the trailing edge doesn't re-apply it).
+    const bool alreadyShowing = m_hasCurrent
+                                && (isHeader ? m_currentIsHeader
+                                             : (!m_currentIsHeader && measure == m_currentMeasure));
+    if (alreadyShowing)
     {
         m_pendingHoverMeasure = -1;
         return;
@@ -641,14 +683,21 @@ void ProofingStripModel::scheduleHoverFollow(int32_t measure)
     if (m_hoverDebounce && !m_hoverDebounce->isActive())
     {
         m_pendingHoverMeasure = -1;
-        followMeasure(measure);
+        if (isHeader)
+        {
+            followHeaderRegion();
+        }
+        else
+        {
+            followMeasure(measure);
+        }
         m_hoverDebounce->start();
 
         return;
     }
 
-    //! Inside the open window: latch the latest hovered measure for the trailing apply. Do NOT restart the window (that would
-    //! be the old sliding debounce that never fires mid-sweep); the fixed window keeps the cadence steady.
+    //! Inside the open window: latch the latest hovered target (a real measure or the header sentinel) for the trailing apply.
+    //! Do NOT restart the window (that would be the old sliding debounce that never fires mid-sweep); the fixed window keeps cadence.
     m_pendingHoverMeasure = measure;
 
     return;
@@ -695,6 +744,10 @@ void ProofingStripModel::followMeasure(int32_t measure)
     m_currentMeasure = measure;
     m_hasCurrent = found;
     m_currentPageIndex = newPage;
+
+    //! Leaving header mode: a measure follow (or a cleared selection) is never the header region, so drop the header flag.
+    m_currentIsHeader = false;
+
     if (found)
     {
         m_rectX = rx;
@@ -712,6 +765,90 @@ void ProofingStripModel::followMeasure(int32_t measure)
 
     //! Red-vs-blue: is the measure we are now following one the bad-timing walk flags? Decides the highlight colour in QML.
     updateCurrentProblemFlag();
+
+    emit followChanged();
+
+    return;
+}
+
+void ProofingStripModel::followHeaderRegion()
+{
+    if (!proofingMapService() || !proofingMapService()->hasMap())
+    {
+        return;
+    }
+
+    const ProofingMap& map = proofingMapService()->map();
+
+    //! The header region is bounded below by the FIRST measure's scan top-Y (globalMeasureIndex == 0). Its rect already spans
+    //! the full vertical extent of the first system's staves, so its top-Y IS the first-system top -- the clean lower edge of
+    //! the title/composer block. Find that measure; without it there is nothing to anchor the header region to.
+    const ProofingMeasureRect* first = nullptr;
+    for (const ProofingMeasureRect& m : map.measures)
+    {
+        if (m.globalMeasureIndex == 0)
+        {
+            first = &m;
+            break;
+        }
+    }
+
+    if (!first)
+    {
+        return;
+    }
+
+    const int32_t page = first->pageIndex;
+
+    //! Header width = that page's full sheet-image width (so the strip spans the whole page). Fall back to the first measure's
+    //! right edge if an (older) map carries no per-page dims.
+    int32_t width = 0;
+    if (page >= 0 && page < static_cast<int32_t>(map.pages.size()))
+    {
+        width = map.pages[page].imageWidth;
+    }
+    if (width <= 0)
+    {
+        width = first->x + first->w;
+    }
+
+    //! Region in sheet-image pixel space: [page top (y = 0) -> first-measure top-Y], full page width.
+    const int32_t rx = 0;
+    const int32_t ry = 0;
+    const int32_t rw = width;
+    const int32_t rh = first->y;
+
+    //! Nothing to show when the first measure sits at the very top (no header strip above it): keep the last follow rather than
+    //! drawing a zero/negative rect.
+    if (rw <= 0 || rh <= 0)
+    {
+        return;
+    }
+
+    const bool unchanged = m_currentIsHeader && m_hasCurrent && (m_currentPageIndex == page)
+                           && (m_rectX == rx) && (m_rectY == ry) && (m_rectW == rw) && (m_rectH == rh);
+    if (unchanged)
+    {
+        return;
+    }
+
+    m_currentIsHeader = true;
+    m_hasCurrent = true;
+    m_currentMeasure = -1;
+    m_currentPageIndex = page;
+    m_rectX = rx;
+    m_rectY = ry;
+    m_rectW = rw;
+    m_rectH = rh;
+
+    //! The header is never a bad-timing problem measure: force the red highlight off (the QML binds currentMeasureIsProblem).
+    m_currentMeasureIsProblem = false;
+
+    //! Render the header page if the follow is the first to land on it, so the bound QML Image has a url when followChanged fires.
+    if (page >= 0)
+    {
+        ensurePageRendered(page);
+    }
 
     emit followChanged();
 
