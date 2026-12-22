@@ -118,15 +118,6 @@ StyledDialogView {
             StyledTextLabel {
                 width: parent.width
                 horizontalAlignment: Text.AlignLeft
-                //: %1 is a link reading "Reprise", %2 is the version number (plain text)
-                text: qsTrc("appshell/about", "%1 %2")
-                      .arg('<a href="https://github.com/Amadeus-/Reprise">Reprise</a>')
-                      .arg(aboutModel.repriseVersion())
-            }
-
-            StyledTextLabel {
-                width: parent.width
-                horizontalAlignment: Text.AlignLeft
                 //: %1 is a link reading "Qt", %2 is the version number (plain text)
                 text: qsTrc("appshell/about", "%1 %2")
                       .arg('<a href="https://www.qt.io">Qt</a>')
