@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.9] — 2026-12-22
+
+### Changed
+- **The Reprise preferences page is refined.** In **Edit ▸ Preferences**, the **Reprise** entry now sits at the top of the list, above **General**. On the Reprise page, the **Audiveris program** row now stretches its path box to fill the width, with the folder and **Detect** buttons pushed to the right edge. The **Scan resolution** control now sits directly beside its label, and is a dropdown of the supported resolutions — **200**, **300**, or **400 dpi** (default **300**) — in place of the former up/down number box.
+
 ## [0.22.8] — 2026-12-22
 
 ### Added

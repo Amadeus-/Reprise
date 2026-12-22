@@ -20,6 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import QtQuick
+import QtQuick.Layouts
 
 import Muse.Ui
 import Muse.UiComponents
@@ -56,6 +57,30 @@ BaseSection {
         }
     }
 
+    //! Supported scan-resolution tiers (dpi). These mirror the Import-Scan dialog's Faster/Standard/Best tiers and the
+    //! C++ snapToTier() set -- the recognition pipeline rasterizes PDFs at exactly these three resolutions (default 300).
+    readonly property var scanResolutionOptions: [
+        { text: qsTrc("preferences", "200 dpi"), value: 200 },
+        { text: qsTrc("preferences", "300 dpi"), value: 300 },
+        { text: qsTrc("preferences", "400 dpi"), value: 400 }
+    ]
+
+    //! Clamp a stored (possibly legacy / free-form) scan resolution to the nearest supported tier {200, 300, 400}, so a
+    //! non-listed stored value displays as its closest dropdown entry rather than leaving the control blank. The stored
+    //! preference key keeps its raw int value until the user explicitly picks a tier; this only affects what is shown.
+    function snapScanResolution(value) {
+        var best = root.scanResolutionOptions[0].value
+        var bestDist = Math.abs(value - best)
+        for (var i = 1; i < root.scanResolutionOptions.length; ++i) {
+            var dist = Math.abs(value - root.scanResolutionOptions[i].value)
+            if (dist < bestDist) {
+                bestDist = dist
+                best = root.scanResolutionOptions[i].value
+            }
+        }
+        return best
+    }
+
     Column {
         width: parent.width
         spacing: 6
@@ -65,15 +90,20 @@ BaseSection {
             horizontalAlignment: Text.AlignLeft
         }
 
-        Row {
+        //! The text entry fills all free width (Layout.fillWidth) so it stretches to the right; the FilePicker's own
+        //! folder-chooser button therefore sits at the right edge, and the Detect button follows it -- both pushed
+        //! flush right. The gap between the (now-wider) text box and the folder button is the FilePicker's internal
+        //! spacing (12 px), unchanged from before; the gap between the folder button and Detect is this row's spacing.
+        RowLayout {
             width: parent.width
             spacing: root.columnSpacing
 
             FilePicker {
                 id: audiverisPicker
 
-                pathFieldWidth: root.columnWidth
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.fillWidth: true
+                Layout.minimumWidth: root.columnWidth
+                Layout.alignment: Qt.AlignVCenter
 
                 dialogTitle: qsTrc("preferences", "Choose the Audiveris program")
                 filter: root.executableFilter
@@ -91,7 +121,7 @@ BaseSection {
             }
 
             FlatButton {
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.alignment: Qt.AlignVCenter
 
                 text: qsTrc("preferences", "Detect")
 
@@ -142,25 +172,37 @@ BaseSection {
         }
     }
 
-    IncrementalPropertyControlWithTitle {
-        title: qsTrc("preferences", "Scan resolution")
-
-        columnWidth: root.columnWidth
+    //! Scan resolution: the label and its dropdown are left-grouped (the label sizes to its text and the dropdown sits
+    //! right beside it), rather than pushing the control to a far-right column. The control is a dropdown of the three
+    //! supported DPI tiers (default 300), not a free-form spinbox.
+    Row {
         spacing: root.columnSpacing
-        control.width: 112
 
-        minValue: 200
-        maxValue: 400
-        currentValue: root.scanResolution
-        measureUnitsSymbol: qsTrc("preferences", "dpi")
+        StyledTextLabel {
+            anchors.verticalCenter: parent.verticalCenter
 
-        navigation.name: "ScanResolutionControl"
-        navigation.panel: root.navigation
-        navigation.row: 2
-        navigation.column: 0
+            text: qsTrc("preferences", "Scan resolution")
+            horizontalAlignment: Text.AlignLeft
+        }
 
-        onValueEdited: function(newValue) {
-            root.scanResolutionChangeRequested(newValue)
+        StyledDropdown {
+            id: scanResolutionDropdown
+
+            anchors.verticalCenter: parent.verticalCenter
+            width: 140
+
+            model: root.scanResolutionOptions
+
+            currentIndex: indexOfValue(root.snapScanResolution(root.scanResolution))
+
+            navigation.name: "ScanResolutionControl"
+            navigation.panel: root.navigation
+            navigation.row: 2
+            navigation.column: 0
+
+            onActivated: function(index, value) {
+                root.scanResolutionChangeRequested(value)
+            }
         }
     }
 }

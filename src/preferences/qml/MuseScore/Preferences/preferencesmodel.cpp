@@ -87,6 +87,12 @@ void PreferencesModel::load(const QString& currentPageId)
     qDeleteAll(m_items);
 
     m_items = {
+        //! Reprise fork: local-Audiveris recognition settings (paths + scan resolution + progress-popup behaviour).
+        //! Placeholder glyph reuses IMPORT until a dedicated Reprise icon exists. Pinned to the TOP of the nav list
+        //! (above General) so the fork's own settings are the first thing users see.
+        makeItem("reprise", QT_TRANSLATE_NOOP("preferences", "Reprise"), IconCode::Code::IMPORT,
+                 "Preferences/ReprisePreferencesPage.qml"),
+
         makeItem("general", QT_TRANSLATE_NOOP("preferences", "General"), IconCode::Code::SETTINGS_COG,
                  "Preferences/GeneralPreferencesPage.qml"),
 
@@ -121,11 +127,6 @@ void PreferencesModel::load(const QString& currentPageId)
 
         makeItem("import", QT_TRANSLATE_NOOP("preferences", "Import"), IconCode::Code::IMPORT,
                  "Preferences/ImportPreferencesPage.qml"),
-
-        //! Reprise fork: local-Audiveris recognition settings (paths + scan resolution + progress-popup behaviour).
-        //! Placeholder glyph reuses IMPORT until a dedicated Reprise icon exists.
-        makeItem("reprise", QT_TRANSLATE_NOOP("preferences", "Reprise"), IconCode::Code::IMPORT,
-                 "Preferences/ReprisePreferencesPage.qml"),
 
         makeItem("shortcuts", QT_TRANSLATE_NOOP("preferences", "Shortcuts"), IconCode::Code::SHORTCUTS,
                  "Preferences/ShortcutsPreferencesPage.qml"),
