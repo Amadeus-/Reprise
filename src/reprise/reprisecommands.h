@@ -851,7 +851,9 @@ struct ConfirmSetFieldCommand {
     static const inline auto input = std::tuple {
         muse::rcommand::Field{ "field", &ConfirmSetFieldCommand::field,
                                "Field to set: title|composer|subtitle|arranger|lyricist|translator|copyright|timeSignature|"
-                               "keyAccidentals|tempo|tempoBpm|tempoNoteIndex|pickup|pickupBeats|tab",
+                               "keyAccidentals|tempo|tempoBpm|tempoNoteIndex|pickup|pickupBeats|tab; OR a per-part staff name on "
+                               "the Instrument Names tab: partLongName:<row> (the \"Staff name\") or partShortName:<row> (the "
+                               "\"Short name\"), 0-based row; an empty value clears the short name",
                                muse::rcommand::Presence::Required },
         muse::rcommand::Field{ "value", &ConfirmSetFieldCommand::value,
                                "New value as a string (parsed to the field's type: int for keyAccidentals/tempoBpm/tempoNoteIndex/"

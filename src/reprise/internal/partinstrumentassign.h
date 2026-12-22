@@ -103,7 +103,9 @@ AssignResult assignInstrumentToPart(mu::notation::INotationPtr notation, const Q
 //! 0.21.9 NAME-ONLY apply: set the part's displayed LONG (and SHORT) staff name WITHOUT changing its instrument -- the path
 //! for a row whose instrument the user did NOT reassign but whose "Name in score" they edited (e.g. fixing a garbled OCR
 //! label "Voice Oohs" -> "Voice"). Undo-wrapped via EditPart::setInstrumentName/setInstrumentAbbreviature (plain text
-//! xml-escaped here). An empty `shortNameInScore` leaves the short name untouched. Returns false on any missing link.
+//! xml-escaped here). 0.22.5: an EXPLICITLY EMPTY (non-null) `shortNameInScore` CLEARS the short name (so muse shows no
+//! label on subsequent systems -- how a blank Confirm-dialog "Short name" is honored); a NULL `shortNameInScore` (not
+//! provided) leaves the current short untouched. Returns false on any missing link.
 bool setPartNamesInScore(mu::notation::INotationPtr notation, const QString& partId, const QString& nameInScore,
                          const QString& shortNameInScore);
 }
