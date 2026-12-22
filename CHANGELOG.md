@@ -8,6 +8,14 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.3] — 2026-12-22
+
+### Changed
+- **The original-scan band's page/measure readout is easier to read.** The small "Page N · measure N" line next to the **Original scan** title is now a touch bolder in contrast so it reads clearly on the light theme, while staying visibly secondary to the band title (and it still reads well in the dark theme).
+
+### Fixed
+- **Import dialog close buttons sit flush against the right edge.** The close (✕) on the "Recognizing sheet music", "Recognition failed" and "Confirm import details" windows is now aligned to the dialog's right edge, matching the feedback window.
+
 ## [0.22.2] — 2026-12-21
 
 ### Changed

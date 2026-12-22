@@ -41,7 +41,10 @@ StyledDialogView {
 
     //! Collapsed by default: the raw Audiveris log lives behind a "Details" disclosure so the calm plain-English cause
     //! leads and the technical tail is on demand. Mirrors the intake "Options" disclosure idiom (chevron + animated reveal).
-    property bool showDetails: false
+    //! 0.22.3: start EXPANDED under REPRISE_TEST_MODE so headless capture shows the full scrollable log without a synthetic
+    //! click (which is unreliable at high DPI); production is unchanged (repriseTest.active is false, so it stays collapsed).
+    //! The "Details" toggle still works in test mode (onClicked replaces this binding).
+    property bool showDetails: repriseTest.active
 
     objectName: "ImportErrorDialog"
 
@@ -75,8 +78,55 @@ StyledDialogView {
     frameless: true
     closeOnEscape: true
 
+    //! REPRISE_TEST_MODE (--test / headless capture): open with NO focus activation so a headless instance never raises this
+    //! window or steals the user's foreground (mirrors ImportProgressDialog). Default (activate normally) outside test mode.
+    openPolicies: repriseTest.active ? WindowView.NoActivateFocus : WindowView.Default
+
     ImportErrorModel {
         id: errorModel
+    }
+
+    //! Headless-capture window-suppression flag (see reprisetestmode.h). 0.22.3: this window is now OPENED in test mode (its
+    //! suppression used to be an early-return in ImportPdfController::showRecognitionError) so dev tooling can CAPTURE it via
+    //! capture-screenshot{target:"dialog"} -- but it must still put NOTHING on the user's screen, hence the offscreen pin +
+    //! content-hide below (identical recipe to ImportProgressDialog/ImportConfirmDialog). REPRISE DIVERGENCE (src\reprise).
+    RepriseTestMode {
+        id: repriseTest
+    }
+
+    //! REPRISE_TEST_MODE: pin this window off any physical screen for its whole life. WindowView::showView() sets the centred
+    //! geometry and shows on the same synchronous call stack, so clamping on the window's OWN x/y change yanks it straight back
+    //! to -32000 the instant showView's setGeometry moves it on-screen (no one-frame centre flash). Same pattern as the progress
+    //! popup. REPRISE DIVERGENCE (src\reprise).
+    Connections {
+        target: root.window
+        enabled: repriseTest.active
+        function onXChanged() {
+            if (root.window.x !== -32000) {
+                root.window.x = -32000
+            }
+        }
+        function onYChanged() {
+            if (root.window.y !== -32000) {
+                root.window.y = -32000
+            }
+        }
+    }
+
+    Component.onCompleted: {
+        //! REPRISE_TEST_MODE: park the window off-screen and hide its content outright so not a single frame is painted on the
+        //! user's screen. The capture path (CaptureContentVisibleGuard in screenshotcontroller) re-shows the content on the
+        //! still-offscreen window for the grab only, so target="dialog" still returns real pixels. Opacity 0 is a harmless belt
+        //! (a frameless per-pixel-alpha window ignores window opacity, so offscreen + content-hide is the real guard).
+        if (repriseTest.active && root.window) {
+            root.window.opacity = 0
+            root.window.x = -32000
+            root.window.y = -32000
+
+            if (root.contentItem) {
+                root.contentItem.visible = false
+            }
+        }
     }
 
     //! Build the whole copyable blob: the headline message, then the Audiveris output beneath it.
@@ -173,7 +223,6 @@ StyledDialogView {
 
                     ColumnLayout {
                         Layout.alignment: Qt.AlignVCenter
-                        Layout.fillWidth: true
                         spacing: 1
 
                         StyledTextLabel {
@@ -194,6 +243,12 @@ StyledDialogView {
                             horizontalAlignment: Text.AlignLeft
                         }
                     }
+
+                    //! 0.22.3 slack-eating spacer: pushes the alert badge + close-X group to the header's right edge. A plain
+                    //! Item honors Layout.fillWidth reliably where the nested title ColumnLayout (with Layout.alignment) did
+                    //! NOT -- the same fix already proven in FeedbackDialog's header and in the footer rows. (Removed the title
+                    //! ColumnLayout's own Layout.fillWidth above, which was silently ignored, in favour of this explicit spacer.)
+                    Item { Layout.fillWidth: true }
 
                     //! Red circular alert badge, left of the X.
                     Rectangle {
