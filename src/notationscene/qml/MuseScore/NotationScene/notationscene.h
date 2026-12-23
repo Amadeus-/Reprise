@@ -160,7 +160,8 @@ public:
     void showSearch() override;
 
 signals:
-    void showContextMenuRequested(int elementType, const QPointF& viewPos);
+    void showElementContextMenuRequested(int elementType, const QPointF& viewPos);
+    void showAutomationPointContextMenuRequested(const QPointF& viewPos);
     void hideContextMenuRequested();
 
     void showSearchRequested();
@@ -200,7 +201,10 @@ protected:
     virtual void onUnloadNotation(INotationPtr notation);
 
     // NotationSceneBase: the platform part
-    void openContextMenu(engraving::ElementType elementType, const muse::PointF& viewPos) override;
+    bool selectAutomationPointAt(const muse::PointF& viewPos) override;
+    void showAutomationPointContextMenu(const muse::PointF& viewPos) override;
+
+    void openElementContextMenu(engraving::ElementType elementType, const muse::PointF& viewPos) override;
     void closeContextMenu() override;
     void openElementPopup(ElementPopupType popupType) override;
     void closeElementPopup() override;
