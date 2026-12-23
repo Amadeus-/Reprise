@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.15] — 2026-12-23
+
+### Changed
+- **The Reprise preferences controls are sized to their content.** On the **Reprise** preferences page, the short value dropdowns no longer use arbitrarily wide fixed widths: the **Lyrics font size** (Imported scores), **Scan resolution** (Recognition), and **Default language** / **Add a language** (Text recognition) dropdowns are now only as wide as their widest listed option plus the standard dropdown chevron and padding. The **Add**, **Update**, and **Remove** language buttons are sized to their text label plus standard button padding instead of the default wide button floor. The lyrics font-family picker keeps its standard column width (matching muse's own typeface picker) since installed font names vary in length.
+
 ## [0.22.14] — 2026-12-22
 
 ### Changed
