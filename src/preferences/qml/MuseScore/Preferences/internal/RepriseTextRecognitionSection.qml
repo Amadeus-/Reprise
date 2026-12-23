@@ -20,6 +20,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import QtQuick
+import QtQuick.Layouts
 
 import Muse.Ui
 import Muse.UiComponents
@@ -53,6 +54,12 @@ BaseSection {
     property string statusText: ""
     property bool statusIsError: false
     property bool busy: false
+
+    //! Slim sizing for the language-area action buttons (Add/Update/Remove): a tighter height + horizontal padding than
+    //! the muse FlatButton default (30px tall, 16px side margins) so the installed-languages table reads dense. Applied
+    //! app-side only -- muse's FlatButton stays untouched (the footer OK/Cancel/Reset keep the muse-standard size).
+    readonly property int languageButtonHeight: 24
+    readonly property int languageButtonMargins: 10
 
     //! {text, value} model for the default-language dropdown: only INSTALLED packs can be the default. Never empty --
     //! falls back to English so the control always has a selection.
@@ -97,9 +104,28 @@ BaseSection {
         root.pendingAddCode = root.availablePacks.length > 0 ? root.availablePacks[0].code : ""
     }
 
+    //! Set the transient status line. A non-empty status shows immediately and (re)starts the auto-dismiss timer so it
+    //! clears after ~4s; a new status before then restarts the timer, giving each message its full window. Clearing to
+    //! empty (hides the line) also stops the pending timer.
     function setStatus(text, isError) {
         root.statusText = text
         root.statusIsError = isError
+
+        statusClearTimer.stop()
+        if (Boolean(text)) {
+            statusClearTimer.restart()
+        }
+    }
+
+    //! Auto-dismiss for the transient status line: clears it ~4s after the last setStatus(), hiding the line.
+    Timer {
+        id: statusClearTimer
+        interval: 4000
+        repeat: false
+        onTriggered: {
+            root.statusText = ""
+            root.statusIsError = false
+        }
     }
 
     //! Shared add/update entry point: run the blocking download, then refresh. An empty return means success.
@@ -238,71 +264,117 @@ BaseSection {
             horizontalAlignment: Text.AlignLeft
         }
 
-        Repeater {
-            id: installedRepeater
+        //! Aligned installed-languages table. A GridLayout (4 columns: name | status | Update | Remove) sizes each
+        //! column to its widest cell and keeps every row aligned regardless of how many languages are installed -- the
+        //! previous per-row Row{} delegates sized to their own content, so with many languages the status + buttons went
+        //! ragged. One Repeater per column drives the rows via explicit Layout.row/Layout.column (index = row), so the
+        //! cells of a given language line up across all four columns. The English (baseline/default) row's Remove cell
+        //! is simply left empty (the button is hidden) -- the other rows' Remove buttons still define column 4's width,
+        //! so the empty cell does not break alignment.
+        GridLayout {
+            id: installedGrid
 
-            model: root.installedPacks
+            columns: 4
+            columnSpacing: root.columnSpacing
+            rowSpacing: 8
 
-            delegate: Row {
-                id: packRow
+            //! Column 1 -- language name.
+            Repeater {
+                model: root.installedPacks
 
-                required property var modelData
-                required property int index
+                delegate: StyledTextLabel {
+                    required property var modelData
+                    required property int index
 
-                readonly property bool isBaseline: packRow.modelData.code === "eng"
-                readonly property bool isDefault: Boolean(root.model) && packRow.modelData.code === root.model.ocrLanguage
+                    Layout.row: index
+                    Layout.column: 0
+                    Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
 
-                width: parent.width
-                spacing: root.columnSpacing
-
-                //! Compact inline status row: the name sizes to its text (no wide 208px column), so name, status label,
-                //! and the Update/Remove buttons read tight together (name - status - button) with one standard gap --
-                //! each installed language is its own such row and they stack vertically in the Repeater.
-                StyledTextLabel {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: packRow.modelData.name
+                    text: modelData.name
                     horizontalAlignment: Text.AlignLeft
                 }
+            }
 
-                StyledTextLabel {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: packRow.isDefault ? qsTrc("preferences", "Installed (default)") : qsTrc("preferences", "Installed")
+            //! Column 2 -- installed status ("Installed" / "Installed (default)").
+            Repeater {
+                model: root.installedPacks
+
+                delegate: StyledTextLabel {
+                    required property var modelData
+                    required property int index
+
+                    readonly property bool isDefault: Boolean(root.model) && modelData.code === root.model.ocrLanguage
+
+                    Layout.row: index
+                    Layout.column: 1
+                    Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+
+                    text: isDefault ? qsTrc("preferences", "Installed (default)") : qsTrc("preferences", "Installed")
                     opacity: 0.6
+                    horizontalAlignment: Text.AlignLeft
                 }
+            }
 
-                FlatButton {
-                    anchors.verticalCenter: parent.verticalCenter
+            //! Column 3 -- Update.
+            Repeater {
+                model: root.installedPacks
+
+                delegate: FlatButton {
+                    required property var modelData
+                    required property int index
+
+                    Layout.row: index
+                    Layout.column: 2
+                    Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                    Layout.preferredHeight: root.languageButtonHeight
 
                     text: qsTrc("preferences", "Update")
-                    //! Size to the label + standard button padding, not the FlatButton 132px text-button floor.
+                    //! Size to the label + slim padding, not the FlatButton 132px text-button floor / 30px default size.
                     minWidth: 0
+                    margins: root.languageButtonMargins
                     enabled: !root.busy
 
-                    navigation.name: "UpdateLanguage_" + packRow.modelData.code
+                    navigation.name: "UpdateLanguage_" + modelData.code
                     navigation.panel: root.navigation
-                    navigation.row: 1 + packRow.index
+                    navigation.row: 1 + index
                     navigation.column: 1
 
-                    onClicked: root.runAddOrUpdate(packRow.modelData.code, packRow.modelData.name)
+                    onClicked: root.runAddOrUpdate(modelData.code, modelData.name)
                 }
+            }
 
-                FlatButton {
-                    anchors.verticalCenter: parent.verticalCenter
+            //! Column 4 -- Remove (hidden for the bundled English baseline and the current default language; the cell
+            //! stays empty so the remaining rows keep column 4 aligned).
+            Repeater {
+                model: root.installedPacks
+
+                delegate: FlatButton {
+                    required property var modelData
+                    required property int index
+
+                    readonly property bool isBaseline: modelData.code === "eng"
+                    readonly property bool isDefault: Boolean(root.model) && modelData.code === root.model.ocrLanguage
+
+                    Layout.row: index
+                    Layout.column: 3
+                    Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                    Layout.preferredHeight: root.languageButtonHeight
 
                     text: qsTrc("preferences", "Remove")
-                    //! Size to the label + standard button padding, not the FlatButton 132px text-button floor.
+                    //! Size to the label + slim padding, not the FlatButton 132px text-button floor / 30px default size.
                     minWidth: 0
+                    margins: root.languageButtonMargins
 
                     //! English is the bundled baseline and the current default language cannot be removed.
-                    visible: !packRow.isBaseline && !packRow.isDefault
+                    visible: !isBaseline && !isDefault
                     enabled: !root.busy
 
-                    navigation.name: "RemoveLanguage_" + packRow.modelData.code
+                    navigation.name: "RemoveLanguage_" + modelData.code
                     navigation.panel: root.navigation
-                    navigation.row: 1 + packRow.index
+                    navigation.row: 1 + index
                     navigation.column: 2
 
-                    onClicked: root.runRemove(packRow.modelData.code, packRow.modelData.name)
+                    onClicked: root.runRemove(modelData.code, modelData.name)
                 }
             }
         }
@@ -353,8 +425,11 @@ BaseSection {
 
                 text: qsTrc("preferences", "Add")
                 accentButton: true
-                //! Size to the label + standard button padding, not the FlatButton 132px text-button floor.
+                //! Size to the label + slim padding, not the FlatButton 132px text-button floor / 30px default size --
+                //! kept consistent with the Update/Remove buttons in the installed-languages table above.
                 minWidth: 0
+                margins: root.languageButtonMargins
+                height: root.languageButtonHeight
                 enabled: !root.busy && Boolean(root.pendingAddCode)
 
                 navigation.name: "AddLanguageButton"
