@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.14] — 2026-12-22
+
+### Changed
+- **The Reprise import "Lyrics font size" control is now a dropdown of standard point sizes.** In **Edit ▸ Preferences ▸ Reprise ▸ Imported scores**, the lyrics font size is chosen from a Word-style list of point sizes — **8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72** (default **10**) — in place of the former up/down number box. A previously stored size that isn't on the list shows as its nearest listed size. The lyrics font family control and the import-only apply behavior are unchanged.
+
 ## [0.22.13] — 2026-12-22
 
 ### Changed
