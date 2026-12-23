@@ -96,6 +96,12 @@ BaseSection {
 
     property int lyricsFontSizeDropdownWidth: 0
 
+    //! Shared label-column width for the two lyrics rows (font family + font size). Both labels sit in a column this
+    //! wide so their dropdowns line up at the same x right after a single standard gap -- a proper 2-column form rather
+    //! than the old wide 208px title column that stranded the font-family dropdown far to the right. Measured from the
+    //! longer of the two translated labels (+ 4px pad) once the fonts are available.
+    property int labelColumnWidth: 0
+
     //! Width that fits the widest {text, value} option plus the fixed StyledDropdown chrome (26px + the chevron glyph).
     function dropdownContentWidth(options) {
         var textWidth = 0
@@ -106,9 +112,20 @@ BaseSection {
         return Math.ceil(textWidth) + Math.ceil(chevronMetrics.advanceWidth) + 26
     }
 
-    //! The listed sizes are static, so the width is measured once the fonts are available.
+    //! Width that fits the widest of the given label strings (measured in the body font).
+    function measureLabelWidth(texts) {
+        var w = 0
+        for (var i = 0; i < texts.length; ++i) {
+            optionMetrics.text = texts[i]
+            w = Math.max(w, Math.ceil(optionMetrics.advanceWidth))
+        }
+        return w
+    }
+
+    //! The listed sizes + label texts are static, so the widths are measured once the fonts are available.
     Component.onCompleted: {
         root.lyricsFontSizeDropdownWidth = root.dropdownContentWidth(root.lyricsFontSizeOptions)
+        root.labelColumnWidth = root.measureLabelWidth([lyricsFontLabel.text, lyricsFontSizeLabel.text]) + 4
     }
 
     Column {
@@ -145,40 +162,62 @@ BaseSection {
         }
     }
 
-    ComboBoxWithTitle {
-        id: lyricsFontControl
-
-        title: qsTrc("preferences", "Lyrics font")
-        columnWidth: root.columnWidth
-
-        model: root.fontFamilies
-        currentIndex: root.fontFamilies.indexOf(Boolean(root.model) ? root.model.lyricsFontFace : "")
-
-        navigationName: "LyricsFontFaceBox"
-        navigationPanel: root.navigation
-        navigationRow: 1
-        navigationColumn: 0
-
-        dropdownComp: Component {
-            FontDropdown { }
-        }
-
-        onValueEdited: function(newIndex, newValue) {
-            if (Boolean(root.model) && newIndex >= 0 && newIndex < root.fontFamilies.length) {
-                root.model.lyricsFontFace = root.fontFamilies[newIndex]
-            }
-        }
-    }
-
-    //! Lyrics font size: a dropdown of standard (Word-style) point sizes (default 10), not a free-form spinbox. The label
-    //! and its dropdown are left-grouped (the label sizes to its text and the dropdown sits right beside it). A legacy /
-    //! non-listed stored size displays as its nearest listed entry via snapLyricsFontSize(); a user pick writes the chosen
-    //! size back through model.lyricsFontSize (whose setter keeps the existing default-10 no-op gate).
+    //! Lyrics font (family): a FontDropdown of the curated font-family list. The label sits in the shared
+    //! labelColumnWidth column so its dropdown lines up with the font-size dropdown below (one 2-column form, a single
+    //! standard gap -- no stranded far-right control). Replaces the former ComboBoxWithTitle, whose wide 208px title
+    //! column pushed this dropdown far to the right and out of line with its sibling row.
     Row {
         spacing: root.columnSpacing
 
         StyledTextLabel {
+            id: lyricsFontLabel
+
             anchors.verticalCenter: parent.verticalCenter
+            width: root.labelColumnWidth
+
+            text: qsTrc("preferences", "Lyrics font")
+            horizontalAlignment: Text.AlignLeft
+        }
+
+        FontDropdown {
+            id: lyricsFontDropdown
+
+            anchors.verticalCenter: parent.verticalCenter
+            //! The family list holds font names, so keep this ~208 wide (unlike the short, measured size dropdown).
+            width: root.columnWidth
+
+            //! Show blank (not the "--" indeterminate placeholder) when the stored face is not in the list, as the
+            //! former ComboBoxWithTitle did.
+            indeterminateText: ""
+
+            model: root.fontFamilies
+            currentIndex: root.fontFamilies.indexOf(Boolean(root.model) ? root.model.lyricsFontFace : "")
+
+            navigation.name: "LyricsFontFaceBox"
+            navigation.panel: root.navigation
+            navigation.row: 1
+            navigation.column: 0
+
+            onActivated: function(index, value) {
+                if (Boolean(root.model) && index >= 0 && index < root.fontFamilies.length) {
+                    root.model.lyricsFontFace = root.fontFamilies[index]
+                }
+            }
+        }
+    }
+
+    //! Lyrics font size: a dropdown of standard (Word-style) point sizes (default 10), not a free-form spinbox. Its label
+    //! sits in the same shared labelColumnWidth column as the font-family row above, so the two dropdowns align (a proper
+    //! 2-column form). A legacy / non-listed stored size displays as its nearest listed entry via snapLyricsFontSize(); a
+    //! user pick writes the chosen size back through model.lyricsFontSize (whose setter keeps the default-10 no-op gate).
+    Row {
+        spacing: root.columnSpacing
+
+        StyledTextLabel {
+            id: lyricsFontSizeLabel
+
+            anchors.verticalCenter: parent.verticalCenter
+            width: root.labelColumnWidth
 
             text: qsTrc("preferences", "Lyrics font size")
             horizontalAlignment: Text.AlignLeft
