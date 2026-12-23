@@ -39,6 +39,44 @@ BaseSection {
     //! The curated font-family list the lyrics-font combo builds its model from (muse's possibleFontFamilies()).
     readonly property var fontFamilies: Boolean(root.model) ? root.model.allFonts() : []
 
+    //! Standard (Word-style) point sizes the lyrics-font-size dropdown offers (default 10). The stored key
+    //! reprise/import/lyricsFontSize is a double (pt); these whole-number values map cleanly to/from it (JS has a single
+    //! number type, so 10 === 10.0). A user pick writes the chosen size straight back through model.lyricsFontSize.
+    readonly property var lyricsFontSizeOptions: [
+        { text: "8", value: 8 },
+        { text: "9", value: 9 },
+        { text: "10", value: 10 },
+        { text: "11", value: 11 },
+        { text: "12", value: 12 },
+        { text: "14", value: 14 },
+        { text: "16", value: 16 },
+        { text: "18", value: 18 },
+        { text: "20", value: 20 },
+        { text: "22", value: 22 },
+        { text: "24", value: 24 },
+        { text: "26", value: 26 },
+        { text: "28", value: 28 },
+        { text: "36", value: 36 },
+        { text: "48", value: 48 },
+        { text: "72", value: 72 }
+    ]
+
+    //! Clamp a stored (possibly legacy / free-form) lyrics font size to the nearest listed point size, so a non-listed
+    //! stored value displays as its closest dropdown entry rather than leaving the control blank. The stored preference
+    //! key keeps its raw double value until the user explicitly picks a size; this only affects what is shown.
+    function snapLyricsFontSize(value) {
+        var best = root.lyricsFontSizeOptions[0].value
+        var bestDist = Math.abs(value - best)
+        for (var i = 1; i < root.lyricsFontSizeOptions.length; ++i) {
+            var dist = Math.abs(value - root.lyricsFontSizeOptions[i].value)
+            if (dist < bestDist) {
+                bestDist = dist
+                best = root.lyricsFontSizeOptions[i].value
+            }
+        }
+        return best
+    }
+
     Column {
         width: parent.width
         spacing: 6
@@ -98,30 +136,39 @@ BaseSection {
         }
     }
 
-    IncrementalPropertyControlWithTitle {
-        id: lyricsFontSizeControl
+    //! Lyrics font size: a dropdown of standard (Word-style) point sizes (default 10), not a free-form spinbox. The label
+    //! and its dropdown are left-grouped (the label sizes to its text and the dropdown sits right beside it). A legacy /
+    //! non-listed stored size displays as its nearest listed entry via snapLyricsFontSize(); a user pick writes the chosen
+    //! size back through model.lyricsFontSize (whose setter keeps the existing default-10 no-op gate).
+    Row {
+        spacing: root.columnSpacing
 
-        title: qsTrc("preferences", "Lyrics font size")
-        columnWidth: root.columnWidth
-        control.width: 112
+        StyledTextLabel {
+            anchors.verticalCenter: parent.verticalCenter
 
-        control.decimals: 1
-        control.step: 0.5
-        minValue: 4
-        maxValue: 50
-        currentValue: Boolean(root.model) ? root.model.lyricsFontSize : 10
+            text: qsTrc("preferences", "Lyrics font size")
+            horizontalAlignment: Text.AlignLeft
+        }
 
-        //: Abbreviation of "points", used to specify a font size
-        measureUnitsSymbol: qsTrc("global", "pt")
+        StyledDropdown {
+            id: lyricsFontSizeDropdown
 
-        navigation.name: "LyricsFontSizeControl"
-        navigation.panel: root.navigation
-        navigation.row: 2
-        navigation.column: 0
+            anchors.verticalCenter: parent.verticalCenter
+            width: 112
 
-        onValueEdited: function(newValue) {
-            if (Boolean(root.model)) {
-                root.model.lyricsFontSize = newValue
+            model: root.lyricsFontSizeOptions
+
+            currentIndex: indexOfValue(root.snapLyricsFontSize(Boolean(root.model) ? root.model.lyricsFontSize : 10))
+
+            navigation.name: "LyricsFontSizeControl"
+            navigation.panel: root.navigation
+            navigation.row: 2
+            navigation.column: 0
+
+            onActivated: function(index, value) {
+                if (Boolean(root.model)) {
+                    root.model.lyricsFontSize = value
+                }
             }
         }
     }
