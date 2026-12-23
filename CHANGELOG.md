@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.12] — 2026-12-22
+
+### Added
+- **A top-level Preferences menu.** The main menu bar now has a **Preferences** entry between **Extensions** and **Help**, opening the same Preferences window. **Edit ▸ Preferences** is unchanged — both routes stay available.
+
 ## [0.22.11] — 2026-12-22
 
 ### Changed
