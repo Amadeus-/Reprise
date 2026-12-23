@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.18] — 2026-12-23
+
+### Changed
+- **The Reprise preferences page now matches muse's native pages more closely.** On **Edit ▸ Preferences ▸ Reprise**: the three top-level sections (**Recognition**, **Text recognition**, **Imported scores**) are now divided by full-width **section separator lines**, the same idiom muse uses on its Canvas and General pages. Inside **Text recognition**, the divider under **Default language** is now a distinct within-section **sub-divider** — shorter (half width, left-aligned) and lighter — so it no longer reads as a full section break between it and the **Installed languages** management below. All of the value **dropdowns** (**Scan resolution**, **Default language**, **Lyrics font**, **Lyrics font size**, and the **Add a language** picker) are now **slimmed to match the slim in-page buttons**, so controls on the page share a consistent height. The gap **after each section heading** before its first control is **tightened** for a denser, more balanced page.
+
 ## [0.22.17] — 2026-12-23
 
 ### Changed
