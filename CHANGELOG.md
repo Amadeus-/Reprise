@@ -11,7 +11,7 @@ below `1.0.0` is pre-release.
 ## [0.22.19] — 2026-12-23
 
 ### Changed
-- **The Reprise installed-languages list is indented under its heading.** On **Edit ▸ Preferences ▸ Reprise ▸ Text recognition**, the aligned **Installed languages** table (language name · status · **Update** / **Remove**) is now **inset to the right** of the **Installed languages** and **Add a language** heading labels, so the list reads clearly as a child of its heading instead of starting flush with it. The whole grid shifts right by the standard muse sub-content indent; the columns stay aligned across every row, and the **Default language** row and the heading labels themselves are unchanged.
+- **The Reprise language sub-sections are indented under their headings.** On **Edit ▸ Preferences ▸ Reprise ▸ Text recognition**, the content below the **Installed languages** and **Add a language** headings is now **inset to the right** of those heading labels by the standard muse sub-content indent, so each list reads clearly as a child of its heading instead of starting flush with it. Under **Installed languages**, the aligned table (language name · status · **Update** / **Remove**) shifts right as a unit with its columns still aligned across every row; under **Add a language**, the language picker, **Add** button, the status line, and the Tesseract info note shift right to match. The **Installed languages** and **Add a language** heading labels and the **Default language** row stay at the content margin.
 
 ## [0.22.18] — 2026-12-23
 

@@ -420,8 +420,13 @@ BaseSection {
             horizontalAlignment: Text.AlignLeft
         }
 
+        //! Inset the picker+Add row under the "Add a language" heading by the SAME 16px as the installed-languages grid,
+        //! so this sub-section's content reads as a child of its heading too (heading label stays at the margin). These
+        //! are Column children, so a plain x offset shifts them; width is trimmed by the same 16 to keep the right edge
+        //! aligned with the un-indented content above (a clean indented block, not a right-bleeding one).
         Row {
-            width: parent.width
+            x: 16
+            width: parent.width - 16
             spacing: root.columnSpacing
 
             visible: root.availablePacks.length > 0
@@ -477,7 +482,8 @@ BaseSection {
         }
 
         StyledTextLabel {
-            width: parent.width
+            x: 16
+            width: parent.width - 16
             visible: root.availablePacks.length === 0
             text: qsTrc("preferences", "All available languages are installed.")
             opacity: 0.6
@@ -486,9 +492,11 @@ BaseSection {
         }
     }
 
-    //! Transient status / progress line (downloading, ready, or an error).
+    //! Transient status / progress line (downloading, ready, or an error). Indented +16 like the rest of the "Add a
+    //! language" sub-section content it reports on, so it sits under that heading rather than flush at the margin.
     StyledTextLabel {
-        width: parent.width
+        x: 16
+        width: parent.width - 16
         visible: Boolean(root.statusText)
         text: root.statusText
         color: ui.theme.fontColor
@@ -498,8 +506,10 @@ BaseSection {
     }
 
     //! Info line: packs use the legacy OCR model Reprise needs; adding or updating needs an internet connection.
+    //! Indented +16 like the rest of the "Add a language" sub-section content, so it sits under that heading.
     StyledTextLabel {
-        width: parent.width
+        x: 16
+        width: parent.width - 16
         text: qsTrc("preferences", "Language packs are downloaded from the Tesseract project. Adding or updating a language needs an internet connection; English works offline out of the box.")
         opacity: 0.6
         horizontalAlignment: Text.AlignLeft
