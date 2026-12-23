@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.11] — 2026-12-22
+
+### Changed
+- **The top menu bar is trimmed to what Reprise needs.** In the **View** menu, the **Timeline**, **Mixer**, and **Piano keyboard** panel toggles and the **Playback setup** item are removed, and **View ▸ Show** no longer lists **Sound flags**. In the **Tools** menu, **Resequence rehearsal marks** and **Copy lyrics** are removed. In the **Help** menu, **Online handbook**, **Ask for help**, and **Clear online-sounds cache** are removed, and **Help ▸ Diagnostics** is trimmed to only **Save diagnostic files** (the Reload-playback-cache and System paths/graphics/profiler entries are gone). The full developer diagnostics menu is unchanged in developer builds.
+
 ## [0.22.10] — 2026-12-22
 
 ### Changed

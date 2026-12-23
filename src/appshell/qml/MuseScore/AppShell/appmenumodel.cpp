@@ -263,10 +263,6 @@ MenuItem* AppMenuModel::makeViewMenu()
         makeMenuItem(ToggleSelectionFilterDockCommand::id),
         makeMenuItem(ToggleUndoHistoryDockCommand::id),
         makeMenuItem(ToggleNavigatorDockCommand::id),
-        makeMenuItem(ToggleTimelineDockCommand::id),
-        makeMenuItem(ToggleMixerDockCommand::id),
-        makeMenuItem(TogglePianoKeyboardDockCommand::id),
-        makeMenuItem(OpenPlaybackSetupCommand::id),
         makeSeparator(),
         makeMenu(TranslatableString("appshell/menu/view", "&Toolbars"), {
             makeMenuItem(TogglePlaybackDockCommand::id),
@@ -280,7 +276,6 @@ MenuItem* AppMenuModel::makeViewMenu()
             makeMenuItem(ShowFramesCommand::id),
             makeMenuItem(ShowPageBordersCommand::id),
             makeMenuItem(ShowIrregularCommand::id),
-            makeMenuItem(ShowSoundFlagsCommand::id),
         }, "menu-show"),
         makeSeparator(),
         makeMenuItem(RestoreDefaultLayoutCommand::id),
@@ -358,9 +353,7 @@ MenuItem* AppMenuModel::makeToolsMenu()
         }, "menu-enharmonic-spelling"),
         makeSeparator(),
         makeMenuItem(RegroupRhythmsCommand::id),
-        makeMenuItem(ResequenceRehearsalMarksCommand::id),
         makeSeparator(),
-        makeMenuItem(CopyLyricsCommand::id),
         makeMenuItem(RemoveEmptyTrailingMeasuresCommand::id),
         makeSeparator(),
         //! Reprise (0.19.9): re-open the "Confirm import details" dialog on the current scan. Greys out off a .repr (its enable
@@ -415,20 +408,11 @@ MenuItem* AppMenuModel::makeHelpMenu(bool addDiagnosticsSubMenu)
     helpItems << updateCheckPlaceholder;
     helpItems << makeSeparator();
 
-    if (MenuItem* onlineHandbookItem = makeMenuItem(OnlineHandbookCommand::id)) {
-        onlineHandbookItem->setEnabled(false);
-        helpItems << onlineHandbookItem;
-    }
-
-    if (MenuItem* askHelpItem = makeMenuItem(AskHelpCommand::id)) {
-        askHelpItem->setEnabled(false);
-        helpItems << askHelpItem;
-    }
-
-    helpItems << makeSeparator();
-
     if (addDiagnosticsSubMenu) {
-        helpItems << makeDiagnosticsMenu();
+        //! Reprise (0.22.11): the RELEASE Help ▸ Diagnostics submenu is trimmed to only
+        //! "Save diagnostic files" (fullSet=false). The DEV-mode top-level Diagnostics
+        //! menu keeps the full set via the default fullSet=true call in load().
+        helpItems << makeDiagnosticsMenu(/*fullSet*/ false);
         helpItems << makeSeparator();
     }
 
@@ -439,25 +423,31 @@ MenuItem* AppMenuModel::makeHelpMenu(bool addDiagnosticsSubMenu)
     helpItems << makeSeparator();
 
     //! Reprise 0.20.0 Feedback Client (Phase 1): Report a bug / Send feedback, their own section between the About group and
-    //! the Clear-online-sounds-cache item. Both commands live in the reprise module (always enabled); the titles come from
+    //! Revert to factory settings. Both commands live in the reprise module (always enabled); the titles come from
     //! their CommandInfo.
     helpItems << makeMenuItem(REPRISE_REPORT_BUG_COMMAND);
     helpItems << makeMenuItem(REPRISE_SEND_FEEDBACK_COMMAND);
     helpItems << makeSeparator();
-
-    if (MenuItem* clearOnlineSoundsCacheItem = makeMenuItem(ClearOnlineSoundsCacheCommand::id)) {
-        clearOnlineSoundsCacheItem->setEnabled(false);
-        helpItems << clearOnlineSoundsCacheItem;
-        helpItems << makeSeparator();
-    }
 
     helpItems << makeMenuItem(RevertToFactoryCommand::id);
 
     return makeMenu(TranslatableString("appshell/menu/help", "&Help"), helpItems, "menu-help");
 }
 
-MenuItem* AppMenuModel::makeDiagnosticsMenu()
+MenuItem* AppMenuModel::makeDiagnosticsMenu(bool fullSet)
 {
+    //! Reprise (0.22.11): shared builder for both the DEV-mode top-level Diagnostics menu
+    //! and the RELEASE Help ▸ Diagnostics submenu. When fullSet is false (release help
+    //! submenu) the menu is trimmed to only "Save diagnostic files"; the default true path
+    //! (dev top-level) builds the complete diagnostics tree.
+    if (!fullSet) {
+        MenuItemList releaseItems {
+            makeMenuItem(SaveFilesCommand::id),
+        };
+
+        return makeMenu(TranslatableString("appshell/menu/diagnostics", "&Diagnostics"), releaseItems, "menu-diagnostic");
+    }
+
     MenuItemList items {
         makeMenuItem(SaveFilesCommand::id),
         makeMenuItem(ReloadPlaybackCacheCommand::id),
