@@ -400,9 +400,11 @@ MenuItem* AppMenuModel::makePreferencesMenu()
     //! top-level item would render its label but open an empty dropdown and never fire the command.
     //! Making it fire directly would require editing the menu-bar delegate (out of this change's scope),
     //! so we use the clean app-side fallback: a "Preferences" dropdown with one child that fires the
-    //! command. The child title ("&Preferences…") comes from the command's own CommandInfo.
+    //! command. The child's DISPLAY title is overridden app-side to "Edit Preferences/Settings" via the
+    //! makeMenuItem(command, title) overload — the action stays PreferencesCommand::id and the command's
+    //! own CommandInfo is untouched; only the visible MenuItem title differs from the default "Preferences…".
     MenuItemList preferencesItems {
-        makeMenuItem(PreferencesCommand::id)
+        makeMenuItem(PreferencesCommand::id, TranslatableString("appshell/menu/preferences", "&Edit Preferences/Settings"))
     };
 
     return makeMenu(TranslatableString("appshell/menu/preferences", "&Preferences"), preferencesItems, "menu-preferences");
