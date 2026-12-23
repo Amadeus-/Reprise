@@ -1748,6 +1748,11 @@ const std::set<std::string>& AutomationController::dispatchAllowlist()
         //! Safe, read-only app command: opens the "About Reprise" info dialog (no score/state mutation) so it can be
         //! driven + captured headlessly under --test.
         "app/about-musescore",
+        //! Safe, read-only app command: opens the Preferences dialog via the ordinary menu path -- interactive()->open
+        //! ("muse://preferences") with NO currentPageId query -- so PreferencesModel::load("") runs the default-page
+        //! logic. (The capture-preferences dev tool forces currentPageId=reprise and so cannot prove that default.)
+        //! No score/state mutation; dialog edits are only committed on explicit Apply, which --test never issues.
+        "app/preferences",
     };
 
     return s_allow;

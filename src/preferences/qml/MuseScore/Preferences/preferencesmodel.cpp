@@ -78,7 +78,10 @@ void PreferencesModel::load(const QString& currentPageId)
     } else {
         const QString& lastOpenedPageId = configuration()->preferencesDialogLastOpenedPageId();
         if (lastOpenedPageId.isEmpty()) {
-            setCurrentPageId("general");
+            //! Reprise fork: default the Preferences dialog to the "Reprise" page on first open (when no page
+            //! was navigated to this session), instead of upstream's "general". Genuine last-used-page restore
+            //! (within a session, via the in-memory appshell page id) is preserved by the else branch below.
+            setCurrentPageId("reprise");
         } else {
             setCurrentPageId(lastOpenedPageId);
         }
@@ -88,9 +91,10 @@ void PreferencesModel::load(const QString& currentPageId)
 
     m_items = {
         //! Reprise fork: local-Audiveris recognition settings (paths + scan resolution + progress-popup behaviour).
-        //! Placeholder glyph reuses IMPORT until a dedicated Reprise icon exists. Pinned to the TOP of the nav list
-        //! (above General) so the fork's own settings are the first thing users see.
-        makeItem("reprise", QT_TRANSLATE_NOOP("preferences", "Reprise"), IconCode::Code::IMPORT,
+        //! Uses the CONFIGURE (wrench/config) glyph — the same one the "Advanced" entry uses — deliberately chosen
+        //! by the user as the fork's nav icon. Pinned to the TOP of the nav list (above General) so the fork's own
+        //! settings are the first thing users see.
+        makeItem("reprise", QT_TRANSLATE_NOOP("preferences", "Reprise"), IconCode::Code::CONFIGURE,
                  "Preferences/ReprisePreferencesPage.qml"),
 
         makeItem("general", QT_TRANSLATE_NOOP("preferences", "General"), IconCode::Code::SETTINGS_COG,
