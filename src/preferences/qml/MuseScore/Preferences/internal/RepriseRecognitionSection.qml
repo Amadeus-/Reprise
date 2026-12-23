@@ -38,6 +38,14 @@ BaseSection {
 
     property int scanResolution: 300
 
+    //! Slim sizing for the in-page Reprise-Prefs action buttons (here: Detect) -- a tighter height + horizontal padding
+    //! than the muse FlatButton default (30px tall, 16px side margins) so the whole Reprise preferences page reads
+    //! dense/consistent. Applied app-side only (muse FlatButton untouched). ⚠ SAME VALUES as RepriseTextRecognitionSection
+    //! + RepriseImportStylingSection (24 / 10). (The FilePicker's own folder-chooser button is NOT slimmed -- muse's
+    //! FilePicker exposes only buttonWidth, not height/margins, so it isn't overridable app-side; left muse-standard.)
+    readonly property int tightButtonHeight: 24
+    readonly property int tightButtonMargins: 10
+
     readonly property var executableFilter: [qsTrc("preferences", "Executable files") + " (*.exe)"]
 
     signal audiverisPathChangeRequested(string path)
@@ -156,8 +164,12 @@ BaseSection {
 
             FlatButton {
                 Layout.alignment: Qt.AlignVCenter
+                Layout.preferredHeight: root.tightButtonHeight
 
                 text: qsTrc("preferences", "Detect")
+                //! Slim to match the other in-page Reprise-Prefs buttons (not the muse 30px default / 132px text floor).
+                minWidth: 0
+                margins: root.tightButtonMargins
 
                 navigation.name: "DetectAudiverisButton"
                 navigation.panel: root.navigation

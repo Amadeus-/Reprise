@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.17] — 2026-12-23
+
+### Changed
+- **The Reprise text-recognition language area is tidier.** On **Edit ▸ Preferences ▸ Reprise ▸ Text recognition**: the transient status line (e.g. "French is ready.", "Russian removed.") now **auto-dismisses after about four seconds** instead of lingering — a new message restarts the timer so each one gets its full window. The **Installed languages** list is now an **aligned table**: with many languages installed, the language name, "Installed"/"Installed (default)" status, and the **Update**/**Remove** buttons line up in columns across every row (each column sized to its widest cell) instead of each row sizing to its own content and going ragged; the English default row has no **Remove** button and its cell is simply left empty without breaking the alignment. All of the **in-page Reprise preferences buttons** are now **slimmer and consistent** (tighter height and horizontal padding) for a denser page — the **Add**/**Update**/**Remove** language buttons, the **Detect** button, and the **Clear remembered instrument names** button all share the same tight size (the OK/Cancel/Reset footer keeps the standard size). The Audiveris folder-chooser button keeps the standard size (it is a shared framework control that is not resizable here).
+
 ## [0.22.16] — 2026-12-23
 
 ### Changed
