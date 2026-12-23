@@ -38,6 +38,12 @@ BaseSection {
 
     navigation.direction: NavigationPanel.Both
 
+    //! Tighten the heading->first-control gap. BaseSection (the shared prefs base) is a Column whose spacing (18px) is
+    //! the only gap between the section title and its content; overriding spacing HERE on the instance tightens that gap
+    //! app-side without touching the shared muse/appshell BaseSection. 12px matches the dense feel of the slimmed h:24
+    //! controls on this page. ⚠ SAME VALUE in RepriseRecognitionSection + RepriseImportStylingSection.
+    spacing: 12
+
     //! The ReprisePreferencesModel instance, supplied by the page.
     property var model: null
 
@@ -225,6 +231,9 @@ BaseSection {
             id: defaultLanguageDropdown
 
             width: root.defaultLanguageDropdownWidth
+            //! Slim to match the in-page h:24 buttons (StyledDropdown's default is 30px tall). height is a plain root
+            //! property on the muse StyledDropdown whose content fills it, so this is overridable app-side (no muse edit).
+            height: root.tightButtonHeight
             anchors.verticalCenter: parent.verticalCenter
 
             enabled: !root.busy
@@ -255,7 +264,17 @@ BaseSection {
         }
     }
 
-    SeparatorLine {}
+    //! Within-section SUB-divider between "Default language" and the installed-packs management below. Deliberately
+    //! distinct from the full-width top-level section separators (SeparatorLine, between Recognition | Text recognition |
+    //! Imported scores): SHORTER (half the pane width, left-aligned) AND lighter (lower opacity), so it reads as a gentle
+    //! within-section divider rather than a section boundary. Kept because it usefully groups the default-picker apart
+    //! from the installed-packs table. A plain Rectangle rather than SeparatorLine, which force-anchors to full width.
+    Rectangle {
+        width: Math.round(parent.width * 0.5)
+        height: 1
+        color: ui.theme.strokeColor
+        opacity: 0.45
+    }
 
     //! ===== Installed packs =====
     Column {
@@ -403,6 +422,8 @@ BaseSection {
                 id: addLanguageDropdown
 
                 width: root.addLanguageDropdownWidth
+                //! Slim to match the in-page h:24 buttons (see note on defaultLanguageDropdown).
+                height: root.tightButtonHeight
                 anchors.verticalCenter: parent.verticalCenter
 
                 enabled: !root.busy

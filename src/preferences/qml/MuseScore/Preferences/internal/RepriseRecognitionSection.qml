@@ -32,6 +32,10 @@ BaseSection {
 
     navigation.direction: NavigationPanel.Both
 
+    //! Tighten the heading->first-control gap (override BaseSection's 18px Column spacing app-side; no muse-base edit).
+    //! ⚠ SAME VALUE in RepriseTextRecognitionSection + RepriseImportStylingSection.
+    spacing: 12
+
     property string audiverisPath: ""
     property string audiverisDir: ""
     property string audiverisStatus: ""
@@ -236,6 +240,9 @@ BaseSection {
 
             anchors.verticalCenter: parent.verticalCenter
             width: root.scanResolutionDropdownWidth
+            //! Slim to match the in-page h:24 buttons (StyledDropdown default is 30px; height is an overridable root
+            //! property on the muse component whose content fills it, so this needs no muse edit).
+            height: root.tightButtonHeight
 
             model: root.scanResolutionOptions
 

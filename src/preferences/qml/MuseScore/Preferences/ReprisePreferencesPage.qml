@@ -92,6 +92,11 @@ PreferencesPage {
             }
         }
 
+        //! Full-width section separator between top-level sections -- muse's standard CanvasPreferencesPage idiom (a bare
+        //! SeparatorLine in the sections Column, getting sectionsSpacing above + below). STANDING convention: every new
+        //! top-level Reprise-Prefs section gets its own separator before it.
+        SeparatorLine {}
+
         RepriseTextRecognitionSection {
             id: textRecognitionSection
 
@@ -106,6 +111,8 @@ PreferencesPage {
                 }
             }
         }
+
+        SeparatorLine {}
 
         RepriseImportStylingSection {
             id: importStylingSection

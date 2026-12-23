@@ -34,6 +34,10 @@ BaseSection {
 
     navigation.direction: NavigationPanel.Both
 
+    //! Tighten the heading->first-control gap (override BaseSection's 18px Column spacing app-side; no muse-base edit).
+    //! ⚠ SAME VALUE in RepriseRecognitionSection + RepriseTextRecognitionSection.
+    spacing: 12
+
     property var model: null
 
     //! Slim sizing for the in-page Reprise-Prefs action buttons (here: Clear remembered instrument names) -- a tighter
@@ -197,6 +201,9 @@ BaseSection {
             anchors.verticalCenter: parent.verticalCenter
             //! The family list holds font names, so keep this ~208 wide (unlike the short, measured size dropdown).
             width: root.columnWidth
+            //! Slim to match the in-page h:24 buttons. FontDropdown derives from the muse StyledDropdown, whose height is
+            //! an overridable root property (default 30px), so this needs no muse edit.
+            height: root.tightButtonHeight
 
             //! Show blank (not the "--" indeterminate placeholder) when the stored face is not in the list, as the
             //! former ComboBoxWithTitle did.
@@ -240,6 +247,8 @@ BaseSection {
 
             anchors.verticalCenter: parent.verticalCenter
             width: root.lyricsFontSizeDropdownWidth
+            //! Slim to match the in-page h:24 buttons (see note on lyricsFontDropdown).
+            height: root.tightButtonHeight
 
             model: root.lyricsFontSizeOptions
 
