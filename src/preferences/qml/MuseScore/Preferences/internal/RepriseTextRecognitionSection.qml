@@ -55,11 +55,14 @@ BaseSection {
     property bool statusIsError: false
     property bool busy: false
 
-    //! Slim sizing for the language-area action buttons (Add/Update/Remove): a tighter height + horizontal padding than
-    //! the muse FlatButton default (30px tall, 16px side margins) so the installed-languages table reads dense. Applied
-    //! app-side only -- muse's FlatButton stays untouched (the footer OK/Cancel/Reset keep the muse-standard size).
-    readonly property int languageButtonHeight: 24
-    readonly property int languageButtonMargins: 10
+    //! Slim sizing for the in-page Reprise-Prefs action buttons: a tighter height + horizontal padding than the muse
+    //! FlatButton default (30px tall, 16px side margins) so the whole Reprise preferences page reads dense/consistent.
+    //! Applied app-side only -- muse's FlatButton stays untouched (the footer OK/Cancel/Reset keep the muse-standard
+    //! size). ⚠ SAME VALUES must be kept in RepriseRecognitionSection.qml + RepriseImportStylingSection.qml (24 / 10) so
+    //! every in-page button matches -- these Reprise sections already each redeclare their own helpers (TextMetrics etc.)
+    //! rather than share via the common BaseSection, so this follows that existing per-section-duplication convention.
+    readonly property int tightButtonHeight: 24
+    readonly property int tightButtonMargins: 10
 
     //! {text, value} model for the default-language dropdown: only INSTALLED packs can be the default. Never empty --
     //! falls back to English so the control always has a selection.
@@ -326,12 +329,12 @@ BaseSection {
                     Layout.row: index
                     Layout.column: 2
                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
-                    Layout.preferredHeight: root.languageButtonHeight
+                    Layout.preferredHeight: root.tightButtonHeight
 
                     text: qsTrc("preferences", "Update")
                     //! Size to the label + slim padding, not the FlatButton 132px text-button floor / 30px default size.
                     minWidth: 0
-                    margins: root.languageButtonMargins
+                    margins: root.tightButtonMargins
                     enabled: !root.busy
 
                     navigation.name: "UpdateLanguage_" + modelData.code
@@ -358,12 +361,12 @@ BaseSection {
                     Layout.row: index
                     Layout.column: 3
                     Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
-                    Layout.preferredHeight: root.languageButtonHeight
+                    Layout.preferredHeight: root.tightButtonHeight
 
                     text: qsTrc("preferences", "Remove")
                     //! Size to the label + slim padding, not the FlatButton 132px text-button floor / 30px default size.
                     minWidth: 0
-                    margins: root.languageButtonMargins
+                    margins: root.tightButtonMargins
 
                     //! English is the bundled baseline and the current default language cannot be removed.
                     visible: !isBaseline && !isDefault
@@ -428,8 +431,8 @@ BaseSection {
                 //! Size to the label + slim padding, not the FlatButton 132px text-button floor / 30px default size --
                 //! kept consistent with the Update/Remove buttons in the installed-languages table above.
                 minWidth: 0
-                margins: root.languageButtonMargins
-                height: root.languageButtonHeight
+                margins: root.tightButtonMargins
+                height: root.tightButtonHeight
                 enabled: !root.busy && Boolean(root.pendingAddCode)
 
                 navigation.name: "AddLanguageButton"

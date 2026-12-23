@@ -36,6 +36,13 @@ BaseSection {
 
     property var model: null
 
+    //! Slim sizing for the in-page Reprise-Prefs action buttons (here: Clear remembered instrument names) -- a tighter
+    //! height + horizontal padding than the muse FlatButton default (30px tall, 16px side margins) so the whole Reprise
+    //! preferences page reads dense/consistent. Applied app-side only (muse FlatButton untouched). ⚠ SAME VALUES as
+    //! RepriseTextRecognitionSection + RepriseRecognitionSection (24 / 10) so every in-page button matches.
+    readonly property int tightButtonHeight: 24
+    readonly property int tightButtonMargins: 10
+
     //! The curated font-family list the lyrics-font combo builds its model from (muse's possibleFontFamilies()).
     readonly property var fontFamilies: Boolean(root.model) ? root.model.allFonts() : []
 
@@ -139,6 +146,11 @@ BaseSection {
 
         FlatButton {
             text: qsTrc("preferences", "Clear remembered instrument names")
+            //! Slim to match the other in-page Reprise-Prefs buttons (not the muse 30px default). In a plain Column
+            //! (not a Layout), so set height directly rather than Layout.preferredHeight.
+            minWidth: 0
+            margins: root.tightButtonMargins
+            height: root.tightButtonHeight
 
             navigation.name: "ClearInstrumentNamesButton"
             navigation.panel: root.navigation
