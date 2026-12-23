@@ -51,6 +51,16 @@ async::Promise<Ret> MuseHubLauncher::open(MuseHubPage page, const std::string& u
 {
     const MuseHubUrls urls = configuration()->museHubUrls(page, utmContent);
 
+    // Reprise: MuseHub crosslinks are neutralized (museHubUrls() returns empty), so there is
+    // no app URI or web URL to open. Reject without touching the platform layer to keep the
+    // affordance inert and avoid constructing an empty WinRT Uri (which throws) or opening a
+    // blank web page / the MuseSounds Manager.
+    if (urls.museHubUri.empty() && urls.webUrl.empty()) {
+        return async::make_promise<Ret>([](auto, auto reject) {
+            return reject(int(Ret::Code::NotSupported), "MuseHub crosslinks are disabled in Reprise");
+        });
+    }
+
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     return tryOpenMuseHub(urls);
 #else
@@ -67,6 +77,13 @@ async::Promise<Ret> MuseHubLauncher::open(MuseHubPage page, const std::string& u
 async::Promise<Ret> MuseHubLauncher::openSoundLibrary(const SoundLibraryInfo& soundLibrary, const std::string& utmContent)
 {
     const MuseHubUrls urls = configuration()->museHubUrls(MuseHubPage::SoundLibrary, utmContent, soundLibrary);
+
+    // Reprise: see open() — neutralized crosslinks yield empty URLs; keep the affordance inert.
+    if (urls.museHubUri.empty() && urls.webUrl.empty()) {
+        return async::make_promise<Ret>([](auto, auto reject) {
+            return reject(int(Ret::Code::NotSupported), "MuseHub crosslinks are disabled in Reprise");
+        });
+    }
 
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     return tryOpenMuseHub(urls);

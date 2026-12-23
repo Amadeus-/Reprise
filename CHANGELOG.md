@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.13] — 2026-12-22
+
+### Changed
+- **MuseHub crosslinks stay disabled after the upstream rewrite.** An upstream merge added a new `MuseHubLauncher` subsystem that re-enabled outbound Muse/MuseHub crosslinks. Reprise restores its standing no-outbound-crosslink stance: `MuseSoundsConfiguration::museHubUrls()` now returns no URLs, and `MuseHubLauncher::open()`/`openSoundLibrary()` no-op when there is nothing to open. The affected affordances (the mixer **Get sounds** / **Get FX** menu items, the first-launch **Free MuseSounds** button, and the MuseSampler-update dialog) remain visible but inert — clicking them does nothing and no browser, app, or MuseSounds Manager is launched.
+
 ## [0.22.12] — 2026-12-22
 
 ### Added
