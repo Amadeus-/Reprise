@@ -95,6 +95,7 @@ private:
     muse::uicomponents::MenuItem* makeToolsMenu();
     muse::uicomponents::MenuItemList makeExtensionsSubitems();
     muse::uicomponents::MenuItem* makeExtensionsMenu();
+    muse::uicomponents::MenuItem* makePreferencesMenu();
     muse::uicomponents::MenuItem* makeHelpMenu(bool addDiagnosticsSubMenu);
     muse::uicomponents::MenuItem* makeDiagnosticsMenu(bool fullSet = true);
 

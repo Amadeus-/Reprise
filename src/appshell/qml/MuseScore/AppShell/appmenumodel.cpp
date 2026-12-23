@@ -98,7 +98,8 @@ void AppMenuModel::load()
         makeAddMenu(),
         makeFormatMenu(),
         makeToolsMenu(),
-        makeExtensionsMenu()
+        makeExtensionsMenu(),
+        makePreferencesMenu()
     };
 
     if (globalConfiguration()->devModeEnabled()) {
@@ -383,6 +384,30 @@ muse::uicomponents::MenuItemList AppMenuModel::makeExtensionsSubitems()
 MenuItem* AppMenuModel::makeExtensionsMenu()
 {
     return makeMenu(TranslatableString("appshell/menu/plugins", "E&xtensions"), makeExtensionsSubitems(), "menu-extensions");
+}
+
+MenuItem* AppMenuModel::makePreferencesMenu()
+{
+    //! Reprise (0.22.12): new top-level "Preferences" menu-bar entry, positioned between Extensions
+    //! and Help. It REUSES the existing PreferencesCommand (command://app/preferences) that already
+    //! backs Edit ▸ Preferences — no new action is defined. Edit ▸ Preferences is left untouched.
+    //!
+    //! Form: a single-item DROPDOWN, not a direct-action top-level item. The in-window menu bar
+    //! (platform/AppMenuBar.qml, used on Windows per the Q_OS_WIN QML_ANONYMOUS path in appmenumodel.h)
+    //! renders each top-level row as a FlatButton whose onClicked unconditionally calls
+    //! appMenuModel.openMenu(menuId) -> prv.openMenu() -> menuLoader.open(item.item.subitems). There is
+    //! no code path that dispatches a command for a childless top-level entry, so a direct-action
+    //! top-level item would render its label but open an empty dropdown and never fire the command.
+    //! Making it fire directly would require editing the menu-bar delegate (out of this change's scope),
+    //! so we use the clean app-side fallback: a "Preferences" dropdown with one child that fires the
+    //! command. The child's DISPLAY title is overridden app-side to "Edit Preferences/Settings" via the
+    //! makeMenuItem(command, title) overload — the action stays PreferencesCommand::id and the command's
+    //! own CommandInfo is untouched; only the visible MenuItem title differs from the default "Preferences…".
+    MenuItemList preferencesItems {
+        makeMenuItem(PreferencesCommand::id, TranslatableString("appshell/menu/preferences", "&Edit Preferences/Settings"))
+    };
+
+    return makeMenu(TranslatableString("appshell/menu/preferences", "&Preferences"), preferencesItems, "menu-preferences");
 }
 
 MenuItem* AppMenuModel::makeHelpMenu(bool addDiagnosticsSubMenu)
