@@ -41,6 +41,8 @@ PreferencesPage {
         width: parent.width
         spacing: root.sectionsSpacing
 
+        //! Reprise fork: the cloud "Save to cloud" and "Publish to MuseScore.com" sections are removed
+        //! (no cloud/publish workflow in the offline OMR editor). Only auto-save is kept.
         AutoSaveSection {
             isAutoSaveEnabled: preferencesModel.isAutoSaveEnabled
             autoSaveInterval: preferencesModel.autoSaveInterval
@@ -54,26 +56,6 @@ PreferencesPage {
 
             onIntervalChanged: function(minutes) {
                 preferencesModel.autoSaveInterval = minutes
-            }
-        }
-
-        SeparatorLine { }
-
-        SaveToCloudSection {
-            navigation.section: root.navigationSection
-            navigation.order: root.navigationOrderStart + 2
-        }
-
-        SeparatorLine { }
-
-        PublishMuseScoreComSection {
-            alsoShareAudioCom: preferencesModel.alsoShareAudioCom
-
-            navigation.section: root.navigationSection
-            navigation.order: root.navigationOrderStart + 3
-
-            onAlsoShareAudioComChangeRequested: function(share) {
-                preferencesModel.alsoShareAudioCom = share;
             }
         }
     }

@@ -112,9 +112,6 @@ void PreferencesModel::load(const QString& currentPageId)
         makeItem("note-input", QT_TRANSLATE_NOOP("preferences", "Note input"), IconCode::Code::EDIT,
                  "Preferences/NoteInputPreferencesPage.qml"),
 
-        makeItem("score", QT_TRANSLATE_NOOP("preferences", "Score"), IconCode::Code::SCORE,
-                 "Preferences/ScorePreferencesPage.qml"),
-
         makeItem("audio-midi", QT_TRANSLATE_NOOP("preferences", "Audio & MIDI"), IconCode::Code::AUDIO,
                  "Preferences/AudioMidiPreferencesPage.qml"),
 
@@ -122,12 +119,6 @@ void PreferencesModel::load(const QString& currentPageId)
         makeItem("midi-device-mapping", QT_TRANSLATE_NOOP("preferences", "MIDI mappings"), IconCode::Code::MIDI_INPUT,
                  "Preferences/MidiDeviceMappingPreferencesPage.qml"),
 #endif
-
-        makeItem("video", QT_TRANSLATE_NOOP("preferences", "Video"), IconCode::Code::VIDEO,
-                 "Preferences/VideoPreferencesPage.qml"),
-
-        makeItem("percussion", QT_TRANSLATE_NOOP("preferences", "Percussion"), IconCode::Code::PERCUSSION,
-                 "Preferences/PercussionPreferencesPage.qml"),
 
         makeItem("import", QT_TRANSLATE_NOOP("preferences", "Import"), IconCode::Code::IMPORT,
                  "Preferences/ImportPreferencesPage.qml"),
@@ -142,7 +133,16 @@ void PreferencesModel::load(const QString& currentPageId)
                  "Preferences/AdvancedPreferencesPage.qml"),
 
         makeItem("braille", QT_TRANSLATE_NOOP("preferences", "Braille"), IconCode::Code::BRAILLE,
-                 "Preferences/BraillePreferencesPage.qml")
+                 "Preferences/BraillePreferencesPage.qml"),
+
+        //! Reprise fork: the "Video" category is removed entirely (VIDEOEXPORT module is off). The "Score" and
+        //! "Percussion" categories are not relevant to the OMR scan-proofing workflow, so they are kept VISIBLE
+        //! (grayed, non-selectable via the enabled=false flag) and sunk to the BOTTOM of the nav list below Braille.
+        makeItem("score", QT_TRANSLATE_NOOP("preferences", "Score"), IconCode::Code::SCORE,
+                 "Preferences/ScorePreferencesPage.qml", false),
+
+        makeItem("percussion", QT_TRANSLATE_NOOP("preferences", "Percussion"), IconCode::Code::PERCUSSION,
+                 "Preferences/PercussionPreferencesPage.qml", false)
     };
 
     endResetModel();
@@ -234,13 +234,14 @@ void PreferencesModel::setCurrentPageId(QString currentPageId)
 }
 
 PreferencePageItem* PreferencesModel::makeItem(const QString& id, const QString& title, muse::ui::IconCode::Code icon,
-                                               const QString& path)
+                                               const QString& path, bool enabled)
 {
     PreferencePageItem* item = new PreferencePageItem(this);
     item->setId(id);
     item->setTitle(title);
     item->setIcon(icon);
     item->setPath(path);
+    item->setEnabled(enabled);
 
     return item;
 }

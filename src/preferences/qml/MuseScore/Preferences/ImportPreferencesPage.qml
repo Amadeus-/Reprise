@@ -62,26 +62,7 @@ PreferencesPage {
             }
         }
 
-        SeparatorLine { }
-
-        CharsetsSection {
-            charsets: importPreferencesModel.charsets()
-            currentOvertureCharset: importPreferencesModel.currentOvertureCharset
-
-            navigation.section: root.navigationSection
-            navigation.order: root.navigationOrderStart + 2
-
-            onOvertureCharsetChangeRequested: function(charset) {
-                importPreferencesModel.currentOvertureCharset = charset
-            }
-
-            onFocusChanged: {
-                if (activeFocus) {
-                    root.ensureContentVisibleRequested(Qt.rect(x, y, width, height))
-                }
-            }
-        }
-
+        //! Reprise fork: the "Character set used when importing binary files" (Overture/Guitar Pro) section is removed.
         SeparatorLine { }
 
         MusicXmlSection {
@@ -142,34 +123,7 @@ PreferencesPage {
             }
         }
 
-        SeparatorLine { }
-
-        MeiSection {
-            meiImportLayout: importPreferencesModel.meiImportLayout
-
-            onMeiImportLayoutChangeRequested: function(meiImportLayout) {
-                importPreferencesModel.meiImportLayout = meiImportLayout
-            }
-        }
-
-        SeparatorLine { }
-
-        MnxSection {
-            requireExactSchemaValidation: importPreferencesModel.mnxRequireExactSchemaValidation
-
-            navigation.section: root.navigationSection
-            navigation.order: root.navigationOrderStart + 5
-
-            onRequireExactSchemaValidationChangeRequested: function(value) {
-                importPreferencesModel.mnxRequireExactSchemaValidation = value
-            }
-
-            onFocusChanged: {
-                if (activeFocus) {
-                    root.ensureContentVisibleRequested(Qt.rect(x, y, width, height))
-                }
-            }
-        }
+        //! Reprise fork: the MEI and MNX import sections are removed (those formats are out of scope for the editor).
     }
 
     function reset() {

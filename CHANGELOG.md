@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.10] — 2026-12-22
+
+### Changed
+- **The Preferences window is trimmed to what Reprise needs.** In **Edit ▸ Preferences**, the **Video** category is removed entirely, and several sections that don't apply to the offline scan-proofing editor are gone: **Save & publish** keeps only auto-save (the cloud "Save to cloud" and "Publish to MuseScore.com" sections are removed); **Audio & MIDI** no longer shows the **Online sounds** section; **Import** no longer shows the character-set, **MEI**, or **MNX** sections; and **General** no longer shows the automatic-update section. The **Score** and **Percussion** categories remain visible but are grayed out (not selectable) and now sit at the bottom of the category list.
+
 ## [0.22.9] — 2026-12-22
 
 ### Changed

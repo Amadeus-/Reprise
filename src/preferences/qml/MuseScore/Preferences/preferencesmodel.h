@@ -81,7 +81,8 @@ private:
         ItemRole = Qt::UserRole + 1
     };
 
-    PreferencePageItem* makeItem(const QString& id, const QString& title, muse::ui::IconCode::Code icon, const QString& path);
+    PreferencePageItem* makeItem(const QString& id, const QString& title, muse::ui::IconCode::Code icon, const QString& path,
+                                 bool enabled = true);
 
     QList<PreferencePageItem*> m_items;
     QString m_currentPageId;
