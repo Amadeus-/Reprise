@@ -254,6 +254,13 @@ muse::Ret ProjectActionsController::openProject(const OpenCommand& command)
         return make_ret(Ret::Code::NotSupported, "Finish or cancel the \"Confirm import details\" dialog before opening another score");
     }
 
+    //! Reprise (0.22.x): under --test (REPRISE_TEST_MODE), refuse an MCP open while a project is already open. The shared
+    //! OpenProjectScenario Step 4 would openNewWindow() -> a DETACHED, visible, non---test Reprise instance an agent cannot
+    //! drive (the instance-multiplication bug). Gated on REPRISE_TEST_MODE so production GUI multi-window File>Open is intact.
+    if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE") && isAnyProjectOpened()) {
+        return make_ret(Ret::Code::NotSupported, "A score is already open -- call project/close first, then open another");
+    }
+
     return runAsync(openProjectScenario()->openProject(rcommand::toInputParams(command)));
 }
 
