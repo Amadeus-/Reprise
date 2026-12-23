@@ -111,24 +111,6 @@ PreferencesPage {
             }
         }*/
 
-        SeparatorLine { }
-
-        AutomaticUpdateSection {
-            isAppUpdatable: preferencesModel.isAppUpdatable()
-            needCheckForNewAppVersion: preferencesModel.needCheckForNewAppVersion
-            autoUpdateNewAppVersion: preferencesModel.autoUpdateNewAppVersion
-            museScorePrivacyPolicyUrl: preferencesModel.museScorePrivacyPolicyUrl()
-
-            navigation.section: root.navigationSection
-            navigation.order: root.navigationOrderStart + 4
-
-            onNeedCheckForNewAppVersionChangeRequested: function(check) {
-                preferencesModel.needCheckForNewAppVersion = check
-            }
-
-            onAutoUpdateNewAppVersionChangeRequested: function(enabled) {
-                preferencesModel.autoUpdateNewAppVersion = enabled
-            }
-        }
+        //! Reprise fork: the "Automatic update" section is removed (no online app-update workflow in the offline editor).
     }
 }

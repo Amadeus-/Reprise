@@ -50,6 +50,11 @@ QString PreferencePageItem::path() const
     return m_path;
 }
 
+bool PreferencePageItem::enabled() const
+{
+    return m_enabled;
+}
+
 void PreferencePageItem::setId(QString id)
 {
     if (m_id == id) {
@@ -88,4 +93,14 @@ void PreferencePageItem::setPath(QString path)
 
     m_path = path;
     emit pathChanged(m_path);
+}
+
+void PreferencePageItem::setEnabled(bool enabled)
+{
+    if (m_enabled == enabled) {
+        return;
+    }
+
+    m_enabled = enabled;
+    emit enabledChanged(m_enabled);
 }

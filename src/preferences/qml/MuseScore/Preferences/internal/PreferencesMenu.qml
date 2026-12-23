@@ -98,6 +98,12 @@ Item {
             normalStateFont: ui.theme.bodyFont
             selectedStateFont: ui.theme.bodyBoldFont
 
+            //! Reprise fork: a disabled nav entry (e.g. Score, Percussion) stays visible but is grayed out and
+            //! cannot be focused/clicked. 'enabled: false' blocks mouse + keyboard-navigation interaction; the
+            //! lowered opacity provides the grayed-out appearance.
+            enabled: pageButton.item ? pageButton.item.enabled : true
+            opacity: (pageButton.item && !pageButton.item.enabled) ? 0.4 : 1.0
+
             title: pageButton.item ? pageButton.item.title : ""
             checked: Boolean(pageButton.item) && pageButton.item.id === root.model.currentPageId
 
