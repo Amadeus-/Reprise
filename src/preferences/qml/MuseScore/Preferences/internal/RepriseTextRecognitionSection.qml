@@ -138,6 +138,47 @@ BaseSection {
         root.reload()
     }
 
+    //! Shared measuring helpers used to size the language dropdowns to their content rather than an arbitrary fixed
+    //! width: the widest listed option (measured in the body font) plus the StyledDropdown chrome -- its 12px left
+    //! margin, 6px icon spacing, the chevron glyph, and 8px right margin (26px fixed). This mirrors how muse sizes its
+    //! own compact preference controls. The language lists change as packs are added/removed, so the widths are
+    //! recomputed whenever the derived models change (an installed font-family-style arbitrary list is NOT measured --
+    //! these are short language names, so measuring keeps the control exactly as wide as the longest one needs).
+    TextMetrics {
+        id: optionMetrics
+        font.family: ui.theme.bodyFont.family
+        font.pixelSize: ui.theme.bodyFont.pixelSize
+    }
+
+    TextMetrics {
+        id: chevronMetrics
+        font.family: ui.theme.iconsFont.family
+        font.pixelSize: ui.theme.iconsFont.pixelSize
+        text: String.fromCharCode(IconCode.SMALL_ARROW_DOWN)
+    }
+
+    property int defaultLanguageDropdownWidth: 0
+    property int addLanguageDropdownWidth: 0
+
+    //! Width that fits the widest {text, value} option plus the fixed StyledDropdown chrome (26px + the chevron glyph).
+    function dropdownContentWidth(options) {
+        var textWidth = 0
+        for (var i = 0; i < options.length; ++i) {
+            optionMetrics.text = options[i].text
+            textWidth = Math.max(textWidth, optionMetrics.advanceWidth)
+        }
+        return Math.ceil(textWidth) + Math.ceil(chevronMetrics.advanceWidth) + 26
+    }
+
+    function recomputeDropdownWidths() {
+        root.defaultLanguageDropdownWidth = root.dropdownContentWidth(root.defaultLanguageModel)
+        root.addLanguageDropdownWidth = root.dropdownContentWidth(root.availableLanguageModel)
+    }
+
+    onDefaultLanguageModelChanged: root.recomputeDropdownWidths()
+    onAvailableLanguageModelChanged: root.recomputeDropdownWidths()
+    Component.onCompleted: root.recomputeDropdownWidths()
+
     //! ===== Default language =====
     Column {
         width: parent.width
@@ -155,7 +196,7 @@ BaseSection {
             StyledDropdown {
                 id: defaultLanguageDropdown
 
-                width: root.columnWidth
+                width: root.defaultLanguageDropdownWidth
                 anchors.verticalCenter: parent.verticalCenter
 
                 enabled: !root.busy
@@ -233,6 +274,8 @@ BaseSection {
                     anchors.verticalCenter: parent.verticalCenter
 
                     text: qsTrc("preferences", "Update")
+                    //! Size to the label + standard button padding, not the FlatButton 132px text-button floor.
+                    minWidth: 0
                     enabled: !root.busy
 
                     navigation.name: "UpdateLanguage_" + packRow.modelData.code
@@ -247,6 +290,8 @@ BaseSection {
                     anchors.verticalCenter: parent.verticalCenter
 
                     text: qsTrc("preferences", "Remove")
+                    //! Size to the label + standard button padding, not the FlatButton 132px text-button floor.
+                    minWidth: 0
 
                     //! English is the bundled baseline and the current default language cannot be removed.
                     visible: !packRow.isBaseline && !packRow.isDefault
@@ -282,7 +327,7 @@ BaseSection {
             StyledDropdown {
                 id: addLanguageDropdown
 
-                width: root.columnWidth
+                width: root.addLanguageDropdownWidth
                 anchors.verticalCenter: parent.verticalCenter
 
                 enabled: !root.busy
@@ -308,6 +353,8 @@ BaseSection {
 
                 text: qsTrc("preferences", "Add")
                 accentButton: true
+                //! Size to the label + standard button padding, not the FlatButton 132px text-button floor.
+                minWidth: 0
                 enabled: !root.busy && Boolean(root.pendingAddCode)
 
                 navigation.name: "AddLanguageButton"

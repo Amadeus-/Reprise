@@ -77,6 +77,40 @@ BaseSection {
         return best
     }
 
+    //! Shared measuring helpers used to size the short value dropdown(s) on this page to their content rather than an
+    //! arbitrary fixed width: the widest listed option (measured in the body font) plus the StyledDropdown chrome --
+    //! its 12px left margin, 6px icon spacing, the chevron glyph, and 8px right margin (26px fixed). This mirrors how
+    //! muse sizes its own compact preference controls, so the control is only as wide as its content needs.
+    TextMetrics {
+        id: optionMetrics
+        font.family: ui.theme.bodyFont.family
+        font.pixelSize: ui.theme.bodyFont.pixelSize
+    }
+
+    TextMetrics {
+        id: chevronMetrics
+        font.family: ui.theme.iconsFont.family
+        font.pixelSize: ui.theme.iconsFont.pixelSize
+        text: String.fromCharCode(IconCode.SMALL_ARROW_DOWN)
+    }
+
+    property int lyricsFontSizeDropdownWidth: 0
+
+    //! Width that fits the widest {text, value} option plus the fixed StyledDropdown chrome (26px + the chevron glyph).
+    function dropdownContentWidth(options) {
+        var textWidth = 0
+        for (var i = 0; i < options.length; ++i) {
+            optionMetrics.text = options[i].text
+            textWidth = Math.max(textWidth, optionMetrics.advanceWidth)
+        }
+        return Math.ceil(textWidth) + Math.ceil(chevronMetrics.advanceWidth) + 26
+    }
+
+    //! The listed sizes are static, so the width is measured once the fonts are available.
+    Component.onCompleted: {
+        root.lyricsFontSizeDropdownWidth = root.dropdownContentWidth(root.lyricsFontSizeOptions)
+    }
+
     Column {
         width: parent.width
         spacing: 6
@@ -154,7 +188,7 @@ BaseSection {
             id: lyricsFontSizeDropdown
 
             anchors.verticalCenter: parent.verticalCenter
-            width: 112
+            width: root.lyricsFontSizeDropdownWidth
 
             model: root.lyricsFontSizeOptions
 
