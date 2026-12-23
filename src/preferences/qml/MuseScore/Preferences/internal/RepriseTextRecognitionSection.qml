@@ -296,6 +296,14 @@ BaseSection {
         GridLayout {
             id: installedGrid
 
+            //! Inset the whole grid under its "Installed languages" heading so the language rows read as a CHILD of the
+            //! heading rather than starting flush with it. 16px is muse's native sub-content indent (ExtensionsApiDump,
+            //! CommandListPanel, ThemeSample all inset a sub-block by 16). The parent is a QtQuick Column positioner, which
+            //! drives only the y of its children and leaves x free, so a plain x offset shifts the ENTIRE grid right while
+            //! the internal 4-column alignment is untouched (Layout.leftMargin would be inert here -- the parent is a
+            //! Column, not a Layout). The "Installed languages" / "Add a language" HEADING labels are left un-indented.
+            x: 16
+
             columns: 4
             columnSpacing: root.columnSpacing
             rowSpacing: 8
