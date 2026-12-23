@@ -180,51 +180,49 @@ BaseSection {
     Component.onCompleted: root.recomputeDropdownWidths()
 
     //! ===== Default language =====
-    Column {
+    //! Label + dropdown + hint inline on one row (there is plenty of horizontal room), matching muse's native inline
+    //! label+control+hint form rows rather than stacking the label above the dropdown.
+    Row {
         width: parent.width
-        spacing: 6
+        spacing: root.columnSpacing
 
         StyledTextLabel {
+            anchors.verticalCenter: parent.verticalCenter
             text: qsTrc("preferences", "Default language")
             horizontalAlignment: Text.AlignLeft
         }
 
-        Row {
-            width: parent.width
-            spacing: root.columnSpacing
+        StyledDropdown {
+            id: defaultLanguageDropdown
 
-            StyledDropdown {
-                id: defaultLanguageDropdown
+            width: root.defaultLanguageDropdownWidth
+            anchors.verticalCenter: parent.verticalCenter
 
-                width: root.defaultLanguageDropdownWidth
-                anchors.verticalCenter: parent.verticalCenter
+            enabled: !root.busy
 
-                enabled: !root.busy
-
-                model: root.defaultLanguageModel
-                currentIndex: {
-                    var idx = indexOfValue(root.model ? root.model.ocrLanguage : "eng")
-                    return idx >= 0 ? idx : 0
-                }
-
-                navigation.name: "DefaultLanguageDropdown"
-                navigation.panel: root.navigation
-                navigation.row: 0
-                navigation.column: 0
-
-                onActivated: function(index, value) {
-                    if (root.model) {
-                        root.model.ocrLanguage = value
-                    }
-                }
+            model: root.defaultLanguageModel
+            currentIndex: {
+                var idx = indexOfValue(root.model ? root.model.ocrLanguage : "eng")
+                return idx >= 0 ? idx : 0
             }
 
-            StyledTextLabel {
-                anchors.verticalCenter: parent.verticalCenter
-                text: qsTrc("preferences", "Used by default when you import a scan")
-                opacity: 0.6
-                horizontalAlignment: Text.AlignLeft
+            navigation.name: "DefaultLanguageDropdown"
+            navigation.panel: root.navigation
+            navigation.row: 0
+            navigation.column: 0
+
+            onActivated: function(index, value) {
+                if (root.model) {
+                    root.model.ocrLanguage = value
+                }
             }
+        }
+
+        StyledTextLabel {
+            anchors.verticalCenter: parent.verticalCenter
+            text: qsTrc("preferences", "Used by default when you import a scan")
+            opacity: 0.6
+            horizontalAlignment: Text.AlignLeft
         }
     }
 
@@ -257,9 +255,11 @@ BaseSection {
                 width: parent.width
                 spacing: root.columnSpacing
 
+                //! Compact inline status row: the name sizes to its text (no wide 208px column), so name, status label,
+                //! and the Update/Remove buttons read tight together (name - status - button) with one standard gap --
+                //! each installed language is its own such row and they stack vertically in the Repeater.
                 StyledTextLabel {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: root.columnWidth
                     text: packRow.modelData.name
                     horizontalAlignment: Text.AlignLeft
                 }

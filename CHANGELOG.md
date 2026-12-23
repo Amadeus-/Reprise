@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.16] — 2026-12-23
+
+### Changed
+- **The Reprise preferences rows are laid out consistently.** On the **Reprise** preferences page, label→control positioning now matches muse's native inline form rows instead of leaving stranded gaps. In **Imported scores**, the **Lyrics font** family picker and the **Lyrics font size** dropdown share one label column, so the two dropdowns line up right after a single standard gap (the font-family dropdown is no longer stranded far to the right). In **Text recognition**, the **Default language** label, its dropdown, and the "Used by default when you import a scan" hint now sit inline on one row instead of the label stacking above the dropdown, and each **Installed languages** entry is a compact inline status row (name · status · buttons) with standard spacing instead of wide table-like columns.
+
 ## [0.22.15] — 2026-12-23
 
 ### Changed
