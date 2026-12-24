@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.24.1] — 2026-12-24
+
+### Fixed
+- **File ▸ Save As (and Save a Copy / Save Selection) now work on a project with no unsaved changes.** They were silently doing nothing until you made an edit. Also corrected the MCP save-as / save-at command ids.
+
 ## [0.24.0] — 2026-12-24
 
 ### Removed

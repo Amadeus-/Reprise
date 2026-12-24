@@ -148,8 +148,9 @@ inline const std::set<std::string>& mcpAllowlistPaths()
         "project/open",
         "project/close",
         "project/save",
-        "project/save-as",
-        "project/save-at",
+        // 0.24.1: were "project/save-as" / "project/save-at" (hyphen) -- no such commands exist; the registered ids are the slash forms
+        "project/save/as",
+        "project/save/at",
         "project/export",
     };
 

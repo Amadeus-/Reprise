@@ -78,6 +78,13 @@ void ProjectActionsController::init()
         return make_ret(Ret::Code::NotSupported);
     });
 
+    // Reprise §8 divergence (re-check on +Update): direct handlers (no SaveCommand redirect) so these work on a clean project; see projectcommands.h.
+    d->onRequest<SaveAsCommand>(this, [this]() { return runAsync(saveProject(SaveMode::SaveAs)); });
+    d->onRequest<SaveAtCommand>(this, [this](const SaveAtCommand& command) { return runAsync(saveProjectAt(command.path)); });
+    d->onRequest<SaveACopyCommand>(this, [this]() { return runAsync(saveProject(SaveMode::SaveCopy)); });
+    d->onRequest<SaveSelectionCommand>(this, [this]() { return runAsync(saveProject(SaveMode::SaveSelection, SaveLocationType::Local)); });
+    d->onRequest<SaveToCloudCommand>(this, [this]() { return runAsync(saveProject(SaveMode::Save, SaveLocationType::Cloud)); });
+
     d->onRequest<PublishCommand>(this, [this]() { return runAsync(publish()); });
     d->onRequest<ShareAudioCommand>(this, [this]() { return runAsync(sharedAudio()); });
 

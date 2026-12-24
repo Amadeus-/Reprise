@@ -85,14 +85,29 @@ struct SaveCommand {
     };
 };
 
-// aliases for save command
+// Reprise §8 divergence (re-check on +Update): upstream declares these as `redirect = SaveCommand(SaveKind::X)` aliases. The dispatcher
+// re-checks command state under SaveCommand::id, which is gated on NeedSave, so Save As / Save a Copy / Save Selection / Save to Cloud were
+// silently rejected on a clean project. They are direct commands here (own handler + own gate in projectcommandsstate.cpp); SaveCommand
+// stays plain Save (NeedSave). SaveAt is new (it was only reachable as SaveCommand{kind=at}).
 
 struct SaveAsCommand {
     cprop_decl id = Command("command://project/save/as");
     cprop_decl title = MnemonicString("project", "Save &as…");
     cprop_decl description = TranslatableString("project", "Save the project as");
-    cprop_decl availabilities = Availability::UI;
-    cprop_decl redirect = SaveCommand(SaveKind::As);
+    cprop_decl availabilities = Availability::All;
+};
+
+struct SaveAtCommand {
+    cprop_decl id = Command("command://project/save/at");
+    cprop_decl title = MnemonicString("project", "Save a&t path");
+    cprop_decl description = TranslatableString("project", "Save the project at the given path");
+    cprop_decl availabilities = Availability::API;
+
+    std::string path;
+
+    cprop_decl input = FieldsScheme {
+        Field{ "path", &SaveAtCommand::path, "Path to save the project at", Presence::Required },
+    };
 };
 
 struct SaveACopyCommand {
@@ -100,7 +115,6 @@ struct SaveACopyCommand {
     cprop_decl title = MnemonicString("project", "Save a &copy…");
     cprop_decl description = TranslatableString("project", "Save a copy of the project");
     cprop_decl availabilities = Availability::UI;
-    cprop_decl redirect = SaveCommand(SaveKind::Copy);
 };
 
 struct SaveSelectionCommand {
@@ -108,7 +122,6 @@ struct SaveSelectionCommand {
     cprop_decl title = MnemonicString("project", "Save &selection…");
     cprop_decl description = TranslatableString("project", "Save the selection of the project");
     cprop_decl availabilities = Availability::UI;
-    cprop_decl redirect = SaveCommand(SaveKind::Selection);
 };
 
 struct SaveToCloudCommand {
@@ -117,7 +130,6 @@ struct SaveToCloudCommand {
     cprop_decl description = TranslatableString("project", "Save the project to cloud");
     cprop_decl decoration = Decoration(muse::ui::IconCode::Code::CLOUD_FILE);
     cprop_decl availabilities = Availability::UI;
-    cprop_decl redirect = SaveCommand(SaveKind::Cloud);
 };
 
 struct PublishCommand {

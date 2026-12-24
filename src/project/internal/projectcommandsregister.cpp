@@ -36,6 +36,7 @@ static const std::vector<CommandInfo>& s_commandInfos()
         makeCommandInfo<CloseCommand>(),
         makeCommandInfo<SaveCommand>(),
         makeCommandInfo<SaveAsCommand>(),
+        makeCommandInfo<SaveAtCommand>(),
         makeCommandInfo<SaveACopyCommand>(),
         makeCommandInfo<SaveSelectionCommand>(),
         makeCommandInfo<SaveToCloudCommand>(),
