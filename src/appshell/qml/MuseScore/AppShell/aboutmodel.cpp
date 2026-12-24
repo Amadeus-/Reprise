@@ -31,10 +31,10 @@ using namespace mu::appshell;
 AboutModel::AboutModel(QObject* parent)
     : QObject(parent), muse::Contextable(muse::iocCtxForQmlObject(this))
 {
-    //! Relay the Reprise Audiveris-version service's async result into a Qt NOTIFY so the About "Components" block
-    //! updates the moment the probe returns, then kick the (non-blocking, idempotent) probe for this open.
+    //! Relay the Reprise component-version service's result into a Qt NOTIFY so the About "Components" block updates
+    //! the moment the (cheap, local) read returns, then kick the idempotent read for this open.
     audiverisInfo()->versionChanged().onNotify(this, [this]() {
-        emit audiverisVersionChanged();
+        emit componentVersionsChanged();
     });
     audiverisInfo()->requestVersionProbe();
 }
@@ -115,10 +115,15 @@ QString AboutModel::qtVersion() const
 
 QString AboutModel::audiverisVersion() const
 {
-    return QString::fromStdString(audiverisInfo()->cachedVersion());
+    return QString::fromStdString(audiverisInfo()->audiverisVersion());
 }
 
-bool AboutModel::audiverisProbed() const
+QString AboutModel::tesseractVersion() const
+{
+    return QString::fromStdString(audiverisInfo()->tesseractVersion());
+}
+
+bool AboutModel::componentsProbed() const
 {
     return audiverisInfo()->probed();
 }

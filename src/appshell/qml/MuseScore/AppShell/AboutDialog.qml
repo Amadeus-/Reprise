@@ -141,8 +141,8 @@ StyledDialogView {
                     //: %1 is a link reading "Audiveris", %2 (where present) is the version number (plain text)
                     return aboutModel.audiverisVersion.length > 0
                            ? qsTrc("appshell/about", "%1 %2").arg(audiverisLink).arg(aboutModel.audiverisVersion)
-                           : (aboutModel.audiverisProbed
-                              ? qsTrc("appshell/about", "%1: version unavailable").arg(audiverisLink)
+                           : (aboutModel.componentsProbed
+                              ? qsTrc("appshell/about", "%1: not detected").arg(audiverisLink)
                               : qsTrc("appshell/about", "%1: checking...").arg(audiverisLink))
                 }
             }
@@ -150,9 +150,16 @@ StyledDialogView {
             StyledTextLabel {
                 width: parent.width
                 horizontalAlignment: Text.AlignLeft
-                //: %1 is a link reading "Tesseract"
-                text: qsTrc("appshell/about", "%1: bundled with Audiveris")
-                      .arg('<a href="https://github.com/tesseract-ocr/tesseract">Tesseract</a>')
+                text: {
+                    let tesseractLink = '<a href="https://github.com/tesseract-ocr/tesseract">Tesseract</a>'
+
+                    //: %1 is a link reading "Tesseract", %2 (where present) is the version number (plain text)
+                    return aboutModel.tesseractVersion.length > 0
+                           ? qsTrc("appshell/about", "%1 %2").arg(tesseractLink).arg(aboutModel.tesseractVersion)
+                           : (aboutModel.componentsProbed
+                              ? qsTrc("appshell/about", "%1: not detected").arg(tesseractLink)
+                              : qsTrc("appshell/about", "%1: checking...").arg(tesseractLink))
+                }
             }
         }
 

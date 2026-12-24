@@ -28,12 +28,13 @@
 #include "async/notification.h"
 
 namespace mu::reprise {
-//! NOTE: Reprise-own, app-lifetime service that reports the installed Audiveris engine's version for the
-//! Help > About "Components" block. It launches `<audiveris> -version` ASYNCHRONOUSLY (QProcess, off the UI
-//! thread) the first time a caller asks, parses the "- Version:" line out of Audiveris's own banner, and caches
-//! it so later reads are instant. Exported globally so the appshell AboutModel (a different module) can reach it
-//! via GlobalInject without blocking the dialog on the probe. If Audiveris is not installed, the probe fails, or
-//! it times out, the cached version stays empty and probed() goes true so the caller can show "version unavailable".
+//! NOTE: Reprise-own, app-lifetime service that reports the version of the installed Audiveris OMR engine AND the
+//! Tesseract OCR engine bundled inside it, for the Help > About "Components" block. It reads them from the DETECTED
+//! Audiveris install (the same path the import runner uses) WITHOUT launching the JVM: the Audiveris version comes
+//! from the Implementation-Version field of META-INF/MANIFEST.MF inside app/audiveris.jar, and the Tesseract version
+//! from the "tesseract-X.Y.Z-<preset>.jar" filename the install ships beside it. Exported globally so the appshell
+//! AboutModel (a different module) can reach it via GlobalInject. If Audiveris is not installed/located, both
+//! versions stay empty and probed() goes true so the caller can show a "not detected" string instead of a number.
 class IAudiverisInfo : MODULE_GLOBAL_INTERFACE
 {
     INTERFACE_ID(IAudiverisInfo)
@@ -41,17 +42,20 @@ class IAudiverisInfo : MODULE_GLOBAL_INTERFACE
 public:
     virtual ~IAudiverisInfo() = default;
 
-    //! The parsed Audiveris version (e.g. "5.11.0"), or empty if not yet probed, Audiveris is absent, or the probe failed.
-    virtual std::string cachedVersion() const = 0;
+    //! The installed Audiveris version (e.g. "5.11.0"), or empty if not yet probed, Audiveris is absent, or the read failed.
+    virtual std::string audiverisVersion() const = 0;
 
-    //! True once a probe has completed (success OR failure), so a caller can tell "still checking" from "unavailable".
+    //! The bundled Tesseract OCR version (e.g. "5.5.2"), or empty if not yet probed, Audiveris is absent, or the read failed.
+    virtual std::string tesseractVersion() const = 0;
+
+    //! True once a probe has completed (success OR failure), so a caller can tell "still checking" from "not detected".
     virtual bool probed() const = 0;
 
-    //! Kick an async `-version` probe if the version is not already cached and no probe is in flight. Returns immediately;
-    //! the UI thread is never blocked. The result arrives via versionChanged(). A no-op once a version is cached.
+    //! Read the installed Audiveris/Tesseract versions if not already cached. A cheap local jar/manifest + directory read
+    //! (no JVM launch); the result is published via versionChanged(). A no-op once already probed.
     virtual void requestVersionProbe() = 0;
 
-    //! Fires on the UI thread when a probe completes and cachedVersion()/probed() have been updated.
+    //! Fires on the UI thread when a probe completes and audiverisVersion()/tesseractVersion()/probed() have been updated.
     virtual muse::async::Notification versionChanged() const = 0;
 };
 }

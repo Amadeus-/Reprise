@@ -42,10 +42,12 @@ class AboutModel : public QObject, public muse::Contextable, public muse::async:
 
     QML_ELEMENT
 
-    //! Reprise "Components" block: the Audiveris version shown in About updates via audiverisVersionChanged once the
-    //! async probe returns (both read-only, so one NOTIFY covers them).
-    Q_PROPERTY(QString audiverisVersion READ audiverisVersion NOTIFY audiverisVersionChanged)
-    Q_PROPERTY(bool audiverisProbed READ audiverisProbed NOTIFY audiverisVersionChanged)
+    //! Reprise "Components" block: the installed Audiveris + bundled Tesseract versions shown in About are read from the
+    //! IAudiverisInfo service and refreshed via componentVersionsChanged once the (cheap, local) read completes (all
+    //! read-only and resolved together, so one NOTIFY covers the three).
+    Q_PROPERTY(QString audiverisVersion READ audiverisVersion NOTIFY componentVersionsChanged)
+    Q_PROPERTY(QString tesseractVersion READ tesseractVersion NOTIFY componentVersionsChanged)
+    Q_PROPERTY(bool componentsProbed READ componentsProbed NOTIFY componentVersionsChanged)
 
     muse::GlobalInject<IAppShellConfiguration> configuration;
     muse::GlobalInject<muse::update::IUpdateConfiguration> updateConfiguration;
@@ -74,16 +76,18 @@ public:
     //! Runtime Qt version (qVersion()), shown in the Reprise "Components" block.
     Q_INVOKABLE QString qtVersion() const;
 
-    //! Cached Audiveris engine version ("" until the async probe returns or when Audiveris is unavailable), and whether
-    //! a probe has finished (so QML can show "checking..." vs "version unavailable"). The probe itself is kicked once
-    //! from the constructor (About open), so these stay simple const reads.
+    //! Runtime versions of the bundled OMR/OCR engines for the "Components" block, read from the detected Audiveris
+    //! install via IAudiverisInfo (no JVM launch): the installed Audiveris version and the Tesseract version bundled
+    //! inside it, plus whether the read has completed (so QML shows "checking..." vs "not detected" vs the number).
+    //! The read is kicked once from the constructor (About open), so these stay simple const reads.
     QString audiverisVersion() const;
-    bool audiverisProbed() const;
+    QString tesseractVersion() const;
+    bool componentsProbed() const;
 
     Q_INVOKABLE void toggleDevMode();
 
 signals:
-    void audiverisVersionChanged();
+    void componentVersionsChanged();
 
 private:
     QVariantMap makeUrl(const QUrl& url, bool showPath = true) const;

@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.20] — 2026-12-23
+
+### Changed
+- **Help ▸ About now shows the detected engine versions.** The **Components** block lists the version next to each already-linked engine name — e.g. **Audiveris 5.11.0** and **Tesseract 5.5.2** — read from your actually-installed Audiveris: the Audiveris version comes from the `Implementation-Version` in its `app/audiveris.jar` manifest, and the Tesseract version from the `tesseract-X.Y.Z-…jar` it bundles, both read directly off the detected install without launching Audiveris. When Audiveris isn't installed or can't be found, each line reads "not detected" (and briefly "checking…" while the read runs) instead of a number. The Qt version (shown live) and the "Built on MuseScore Studio 5.0" line are unchanged.
+
 ## [0.22.19] — 2026-12-23
 
 ### Changed

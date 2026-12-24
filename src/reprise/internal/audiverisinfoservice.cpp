@@ -22,40 +22,27 @@
 
 #include "audiverisinfoservice.h"
 
+#include <QDir>
 #include <QFileInfo>
-#include <QProcess>
 #include <QRegularExpression>
 #include <QStringList>
-#include <QTimer>
 
+#include "global/io/path.h"
+#include "global/types/bytearray.h"
+#include "global/serialization/zipreader.h"
 #include "global/log.h"
 
 using namespace muse;
 using namespace mu::reprise;
 
-//! Max wait for `<audiveris> -version` before giving up and reporting the version as unavailable. Audiveris's jpackage
-//! launcher spins up a JVM, so allow a few seconds; the UI never blocks on this (the About line shows "checking..." meanwhile).
-static constexpr int32_t kProbeTimeoutMs = 5000;
-
-AudiverisInfoService::AudiverisInfoService(QObject* parent)
-    : QObject(parent)
+std::string AudiverisInfoService::audiverisVersion() const
 {
+    return m_audiverisVersion.toStdString();
 }
 
-AudiverisInfoService::~AudiverisInfoService()
+std::string AudiverisInfoService::tesseractVersion() const
 {
-    if (m_process)
-    {
-        m_process->disconnect(this);
-        m_process->kill();
-        m_process->deleteLater();
-        m_process = nullptr;
-    }
-}
-
-std::string AudiverisInfoService::cachedVersion() const
-{
-    return m_version.toStdString();
+    return m_tesseractVersion.toStdString();
 }
 
 bool AudiverisInfoService::probed() const
@@ -81,17 +68,83 @@ muse::io::path_t AudiverisInfoService::findAudiveris() const
     return repriseConfiguration()->detectAudiveris();
 }
 
-QString AudiverisInfoService::parseVersion(const QString& output)
+QString AudiverisInfoService::findJarDir(const muse::io::path_t& launcher)
 {
-    //! Audiveris's `-version` banner prints a line like "- Version:      5.11.0". Match "Version:" then the first
-    //! version-like token after it, case-insensitively. Lenient on the leading dash/spacing; empty (-> "unavailable")
-    //! rather than a wrong guess if the banner is ever reformatted.
-    static const QRegularExpression re("Version:\\s*([0-9][0-9A-Za-z._-]*)",
-                                       QRegularExpression::CaseInsensitiveOption);
-    const QRegularExpressionMatch m = re.match(output);
-    if (m.hasMatch())
+    if (launcher.empty())
     {
-        return m.captured(1).trimmed();
+        return QString();
+    }
+
+    const QDir launcherDir = QFileInfo(launcher.toQString()).absoluteDir();
+
+    //! The jars live in app/ (jpackage layout: <root>/Audiveris.exe + <root>/app) or lib/ (gradle distribution:
+    //! <root>/bin/Audiveris.bat + <root>/lib). Probe both relative to the detected launcher -- from its own dir and
+    //! one level up -- plus beside the launcher; the first dir that actually holds audiveris.jar wins.
+    static const char* const REL_DIRS[] = { "app", "lib", "../app", "../lib", "." };
+    for (const char* const rel : REL_DIRS)
+    {
+        const QString dir = QDir::cleanPath(launcherDir.absoluteFilePath(QString::fromLatin1(rel)));
+        if (QFileInfo::exists(dir + "/audiveris.jar"))
+        {
+            return dir;
+        }
+    }
+
+    return QString();
+}
+
+QString AudiverisInfoService::readAudiverisVersion(const QString& audiverisJarPath)
+{
+    //! audiveris.jar is an ordinary zip; read its manifest without unpacking. Implementation-Version is the engine's
+    //! own build version ("5.11.0"); Specification-Version is the identical fallback if the former is ever absent.
+    const muse::io::path_t jarPath(audiverisJarPath);
+    muse::ZipReader zip(jarPath);
+    if (!zip.exists() || zip.hasError())
+    {
+        return QString();
+    }
+
+    const muse::ByteArray manifest = zip.fileData("META-INF/MANIFEST.MF");
+    if (manifest.size() == 0)
+    {
+        return QString();
+    }
+
+    const QString text = QString::fromUtf8(manifest.toQByteArrayNoCopy());
+
+    static const QRegularExpression implRe("Implementation-Version:\\s*([0-9][0-9A-Za-z._-]*)",
+                                           QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch implMatch = implRe.match(text);
+    if (implMatch.hasMatch())
+    {
+        return implMatch.captured(1).trimmed();
+    }
+
+    static const QRegularExpression specRe("Specification-Version:\\s*([0-9][0-9A-Za-z._-]*)",
+                                           QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch specMatch = specRe.match(text);
+    if (specMatch.hasMatch())
+    {
+        return specMatch.captured(1).trimmed();
+    }
+
+    return QString();
+}
+
+QString AudiverisInfoService::readTesseractVersion(const QString& jarDir)
+{
+    //! Audiveris bundles Tesseract as a JavaCPP preset jar named "tesseract-<engineVer>-<presetVer>-...jar"
+    //! (e.g. "tesseract-5.5.2-1.5.13-windows-x86_64.jar"); the first X.Y.Z group is the Tesseract OCR engine version.
+    const QStringList jars = QDir(jarDir).entryList(QStringList() << "tesseract-*.jar", QDir::Files);
+
+    static const QRegularExpression re("^tesseract-([0-9]+\\.[0-9]+\\.[0-9]+)-");
+    for (const QString& name : jars)
+    {
+        const QRegularExpressionMatch m = re.match(name);
+        if (m.hasMatch())
+        {
+            return m.captured(1);
+        }
     }
 
     return QString();
@@ -99,89 +152,29 @@ QString AudiverisInfoService::parseVersion(const QString& output)
 
 void AudiverisInfoService::requestVersionProbe()
 {
-    //! Idempotent: already have the version, or a probe is already in flight -> nothing to do (safe to call on every
-    //! About-dialog open).
-    if (!m_version.isEmpty() || m_probing)
+    //! Re-read until we have the Audiveris version (each read is a cheap local jar/manifest + directory scan): a user
+    //! who installs Audiveris mid-session then reopens About gets the real numbers. Once found, cached for the session.
+    if (!m_audiverisVersion.isEmpty())
     {
         return;
     }
 
-    const io::path_t exe = findAudiveris();
-    if (exe.empty())
+    const QString jarDir = findJarDir(findAudiveris());
+    if (jarDir.isEmpty())
     {
-        //! Audiveris not installed / not located -> settle as "unavailable" right away (probed, empty version).
-        LOGI() << "Reprise: Audiveris not found; About reports its version as unavailable.";
-        finishProbe(QString());
+        //! Audiveris not installed / not located -> settle as "not detected" (probed, empty versions).
+        m_probed = true;
+        LOGI() << "Reprise: Audiveris not located; About reports its engine versions as not detected.";
+        m_versionChanged.notify();
         return;
     }
 
-    m_probing = true;
-
-    m_process = new QProcess(this);
-    m_process->setProgram(exe.toQString());
-    m_process->setArguments(QStringList() << "-version");
-    //! Audiveris prints the banner to stdout; merge so a build that logs it on stderr still parses.
-    m_process->setProcessChannelMode(QProcess::MergedChannels);
-
-    //! Hard timeout so a wedged launcher can never leave the About line stuck on "checking". Parented to the process
-    //! so it is torn down with it; a stray late fire is neutralised by finishProbe's settle-once guard.
-    QTimer* timeout = new QTimer(m_process);
-    timeout->setSingleShot(true);
-    timeout->setInterval(kProbeTimeoutMs);
-    connect(timeout, &QTimer::timeout, this, [this]()
-    {
-        LOGW() << "Reprise: Audiveris -version probe timed out; reporting version unavailable.";
-        finishProbe(QString());
-    });
-
-    connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError)
-    {
-        //! Launch/crash failure (e.g. the exe vanished) -> unavailable. Guarded so a following finished() is a no-op.
-        LOGW() << "Reprise: Audiveris -version probe failed to run; reporting version unavailable.";
-        finishProbe(QString());
-    });
-
-    connect(m_process, &QProcess::finished, this, [this](int, QProcess::ExitStatus status)
-    {
-        QString version;
-        if (status == QProcess::NormalExit && m_process)
-        {
-            version = parseVersion(QString::fromUtf8(m_process->readAllStandardOutput()));
-        }
-        finishProbe(version);
-    });
-
-    timeout->start();
-    m_process->start();
-
-    return;
-}
-
-void AudiverisInfoService::finishProbe(const QString& version)
-{
-    //! Settle exactly once per probe. The timeout, errorOccurred and finished signals can race; the first to arrive
-    //! records the outcome and tears the process down, and every later call short-circuits here.
-    if (m_probed && !m_probing)
-    {
-        return;
-    }
-
-    m_probing = false;
+    m_audiverisVersion = readAudiverisVersion(jarDir + "/audiveris.jar");
+    m_tesseractVersion = readTesseractVersion(jarDir);
     m_probed = true;
 
-    if (!version.isEmpty())
-    {
-        m_version = version;
-        LOGI() << "Reprise: Audiveris version " << version << " (About Components block).";
-    }
-
-    if (m_process)
-    {
-        m_process->disconnect(this);
-        m_process->kill();
-        m_process->deleteLater();
-        m_process = nullptr;
-    }
+    LOGI() << "Reprise: Audiveris version '" << m_audiverisVersion << "', Tesseract version '" << m_tesseractVersion
+           << "' (About Components block).";
 
     m_versionChanged.notify();
 
