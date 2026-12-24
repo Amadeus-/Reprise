@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.24] — 2026-12-24
+
+### Changed
+- **The About dialog (Help ▸ About) is tidier and its attribution is regrouped.** The logo now sits closer to the top edge, and the **Version**, **Build date**, and **Visit Github** lines are spaced more tightly. The **Built on MuseScore Studio** line was removed from the **Components** block, which now lists only **Qt**, **Audiveris**, and **Tesseract**. The bottom attribution is now one three-part block: *Reprise is built on **MuseScore Studio** 5.* (with MuseScore Studio linking to the MuseScore project), then the MuseScore and Reprise copyright lines (*MuseScore is Copyright © 1999-2026 MuseScore Limited and others. Reprise is Copyright © 2026 Andrew McMahan.*), then *Both are published under the **GNU General Public License version 3**.* (linked to the license text). The upstream MuseScore copyright and GPLv3 attribution are preserved.
+
 ## [0.22.23] — 2026-12-23
 
 ### Changed

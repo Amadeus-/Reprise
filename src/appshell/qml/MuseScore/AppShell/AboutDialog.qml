@@ -51,6 +51,7 @@ StyledDialogView {
         Image {
             id: logo
             Layout.alignment: Qt.AlignHCenter
+            Layout.topMargin: -30
 
             source: "resources/titlebar-mark.svg"
             sourceSize: Qt.size(200, 200)
@@ -75,33 +76,38 @@ StyledDialogView {
             }
         }
 
-        StyledTextLabel {
-            Layout.alignment: Qt.AlignHCenter
-            text: qsTrc("appshell/about", "Version: %1").arg(aboutModel.museScoreVersion())
-            font: ui.theme.bodyBoldFont
-        }
-
-        StyledTextLabel {
+        ColumnLayout {
             Layout.fillWidth: true
+            spacing: 2
 
-            text: qsTrc("appshell/about", "Build date: %1")
-                  .arg(aboutModel.museScoreBuildDateTime())
-
-            wrapMode: Text.WordWrap
-            maximumLineCount: 2
-        }
-
-        StyledTextLabel {
-            Layout.fillWidth: true
-            text: {
-                let repriseUrl = "https://github.com/Amadeus-/Reprise"
-
-                //: %1 will be a link reading "Github" to the Reprise GitHub repository
-                return qsTrc("appshell/about", "Visit %1 for new versions and more information.")
-                       .arg(`<a href="${repriseUrl}">Github</a>`)
+            StyledTextLabel {
+                Layout.alignment: Qt.AlignHCenter
+                text: qsTrc("appshell/about", "Version: %1").arg(aboutModel.museScoreVersion())
+                font: ui.theme.bodyBoldFont
             }
-            wrapMode: Text.WordWrap
-            maximumLineCount: 2
+
+            StyledTextLabel {
+                Layout.fillWidth: true
+
+                text: qsTrc("appshell/about", "Build date: %1")
+                      .arg(aboutModel.museScoreBuildDateTime())
+
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
+            }
+
+            StyledTextLabel {
+                Layout.fillWidth: true
+                text: {
+                    let repriseUrl = "https://github.com/Amadeus-/Reprise"
+
+                    //: %1 will be a link reading "Github" to the Reprise GitHub repository
+                    return qsTrc("appshell/about", "Visit %1 for new versions and more information.")
+                           .arg(`<a href="${repriseUrl}">Github</a>`)
+                }
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
+            }
         }
 
         Column {
@@ -122,14 +128,6 @@ StyledDialogView {
                 text: qsTrc("appshell/about", "%1 %2")
                       .arg('<a href="https://www.qt.io">Qt</a>')
                       .arg(aboutModel.qtVersion())
-            }
-
-            StyledTextLabel {
-                width: parent.width
-                horizontalAlignment: Text.AlignLeft
-                //: %1 is a link reading "MuseScore Studio"
-                text: qsTrc("appshell/about", "Built on %1 5.0")
-                      .arg('<a href="https://github.com/musescore/MuseScore">MuseScore Studio</a>')
             }
 
             StyledTextLabel {
@@ -165,21 +163,20 @@ StyledDialogView {
 
         StyledTextLabel {
             Layout.fillWidth: true
-            text: qsTrc("appshell/about", "Copyright © 1999-2026 MuseScore Limited and others.\nPublished under the <a href=\"%1\">GNU General Public License version 3</a>.")
-                  .arg("https://www.gnu.org/licenses/gpl-3.0.html")
-                  .replace("\n", "<br>")
+            text: {
+                //: %1 is a link reading "MuseScore Studio"
+                let g1 = qsTrc("appshell/about", "Reprise is built on %1 5.")
+                         .arg('<a href="https://github.com/musescore/MuseScore">MuseScore Studio</a>')
+                let g2 = qsTrc("appshell/about", "MuseScore is Copyright © 1999-2026 MuseScore Limited and others.\nReprise is Copyright © 2026 Andrew McMahan.")
+                         .replace("\n", "<br>")
+                //: %1 is a link reading "GNU General Public License version 3"
+                let g3 = qsTrc("appshell/about", "Both are published under the %1.")
+                         .arg('<a href="https://www.gnu.org/licenses/gpl-3.0.html">GNU General Public License version 3</a>')
+                return g1 + "<br><br>" + g2 + "<br><br>" + g3
+            }
 
             wrapMode: Text.WordWrap
-            maximumLineCount: 3
-        }
-
-        StyledTextLabel {
-            Layout.fillWidth: true
-            text: qsTrc("appshell/about", "Reprise is built on MuseScore Studio (GPLv3).\nCopyright © 2026 The Reprise contributors.")
-                  .replace("\n", "<br>")
-
-            wrapMode: Text.WordWrap
-            maximumLineCount: 3
+            maximumLineCount: 10
         }
     }
 }
