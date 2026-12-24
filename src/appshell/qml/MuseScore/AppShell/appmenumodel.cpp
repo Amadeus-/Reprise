@@ -98,7 +98,6 @@ void AppMenuModel::load()
         makeAddMenu(),
         makeFormatMenu(),
         makeToolsMenu(),
-        makeExtensionsMenu(),
         makePreferencesMenu()
     };
 
@@ -138,16 +137,6 @@ void AppMenuModel::setupConnections()
         workspacesItem.setSubitems(m_workspacesMenuModel->items());
     });
 #endif
-
-    extensionsRegister()->manifestListChanged().onNotify(this, [this]() {
-        MenuItem& pluginsMenu = findMenu("menu-extensions");
-        pluginsMenu.setSubitems(makeExtensionsSubitems());
-    });
-
-    extensionsRegister()->enabledChanged().onReceive(this, [this](const ExtensionUri&) {
-        MenuItem& pluginsItem = findMenu("menu-extensions");
-        pluginsItem.setSubitems(makeExtensionsSubitems());
-    });
 
     projectSession()->currentNotationChanged().onNotify(this, [this]() {
         auto stack = undoStack();
@@ -190,7 +179,6 @@ MenuItem* AppMenuModel::makeFileMenu()
         makeSeparator(),
         makeMenuItem(SaveCommand::id),
         makeMenuItem(SaveAsCommand::id),
-        makeMenuItem(SaveACopyCommand::id),
         makeSeparator(),
         makeMenuItem(ExportCommand::id),
         makeSeparator(),
@@ -365,31 +353,10 @@ MenuItem* AppMenuModel::makeToolsMenu()
     return makeMenu(TranslatableString("appshell/menu/tools", "&Tools"), toolsItems, "menu-tools");
 }
 
-muse::uicomponents::MenuItemList AppMenuModel::makeExtensionsSubitems()
-{
-    MenuItemList subitems {
-        makeMenuItem(ExtensionsCommand::id),
-    };
-
-    MenuItemList extensions = makeExtensionsItems();
-
-    if (!extensions.empty()) {
-        subitems << makeSeparator();
-    }
-
-    subitems << extensions;
-    return subitems;
-}
-
-MenuItem* AppMenuModel::makeExtensionsMenu()
-{
-    return makeMenu(TranslatableString("appshell/menu/plugins", "E&xtensions"), makeExtensionsSubitems(), "menu-extensions");
-}
-
 MenuItem* AppMenuModel::makePreferencesMenu()
 {
-    //! Reprise (0.22.12): new top-level "Preferences" menu-bar entry, positioned between Extensions
-    //! and Help. It REUSES the existing PreferencesCommand (command://app/preferences) that already
+    //! Reprise (0.22.12): new top-level "Preferences" menu-bar entry, positioned between Tools
+    //! and Help (0.24.0: the top-level Extensions menu was removed; Plugins stays on the Home tab). It REUSES the existing PreferencesCommand (command://app/preferences) that already
     //! backs Edit ▸ Preferences — no new action is defined. Edit ▸ Preferences is left untouched.
     //!
     //! Form: a single-item DROPDOWN, not a direct-action top-level item. The in-window menu bar
@@ -733,72 +700,4 @@ MenuItemList AppMenuModel::makeLinesItems()
         AddNoteLineCommand::id,
         AddBoxLineCommand::id
     });
-}
-
-MenuItemList AppMenuModel::makeExtensionsItems()
-{
-    MenuItemList result;
-
-    KnownCategories categories = extensionsRegister()->knownCategories();
-    ManifestList manifests = extensionsRegister()->manifestList(Filter::Enabled);
-
-    auto makeMenuItem = [this](const Manifest& m, const Action& a) {
-        rcommand::Command command = makeCommand(m.uri, a.code);
-        return this->makeMenuItem(command);
-    };
-
-    auto addMenuItems = [this, makeMenuItem](MenuItemList& items, const Manifest& m) {
-        MenuItemList sub;
-        for (const muse::extensions::Action& a : m.actions) {
-            if (!a.showOnAppmenu) {
-                continue;
-            }
-            sub << makeMenuItem(m, a);
-        }
-
-        if (sub.empty()) {
-            return;
-        }
-
-        if (sub.size() == 1) {
-            items << sub.at(0);
-            return;
-        }
-
-        items << makeMenu(TranslatableString::untranslatable(m.title), sub);
-    };
-
-    std::map<std::string, MenuItemList> categoriesMap;
-    MenuItemList pluginsWithoutCategories;
-    for (const Manifest& m : manifests) {
-        std::string categoryStr = m.category.toStdString();
-        if (!categoryStr.empty()) {
-            if (!muse::contains(categories, categoryStr)) {
-                categories[categoryStr] = TranslatableString("extensions", m.category);
-            }
-            MenuItemList& items = categoriesMap[categoryStr];
-            addMenuItems(items, m);
-        } else {
-            addMenuItems(pluginsWithoutCategories, m);
-        }
-    }
-
-    for (const auto& it : categoriesMap) {
-        TranslatableString categoryTitle = muse::value(categories, it.first, {});
-        result << makeMenu(categoryTitle, it.second);
-    }
-
-    std::sort(result.begin(), result.end(), [](const MenuItem& l, const MenuItem& r) {
-        return l.translatedTitle() < r.translatedTitle();
-    });
-
-    std::sort(pluginsWithoutCategories.begin(), pluginsWithoutCategories.end(), [](const MenuItem& l, const MenuItem& r) {
-        return l.translatedTitle() < r.translatedTitle();
-    });
-
-    for (MenuItem* plugin : pluginsWithoutCategories) {
-        result << plugin;
-    }
-
-    return result;
 }

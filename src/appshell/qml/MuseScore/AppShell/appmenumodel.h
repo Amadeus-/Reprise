@@ -93,8 +93,6 @@ private:
     muse::uicomponents::MenuItem* makeAddMenu();
     muse::uicomponents::MenuItem* makeFormatMenu();
     muse::uicomponents::MenuItem* makeToolsMenu();
-    muse::uicomponents::MenuItemList makeExtensionsSubitems();
-    muse::uicomponents::MenuItem* makeExtensionsMenu();
     muse::uicomponents::MenuItem* makePreferencesMenu();
     muse::uicomponents::MenuItem* makeHelpMenu(bool addDiagnosticsSubMenu);
     muse::uicomponents::MenuItem* makeDiagnosticsMenu(bool fullSet = true);
@@ -108,7 +106,6 @@ private:
     muse::uicomponents::MenuItemList makeFramesItems();
     muse::uicomponents::MenuItemList makeTextItems();
     muse::uicomponents::MenuItemList makeLinesItems();
-    muse::uicomponents::MenuItemList makeExtensionsItems();
 
     mu::notation::INotationUndoStackPtr undoStack() const;
     void updateUndoRedoItems();

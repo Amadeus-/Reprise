@@ -8,6 +8,12 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.24.0] — 2026-12-24
+
+### Removed
+- **The top-level Extensions menu is gone from the menu bar.** The Plugins/Extensions feature is unchanged and remains available from the Home ▸ Plugins tab.
+- **File ▸ Save a Copy is gone from the File menu.** Save and Save As are unchanged.
+
 ## [0.23.0] — 2026-12-24
 
 ### Added
