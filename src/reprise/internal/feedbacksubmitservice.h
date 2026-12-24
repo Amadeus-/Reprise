@@ -31,6 +31,7 @@
 #include "global/io/ifilesystem.h"
 
 #include "ifeedbacksubmitservice.h"
+#include "iaudiverisinfo.h"
 
 namespace mu::reprise {
 //! NOTE: The single owner of IFeedbackSubmitService (Reprise 0.20.0 Feedback Client, Phase 1). Builds a multipart/form-data
@@ -43,6 +44,9 @@ class FeedbackSubmitService : public IFeedbackSubmitService
     muse::GlobalInject<muse::IApplication> application;
     muse::GlobalInject<muse::IGlobalConfiguration> globalConfiguration;
     muse::GlobalInject<muse::io::IFileSystem> fileSystem;
+    //! The DETECTED Audiveris + bundled-Tesseract versions for the submission's audiverisVersion/tesseractVersion fields.
+    //! Globally exported (MODULE_GLOBAL_INTERFACE), reached the same way the appshell AboutModel reaches it via GlobalInject.
+    muse::GlobalInject<IAudiverisInfo> audiverisInfo;
 
 public:
     FeedbackSubmitService() = default;

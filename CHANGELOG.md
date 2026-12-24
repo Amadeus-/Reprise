@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.21] — 2026-12-23
+
+### Changed
+- **A feedback report now records the detected OMR engine versions.** When you send a bug report or suggestion (**Help ▸ Report a bug** / **Send feedback**), the submission now carries two extra fields — your detected **Audiveris** version and the bundled **Tesseract** version — read from your actually-installed Audiveris (the same cheap local jar/manifest read the About **Components** block uses, no Audiveris launch). The tracker maps them onto the issue so a report says which engine versions produced the result. When Audiveris isn't installed or can't be found, both are sent empty (recorded as unknown). A report that can't send while you're offline captures these versions at the moment you report, so when the queued report sends later it carries the versions you had then rather than re-reading your install at send time.
+
 ## [0.22.20] — 2026-12-23
 
 ### Changed

@@ -182,6 +182,26 @@ FeedbackResolvedContext FeedbackSubmitService::resolveContext(const FeedbackSubm
                      ? application()->version().toString().toQString().toStdString()
                      : submission.appVersionOverride;
 
+    //! audiverisVersion / tesseractVersion: the submission's override (a report drained from the offline queue carries the
+    //! versions captured when it was first reported) else freshly probed from the detected Audiveris install via IAudiverisInfo
+    //! (a cheap local jar/manifest read, no JVM launch). EMPTY when Audiveris is not installed/located -- the server treats
+    //! empty as "unknown", the same convention appVersion uses. The probe runs only when a version is not already carried by an
+    //! override, so a drain never re-probes a value it already captured.
+    ctx.audiverisVersion = submission.audiverisVersionOverride;
+    ctx.tesseractVersion = submission.tesseractVersionOverride;
+    if ((ctx.audiverisVersion.empty() || ctx.tesseractVersion.empty()) && audiverisInfo())
+    {
+        audiverisInfo()->requestVersionProbe();
+        if (ctx.audiverisVersion.empty())
+        {
+            ctx.audiverisVersion = audiverisInfo()->audiverisVersion();
+        }
+        if (ctx.tesseractVersion.empty())
+        {
+            ctx.tesseractVersion = audiverisInfo()->tesseractVersion();
+        }
+    }
+
     //! The recent log tail (bug reports only). A drain sets attachLog=false and carries the saved tail in files[] instead, so
     //! no fresh tail is built then.
     if (submission.attachLog)
@@ -206,6 +226,8 @@ FeedbackResult FeedbackSubmitService::submit(const FeedbackSubmission& submissio
     const FeedbackResolvedContext ctx = resolveContext(submission);
     const QString appVersion = QString::fromStdString(ctx.appVersion);
     const QString userAgent = QString::fromStdString(ctx.userAgent);
+    const QString audiverisVersion = QString::fromStdString(ctx.audiverisVersion);
+    const QString tesseractVersion = QString::fromStdString(ctx.tesseractVersion);
 
     std::vector<FeedbackAttachment> files = submission.files;
     if (ctx.hasLogTail)
@@ -226,6 +248,8 @@ FeedbackResult FeedbackSubmitService::submit(const FeedbackSubmission& submissio
     diag += QString("  pageUrl=%1\n").arg(QString::fromStdString(submission.pageUrl));
     diag += QString("  userAgent=%1\n").arg(userAgent);
     diag += QString("  appVersion=%1\n").arg(appVersion);
+    diag += QString("  audiverisVersion=%1\n").arg(audiverisVersion);
+    diag += QString("  tesseractVersion=%1\n").arg(tesseractVersion);
     for (const FeedbackAttachment& f : files)
     {
         diag += QString("  files[]=%1 (%2 bytes, %3)\n")
@@ -249,6 +273,9 @@ FeedbackResult FeedbackSubmitService::submit(const FeedbackSubmission& submissio
     addTextPart(multiPart, "pageUrl", QString::fromStdString(submission.pageUrl));
     addTextPart(multiPart, "userAgent", userAgent);
     addTextPart(multiPart, "appVersion", appVersion);
+    //! The DETECTED OMR engine versions (empty when Audiveris is not installed/located; the server treats empty as unknown).
+    addTextPart(multiPart, "audiverisVersion", audiverisVersion);
+    addTextPart(multiPart, "tesseractVersion", tesseractVersion);
 
     for (const FeedbackAttachment& f : files)
     {

@@ -64,6 +64,13 @@ struct FeedbackSubmission
     std::string userAgentOverride;
     std::string appVersionOverride;
 
+    //! Same offline-queue DRAIN-override role for the DETECTED OMR engine versions (Audiveris + the bundled Tesseract),
+    //! stamped from IAudiverisInfo at report time: non-empty sends THESE verbatim so a drained report carries the versions
+    //! captured when it was first reported, not whatever Audiveris looks like on the machine/state that happens to drain it.
+    //! Empty on the normal live path (submit() probes them fresh), and legitimately empty when Audiveris is not detected.
+    std::string audiverisVersionOverride;
+    std::string tesseractVersionOverride;
+
     //! Dev/test only: when non-empty, POST to THIS URL instead of the real feedback endpoint. The gated --test hook points it
     //! at an unreachable URL to force a transient network failure, so the offline-queue path is headless-verifiable without
     //! physically disconnecting. Empty in every normal path.
@@ -96,6 +103,11 @@ struct FeedbackResolvedContext
 {
     std::string userAgent;
     std::string appVersion;
+    //! The DETECTED Audiveris + bundled-Tesseract versions this submission would POST (honoring the submission's overrides),
+    //! probed from IAudiverisInfo. EMPTY when Audiveris is not installed/located -- the server treats empty as "unknown",
+    //! the same convention appVersion uses. Persisted by the offline queue at enqueue so a later drain re-sends these.
+    std::string audiverisVersion;
+    std::string tesseractVersion;
     bool hasLogTail = false;
     FeedbackAttachment logTail;
 };

@@ -181,6 +181,9 @@ std::string FeedbackQueueService::enqueue(const FeedbackSubmission& submission)
     payload["ts"] = static_cast<double>(submission.tsMs);
     payload["userAgent"] = QString::fromStdString(ctx.userAgent);
     payload["appVersion"] = QString::fromStdString(ctx.appVersion);
+    //! The DETECTED OMR engine versions captured at report time, so a later drain re-sends these, not a fresh re-probe.
+    payload["audiverisVersion"] = QString::fromStdString(ctx.audiverisVersion);
+    payload["tesseractVersion"] = QString::fromStdString(ctx.tesseractVersion);
     payload["files"] = filesArr;
 
     const QByteArray payloadBytes = QJsonDocument(payload).toJson(QJsonDocument::Indented);
@@ -258,6 +261,10 @@ int FeedbackQueueService::drain()
         //! Re-send the context captured at enqueue, not this machine's current values.
         sub.userAgentOverride = o.value("userAgent").toString().toStdString();
         sub.appVersionOverride = o.value("appVersion").toString().toStdString();
+        //! The DETECTED OMR engine versions captured at report time ride through as overrides, so submit() re-sends them
+        //! verbatim rather than re-probing Audiveris on whatever machine/state happens to drain the queue.
+        sub.audiverisVersionOverride = o.value("audiverisVersion").toString().toStdString();
+        sub.tesseractVersionOverride = o.value("tesseractVersion").toString().toStdString();
 
         const QJsonArray filesArr = o.value("files").toArray();
         for (const QJsonValue& fv : filesArr)
