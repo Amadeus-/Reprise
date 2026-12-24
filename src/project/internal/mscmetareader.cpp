@@ -25,13 +25,17 @@
 #include <QPixmap>
 
 #include "global/io/buffer.h"
+#include "global/io/path.h"
 #include "global/serialization/xmlstreamreader.h"
+#include "global/serialization/zipreader.h"
 #include "log.h"
 
 #include "engraving/infrastructure/mscreader.h"
 
 #include "types/projectmeta.h"
 #include "types/projecttypes.h"
+
+#include "reprfile.h"
 
 using namespace muse;
 using namespace muse::io;
@@ -73,6 +77,41 @@ static std::string readTextAndChildrenText(XmlStreamReader& reader)
 
 muse::RetVal<QPixmap> MscMetaReader::readThumbnail(const muse::io::path_t& filePath) const
 {
+    // Reprise: a .repr is an outer zip whose embedded score.mscz already carries Thumbnails/thumbnail.png (doSaveRepr writes it with
+    // createThumbnail=true). mscIoModeBySuffix does not know "repr", so crack the outer zip and read the thumbnail from the embedded mscz.
+    // A missing thumbnail yields an empty pixmap with an OK ret so the card keeps its placeholder.
+    if (io::suffix(filePath) == REPRISE_PROJECT_SUFFIX) {
+        RetVal<QPixmap> reprThumb;
+        reprThumb.ret = make_ok();
+
+        muse::ZipReader zip(filePath);
+        if (!zip.exists() || zip.hasError()) {
+            return reprThumb;
+        }
+
+        ByteArray scoreMscz = zip.fileData(REPR_ENTRY_SCORE);
+        if (scoreMscz.empty()) {
+            return reprThumb;
+        }
+
+        Buffer buf(&scoreMscz);
+        MscReader::Params reprParams;
+        reprParams.device = &buf;
+        reprParams.mode = MscIoMode::Zip;
+
+        MscReader reprReader(reprParams);
+        if (!reprReader.open()) {
+            return reprThumb;
+        }
+
+        const ByteArray reprThumbData = reprReader.readThumbnailFile();
+        if (!reprThumbData.empty() && !reprThumb.val.loadFromData(reprThumbData.toQByteArrayNoCopy(), "PNG")) {
+            reprThumb.val = QPixmap();
+        }
+
+        return reprThumb;
+    }
+
     MscReader msczReader;
     Ret ret = prepareReader(filePath, msczReader);
     if (!ret) {

@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.25] — 2026-12-24
+
+### Fixed
+- **Recent-scan cards on the Home page now show the first page of the score for Reprise scans (`.repr`).** Previously every `.repr` card showed the generic placeholder image even though its first-page thumbnail was already saved inside the file. The thumbnail is now read from the embedded score; if a scan has no thumbnail, the placeholder is kept as before. Regular `.mscz` cards are unchanged.
+
 ## [0.22.24] — 2026-12-24
 
 ### Changed
