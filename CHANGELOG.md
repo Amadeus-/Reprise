@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.23] — 2026-12-23
+
+### Changed
+- **The Basic Settings tab of the import-confirm dialog is now fully keyboard-navigable.** Pressing **Tab** on the **Basic Settings** tab now walks every control in reading order — Title, Composer, initial time signature, initial key signature, initial tempo word, metronome note value, metronome BPM, the pickup checkbox, and then (only when **First measure is a pickup** is checked) the pickup note-value picker and the "Other…" free-text length — before landing on **Cancel** and **Save and Continue**; **Shift+Tab** reverses. Previously Tab reached only the Title, Composer, tempo-word, and BPM text fields on this tab and skipped the dropdowns, slider, and checkbox. The pickup sub-controls join and leave the Tab chain live as the pickup checkbox is toggled, so Tab never stops on a hidden control. The footer **Cancel** / **Save and Continue** buttons are now Tab-reachable on the **Basic Settings** and **Uncommon Settings** tabs too (previously only on **Instrument Names**), so every tab's Tab chain ends at those buttons. The Instrument Names and Uncommon Settings tabs' existing navigation is unchanged.
+
 ## [0.22.22] — 2026-12-23
 
 ### Added

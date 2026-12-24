@@ -274,6 +274,12 @@ StyledDialogView {
         //! Seed the model's mirror from the (possibly initialTab-driven) display tab, so confirm-get-state reads the right
         //! tab even before any switch.
         confirmModel.currentTab = root.currentTab
+
+        //! 0.22.23: wire the Subtitle FORWARD-TAB nudge onto the inner TextArea's OWN shortcutOverride (see _nudgeSubtitleForwardTab
+        //! above for why). Connected here (root onCompleted runs after subtitleField has completed, so its textField exists) and
+        //! LAST in the signal's connection order, so it can set accepted after muse's declared handler. Forward Tab only; Subtitle's
+        //! Shift+Tab and every other control stay on muse nav.
+        subtitleField.textField.Keys.shortcutOverride.connect(root._nudgeSubtitleForwardTab)
     }
 
     //! 0.21.13: run the position-aware clamp the moment the dialog finishes opening -- WindowView::showView centres the window
@@ -348,16 +354,27 @@ StyledDialogView {
     //! shortcut consumed it before Qt KeyNavigation could fire. The muse-native fix is ONE panel PER field in the dialog's
     //! section, so Tab = next-panel advances field -> field (and Shift+Tab = prev-panel reverses). Hidden-tab fields' panels are
     //! disabled with their fields, so Tab cycles only the VISIBLE tab's fields. (Still needs a live Tab check -- not drivable
-    //! headlessly.) Orders: Basic Settings 1-4, Uncommon Settings 10-14 (Instrument Names has no text fields).
-    NavigationPanel { id: navTitle;      name: "ConfirmTitle";      section: root.navigationSection; order: 1;  direction: NavigationPanel.Both }
-    NavigationPanel { id: navComposer;   name: "ConfirmComposer";   section: root.navigationSection; order: 2;  direction: NavigationPanel.Both }
-    NavigationPanel { id: navTempoWord;  name: "ConfirmTempoWord";  section: root.navigationSection; order: 3;  direction: NavigationPanel.Both }
-    NavigationPanel { id: navBpm;        name: "ConfirmBpm";        section: root.navigationSection; order: 4;  direction: NavigationPanel.Both }
-    NavigationPanel { id: navSubtitle;   name: "ConfirmSubtitle";   section: root.navigationSection; order: 10; direction: NavigationPanel.Both }
-    NavigationPanel { id: navArranger;   name: "ConfirmArranger";   section: root.navigationSection; order: 11; direction: NavigationPanel.Both }
-    NavigationPanel { id: navLyricist;   name: "ConfirmLyricist";   section: root.navigationSection; order: 12; direction: NavigationPanel.Both }
-    NavigationPanel { id: navTranslator; name: "ConfirmTranslator"; section: root.navigationSection; order: 13; direction: NavigationPanel.Both }
-    NavigationPanel { id: navCopyright;  name: "ConfirmCopyright";  section: root.navigationSection; order: 14; direction: NavigationPanel.Both }
+    //! headlessly.) Orders: Basic Settings 1-10 (reading order: Title, Composer, time-sig, key-sig, tempo-word, metronome
+    //! note-value, BPM, pickup check, then the pickup note-value + "Other..." stops that appear only when pickup is checked),
+    //! Uncommon Settings 11-15 (Instrument Names has no text fields). 0.22.23: the Basic tab gained its 6 non-text controls
+    //! (dropdowns/slider/checkbox) as Tab stops; the two pickup sub-controls' panels are enabled-gated to the pickup state (the
+    //! muse framework skips a disabled/invisible panel) so Tab skips them live when pickup is unchecked, mirroring the feedback
+    //! dialog's bug-only Severity/Steps panels. REPRISE DIVERGENCE (src\reprise).
+    NavigationPanel { id: navTitle;       name: "ConfirmTitle";       section: root.navigationSection; order: 1;  direction: NavigationPanel.Both }
+    NavigationPanel { id: navComposer;    name: "ConfirmComposer";    section: root.navigationSection; order: 2;  direction: NavigationPanel.Both }
+    NavigationPanel { id: navTimeSig;     name: "ConfirmTimeSig";     section: root.navigationSection; order: 3;  direction: NavigationPanel.Both }
+    NavigationPanel { id: navKeySig;      name: "ConfirmKeySig";      section: root.navigationSection; order: 4;  direction: NavigationPanel.Both }
+    NavigationPanel { id: navTempoWord;   name: "ConfirmTempoWord";   section: root.navigationSection; order: 5;  direction: NavigationPanel.Both }
+    NavigationPanel { id: navNoteValue;   name: "ConfirmNoteValue";   section: root.navigationSection; order: 6;  direction: NavigationPanel.Both }
+    NavigationPanel { id: navBpm;         name: "ConfirmBpm";         section: root.navigationSection; order: 7;  direction: NavigationPanel.Both }
+    NavigationPanel { id: navPickup;      name: "ConfirmPickup";      section: root.navigationSection; order: 8;  direction: NavigationPanel.Both }
+    NavigationPanel { id: navPickupNote;  name: "ConfirmPickupNote";  section: root.navigationSection; order: 9;  direction: NavigationPanel.Both; enabled: confirmModel.pickup }
+    NavigationPanel { id: navPickupOther; name: "ConfirmPickupOther"; section: root.navigationSection; order: 10; direction: NavigationPanel.Both; enabled: confirmModel.pickup && root.pickupNoteIndex === root.noteOptions.length }
+    NavigationPanel { id: navSubtitle;   name: "ConfirmSubtitle";   section: root.navigationSection; order: 11; direction: NavigationPanel.Both }
+    NavigationPanel { id: navArranger;   name: "ConfirmArranger";   section: root.navigationSection; order: 12; direction: NavigationPanel.Both }
+    NavigationPanel { id: navLyricist;   name: "ConfirmLyricist";   section: root.navigationSection; order: 13; direction: NavigationPanel.Both }
+    NavigationPanel { id: navTranslator; name: "ConfirmTranslator"; section: root.navigationSection; order: 14; direction: NavigationPanel.Both }
+    NavigationPanel { id: navCopyright;  name: "ConfirmCopyright";  section: root.navigationSection; order: 15; direction: NavigationPanel.Both }
 
     //! 0.21.9/0.21.10 INSTRUMENT-TAB Tab navigation: muse maps Tab to NEXT-PANEL (arrows move WITHIN a panel), so every control
     //! that must be a Tab stop needs its OWN NavigationPanel. 0.21.10: each Instrument Names row now has THREE Tab stops -- its
@@ -374,10 +391,11 @@ StyledDialogView {
 
     //! 0.21.10 Tab order: Cancel then Save get their OWN panels so Tab can land a visible focus highlight on them (and Enter
     //! activates), ordered strictly AFTER the last row's THREE panels (100 + 3*count, +1). Cancel precedes Save so Tab ends on
-    //! Save (so Tab-to-Save + Enter submits, matching the feedback dialog). Enabled ONLY on the Instrument Names tab, so the
-    //! Basic/Uncommon tabs' per-field nav is untouched and those buttons stay mouse-only there, exactly as before.
-    NavigationPanel { id: navCancel; name: "ConfirmCancel"; section: root.navigationSection; order: 100 + 3 * instrRepeater.count;     direction: NavigationPanel.Both; enabled: root.currentTab === 2 }
-    NavigationPanel { id: navSave;   name: "ConfirmSave";   section: root.navigationSection; order: 100 + 3 * instrRepeater.count + 1; direction: NavigationPanel.Both; enabled: root.currentTab === 2 }
+    //! Save (so Tab-to-Save + Enter submits, matching the feedback dialog). 0.22.23: reachable on ALL three tabs (their order is
+    //! 100+, above every Basic 1-10 / Uncommon 11-15 / Instrument-row 100+3*index stop) so each tab's Tab chain ends Cancel->Save;
+    //! still mouse-clickable everywhere. The Instrument-row panels stay gated to tab 2, so they drop out of the Basic/Uncommon chains.
+    NavigationPanel { id: navCancel; name: "ConfirmCancel"; section: root.navigationSection; order: 100 + 3 * instrRepeater.count;     direction: NavigationPanel.Both }
+    NavigationPanel { id: navSave;   name: "ConfirmSave";   section: root.navigationSection; order: 100 + 3 * instrRepeater.count + 1; direction: NavigationPanel.Both }
 
     //! Common time-signature choices for the picker, pre-set to the detected meter. If the detected value is not one of these,
     //! it is prepended so the picker always shows (and preserves) what Audiveris read.
@@ -484,6 +502,30 @@ StyledDialogView {
 
     //! The skipped-pages banner lines, derived from the newline-joined report. Empty on a clean import (banner hidden).
     readonly property var skippedLines: confirmModel.skippedReport.length > 0 ? confirmModel.skippedReport.split("\n") : []
+
+    //>>> 0.22.23 SUBTITLE FORWARD-TAB nudge. The WHOLE dialog -- Basic, Uncommon AND Instrument tabs -- runs on muse's native
+    //! per-panel nav (Tab = nav-next-panel, Shift+Tab = nav-prev-panel), which walks every field AND the Cancel/Save footer
+    //! correctly in BOTH directions (muse activates each panel via navigation.requestActive(), the one focus method muse FlatButtons
+    //! honour). The ONLY gap is the Uncommon tab's Subtitle: it is the lone MULTI-LINE field (muse TextInputArea whose TextArea nests
+    //! in a ScrollView/Flickable), and that Flickable layer eats the FORWARD nav-next-panel, so forward Tab was stuck on Subtitle
+    //! (every other control, and Subtitle's own Shift+Tab, navigate fine on muse nav). So we nudge ONLY Subtitle's FORWARD Tab:
+    //! connect an extra slot to the inner TextArea's OWN Keys.shortcutOverride (the item that sees the Tab first; the .connect form
+    //! runs AFTER muse's declared handler so it can set accepted) that, for forward Tab alone, activates the next field's muse
+    //! NavigationControl via requestActive() -- NOT forceActiveFocus (which muse FlatButtons ignore) -- and consumes the key so it
+    //! does not also type a tab. Everything downstream (Arranger -> ... -> Copyright -> Cancel -> Save, and ALL reverse) stays on
+    //! muse nav, so the footer is reachable from both ends. Shift+Tab is left entirely to muse nav (untouched). Subtitle keeps
+    //! tabNavigates:false so the component's own both-direction Tab driver stays OFF. REPRISE DIVERGENCE (src\reprise).
+    function _nudgeSubtitleForwardTab(event) {
+        if (event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier)) {
+            //! 0.22.23: DEFER the focus move so it lands AFTER this key event fully resolves. Without the defer, the consumed Tab
+            //! still reached the just-activated Arranger and muse's nav-next-panel advanced AGAIN (Arranger->Lyricist), skipping
+            //! Arranger. Via Qt.callLater the key resolves on the still-focused (about-to-defocus) Subtitle, so there is exactly
+            //! one move Subtitle->Arranger. REPRISE DIVERGENCE (src\reprise).
+            Qt.callLater(function() { arrangerField.navigation.requestActive() })
+            event.accepted = true
+        }
+    }
+    //<<< 0.22.23 SUBTITLE FORWARD-TAB nudge
 
     RepriseDialogSurface {
         id: container
@@ -901,6 +943,9 @@ StyledDialogView {
                                     Layout.preferredWidth: 110
                                     Layout.alignment: Qt.AlignVCenter
 
+                                    navigation.panel: navTimeSig
+                                    navigation.order: 0
+
                                     model: root.timeSigModel
                                     currentIndex: {
                                         var idx = indexOfValue(confirmModel.timeSignature)
@@ -933,6 +978,9 @@ StyledDialogView {
                                     id: keySlider
                                     Layout.preferredWidth: 150
                                     Layout.alignment: Qt.AlignVCenter
+
+                                    navigation.panel: navKeySig
+                                    navigation.order: 0
 
                                     from: -7
                                     to: 7
@@ -1007,6 +1055,9 @@ StyledDialogView {
                                     Layout.preferredWidth: 140
                                     Layout.alignment: Qt.AlignVCenter
 
+                                    navigation.panel: navNoteValue
+                                    navigation.order: 0
+
                                     model: root.noteModel
                                     currentIndex: confirmModel.tempoNoteIndex
 
@@ -1062,9 +1113,13 @@ StyledDialogView {
                                 }
 
                                 CheckBox {
+                                    id: pickupCheckBox
                                     Layout.alignment: Qt.AlignVCenter
                                     checked: confirmModel.pickup
                                     onClicked: confirmModel.pickup = !confirmModel.pickup
+
+                                    navigation.panel: navPickup
+                                    navigation.order: 0
                                 }
 
                                 Item { Layout.fillWidth: true }
@@ -1114,6 +1169,9 @@ StyledDialogView {
                                     Layout.preferredWidth: 140
                                     Layout.alignment: Qt.AlignVCenter
 
+                                    navigation.panel: navPickupNote
+                                    navigation.order: 0
+
                                     model: root.pickupNoteModel
                                     currentIndex: root.pickupNoteIndex
 
@@ -1139,6 +1197,8 @@ StyledDialogView {
                                 value: confirmModel.pickupBeats
                                 placeholder: "1/4"
                                 onEdited: confirmModel.pickupBeats = text
+                                navigation.panel: navPickupOther
+                                navigation.order: 0
                             }
                         }
 
@@ -1157,6 +1217,10 @@ StyledDialogView {
                                 onEdited: confirmModel.subtitle = text
                                 navigation.panel: navSubtitle
                                 navigation.order: 0
+
+                                //! 0.22.23: pure muse nav like every other field. Its one quirk -- forward Tab stuck because the multi-line
+                                //! TextArea/Flickable eats the forward nav-next-panel -- is handled by the _nudgeSubtitleForwardTab hook wired
+                                //! in Component.onCompleted (forward Tab only; Shift+Tab stays on muse nav). tabNavigates stays OFF here.
                             }
 
                             ConfirmField {
