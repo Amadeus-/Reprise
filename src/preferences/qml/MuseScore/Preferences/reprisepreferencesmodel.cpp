@@ -59,6 +59,84 @@ QString ReprisePreferencesModel::detectAudiveris() const
     return repriseConfiguration()->detectAudiveris().toQString();
 }
 
+bool ReprisePreferencesModel::isAudiverisPathValid() const
+{
+    return repriseConfiguration()->isAudiverisPathValid();
+}
+
+QString ReprisePreferencesModel::detectSibelius() const
+{
+    return repriseConfiguration()->detectSibelius().toQString();
+}
+
+QString ReprisePreferencesModel::detectFinale() const
+{
+    return repriseConfiguration()->detectFinale().toQString();
+}
+
+QString ReprisePreferencesModel::detectMuseScore() const
+{
+    return repriseConfiguration()->detectMuseScore().toQString();
+}
+
+QString ReprisePreferencesModel::detectDorico() const
+{
+    return repriseConfiguration()->detectDorico().toQString();
+}
+
+QString ReprisePreferencesModel::firstRunDetectNotationApps()
+{
+    QJsonObject detected;
+
+    //! Sentinel semantics: the flag flips to true on the app's FIRST pass whether or not anything was found, so a later cleared
+    //! field is never silently refilled -- from then on only the explicit Detect button fills it.
+    if (!repriseConfiguration()->notationAutoDetectDone("sibelius"))
+    {
+        const QString found = detectSibelius();
+        if (!found.isEmpty())
+        {
+            setSibeliusPath(found);
+            detected["sibelius"] = found;
+        }
+        repriseConfiguration()->setNotationAutoDetectDone("sibelius", true);
+    }
+
+    if (!repriseConfiguration()->notationAutoDetectDone("finale"))
+    {
+        const QString found = detectFinale();
+        if (!found.isEmpty())
+        {
+            setFinalePath(found);
+            detected["finale"] = found;
+        }
+        repriseConfiguration()->setNotationAutoDetectDone("finale", true);
+    }
+
+    if (!repriseConfiguration()->notationAutoDetectDone("musescore"))
+    {
+        const QString found = detectMuseScore();
+        if (!found.isEmpty())
+        {
+            setMusescorePath(found);
+            detected["musescore"] = found;
+        }
+        repriseConfiguration()->setNotationAutoDetectDone("musescore", true);
+    }
+
+    if (!repriseConfiguration()->notationAutoDetectDone("dorico"))
+    {
+        const QString found = detectDorico();
+        if (!found.isEmpty())
+        {
+            setDoricoPath(found);
+            detected["dorico"] = found;
+        }
+        repriseConfiguration()->setNotationAutoDetectDone("dorico", true);
+    }
+
+    return QString::fromUtf8(QJsonDocument(detected).toJson(QJsonDocument::Compact));
+}
+
 QString ReprisePreferencesModel::fileDirectory(const QString& filePath) const
 {
     return muse::io::dirpath(filePath.toStdString()).toQString();
@@ -133,6 +211,70 @@ void ReprisePreferencesModel::requestClearInstrumentNames()
 QString ReprisePreferencesModel::audiverisPath() const
 {
     return repriseConfiguration()->audiverisPath().toQString();
+}
+
+QString ReprisePreferencesModel::sibeliusPath() const
+{
+    return repriseConfiguration()->sibeliusPath().toQString();
+}
+
+QString ReprisePreferencesModel::finalePath() const
+{
+    return repriseConfiguration()->finalePath().toQString();
+}
+
+QString ReprisePreferencesModel::musescorePath() const
+{
+    return repriseConfiguration()->musescorePath().toQString();
+}
+
+QString ReprisePreferencesModel::doricoPath() const
+{
+    return repriseConfiguration()->doricoPath().toQString();
+}
+
+void ReprisePreferencesModel::setSibeliusPath(QString path)
+{
+    if (path == sibeliusPath())
+    {
+        return;
+    }
+
+    repriseConfiguration()->setSibeliusPath(path.toStdString());
+    emit sibeliusPathChanged(path);
+}
+
+void ReprisePreferencesModel::setFinalePath(QString path)
+{
+    if (path == finalePath())
+    {
+        return;
+    }
+
+    repriseConfiguration()->setFinalePath(path.toStdString());
+    emit finalePathChanged(path);
+}
+
+void ReprisePreferencesModel::setMusescorePath(QString path)
+{
+    if (path == musescorePath())
+    {
+        return;
+    }
+
+    repriseConfiguration()->setMusescorePath(path.toStdString());
+    emit musescorePathChanged(path);
+}
+
+void ReprisePreferencesModel::setDoricoPath(QString path)
+{
+    if (path == doricoPath())
+    {
+        return;
+    }
+
+    repriseConfiguration()->setDoricoPath(path.toStdString());
+    emit doricoPathChanged(path);
 }
 
 int ReprisePreferencesModel::scanResolution() const

@@ -69,6 +69,24 @@ public:
     void setImportPdfOptionsFrameless(bool frameless) override;
 
     muse::io::path_t detectAudiveris() const override;
+    bool isAudiverisPathValid() const override;
+
+    muse::io::path_t sibeliusPath() const override;
+    void setSibeliusPath(const muse::io::path_t& path) override;
+    muse::io::path_t finalePath() const override;
+    void setFinalePath(const muse::io::path_t& path) override;
+    muse::io::path_t musescorePath() const override;
+    void setMusescorePath(const muse::io::path_t& path) override;
+    muse::io::path_t doricoPath() const override;
+    void setDoricoPath(const muse::io::path_t& path) override;
+
+    muse::io::path_t detectSibelius() const override;
+    muse::io::path_t detectFinale() const override;
+    muse::io::path_t detectMuseScore() const override;
+    muse::io::path_t detectDorico() const override;
+
+    bool notationAutoDetectDone(const std::string& appId) const override;
+    void setNotationAutoDetectDone(const std::string& appId, bool done) override;
 
 private:
     //! C# Recognizer.Which(): scan each PATH directory for <name>, <name>.exe, <name>.bat, <name>.cmd. Empty if none.

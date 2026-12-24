@@ -132,7 +132,7 @@ BaseSection {
         spacing: 6
 
         StyledTextLabel {
-            text: qsTrc("preferences", "Audiveris program (Audiveris.exe)")
+            text: qsTrc("preferences", "Audiveris executable")
             horizontalAlignment: Text.AlignLeft
         }
 
@@ -151,7 +151,7 @@ BaseSection {
                 Layout.minimumWidth: root.columnWidth
                 Layout.alignment: Qt.AlignVCenter
 
-                dialogTitle: qsTrc("preferences", "Choose the Audiveris program")
+                dialogTitle: qsTrc("preferences", "Choose the Audiveris executable")
                 filter: root.executableFilter
                 dir: root.audiverisDir
 
@@ -231,7 +231,7 @@ BaseSection {
         StyledTextLabel {
             anchors.verticalCenter: parent.verticalCenter
 
-            text: qsTrc("preferences", "Scan resolution")
+            text: qsTrc("preferences", "Default scan resolution")
             horizontalAlignment: Text.AlignLeft
         }
 

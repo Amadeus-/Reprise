@@ -24,8 +24,14 @@
 
 #include <limits>
 
+#include <algorithm>
+#include <vector>
+
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QRegularExpression>
+#include <QSettings>
 #include <QStringList>
 
 #include "settings.h"
@@ -52,6 +58,20 @@ static const Settings::Key AUDIVERIS_PATH(module_name, "omr/audiverisPath");
 static const Settings::Key CONFIRM_DIALOG_X(module_name, "ui/confirmDialog/x");
 static const Settings::Key CONFIRM_DIALOG_Y(module_name, "ui/confirmDialog/y");
 static constexpr int CONFIRM_DIALOG_POS_UNSET = std::numeric_limits<int>::min();
+
+//! 0.22.26 NOTATION SOFTWARE: the four optional third-party notation apps. Windows stores the program .exe, macOS the .app bundle.
+static const Settings::Key SIBELIUS_PATH(module_name, "notation/sibeliusPath");
+static const Settings::Key FINALE_PATH(module_name, "notation/finalePath");
+static const Settings::Key MUSESCORE_PATH(module_name, "notation/musescorePath");
+static const Settings::Key DORICO_PATH(module_name, "notation/doricoPath");
+
+//! Per-app auto-detect-once sentinel: notation/<appId>AutoDetectDone (bool, default false).
+static const char* const NOTATION_APP_IDS[] = { "sibelius", "finale", "musescore", "dorico" };
+
+static Settings::Key notationAutoDetectKey(const std::string& appId)
+{
+    return Settings::Key(module_name, "notation/" + appId + "AutoDetectDone");
+}
 
 //! Global default OCR text language (Tesseract code) the intake dialog's language dropdown opens on.
 static const Settings::Key OCR_LANGUAGE(module_name, "omr/ocrLanguage");
@@ -82,6 +102,15 @@ void RepriseConfiguration::init()
 {
     settings()->setDefaultValue(SCAN_RESOLUTION, Val(DEFAULT_SCAN_RESOLUTION));
     settings()->setDefaultValue(AUDIVERIS_PATH, Val(std::string()));
+    settings()->setDefaultValue(SIBELIUS_PATH, Val(std::string()));
+    settings()->setDefaultValue(FINALE_PATH, Val(std::string()));
+    settings()->setDefaultValue(MUSESCORE_PATH, Val(std::string()));
+    settings()->setDefaultValue(DORICO_PATH, Val(std::string()));
+    for (const char* const appId : NOTATION_APP_IDS)
+    {
+        settings()->setDefaultValue(notationAutoDetectKey(appId), Val(false));
+    }
+
     settings()->setDefaultValue(OCR_LANGUAGE, Val(DEFAULT_OCR_LANGUAGE));
     settings()->setDefaultValue(LAST_IMPORT_PDF_DIR, Val(std::string()));
     settings()->setDefaultValue(CONFIRM_DIALOG_X, Val(CONFIRM_DIALOG_POS_UNSET));
@@ -99,6 +128,57 @@ muse::io::path_t RepriseConfiguration::audiverisPath() const
 void RepriseConfiguration::setAudiverisPath(const muse::io::path_t& path)
 {
     settings()->setSharedValue(AUDIVERIS_PATH, Val(path.toStdString()));
+}
+
+muse::io::path_t RepriseConfiguration::sibeliusPath() const
+{
+    return settings()->value(SIBELIUS_PATH).toPath();
+}
+
+void RepriseConfiguration::setSibeliusPath(const muse::io::path_t& path)
+{
+    settings()->setSharedValue(SIBELIUS_PATH, Val(path.toStdString()));
+}
+
+muse::io::path_t RepriseConfiguration::finalePath() const
+{
+    return settings()->value(FINALE_PATH).toPath();
+}
+
+void RepriseConfiguration::setFinalePath(const muse::io::path_t& path)
+{
+    settings()->setSharedValue(FINALE_PATH, Val(path.toStdString()));
+}
+
+muse::io::path_t RepriseConfiguration::musescorePath() const
+{
+    return settings()->value(MUSESCORE_PATH).toPath();
+}
+
+void RepriseConfiguration::setMusescorePath(const muse::io::path_t& path)
+{
+    settings()->setSharedValue(MUSESCORE_PATH, Val(path.toStdString()));
+}
+
+muse::io::path_t RepriseConfiguration::doricoPath() const
+{
+    return settings()->value(DORICO_PATH).toPath();
+}
+
+void RepriseConfiguration::setDoricoPath(const muse::io::path_t& path)
+{
+    settings()->setSharedValue(DORICO_PATH, Val(path.toStdString()));
+}
+
+bool RepriseConfiguration::notationAutoDetectDone(const std::string& appId) const
+{
+    const Val value = settings()->value(notationAutoDetectKey(appId));
+    return !value.isNull() && value.toBool();
+}
+
+void RepriseConfiguration::setNotationAutoDetectDone(const std::string& appId, bool done)
+{
+    settings()->setSharedValue(notationAutoDetectKey(appId), Val(done));
 }
 
 int RepriseConfiguration::scanResolution() const
@@ -296,4 +376,370 @@ muse::io::path_t RepriseConfiguration::detectAudiveris() const
     }
 
     return muse::io::path_t();
+}
+
+bool RepriseConfiguration::isAudiverisPathValid() const
+{
+    const QString path = audiverisPath().toQString();
+    if (path.isEmpty())
+    {
+        return false;
+    }
+
+    const QFileInfo info(path);
+    if (!info.exists() || !info.isFile())
+    {
+        return false;
+    }
+
+    //! Must look like an Audiveris launcher (Audiveris.exe / .bat / .cmd, or the bare "audiveris" script). "oemer" is accepted only
+    //! because detectAudiveris() keeps it in its PATH search-order for C# parity.
+    const QString base = info.completeBaseName().toLower();
+    const QString suffix = info.suffix().toLower();
+    const bool nameOk = base.startsWith(QStringLiteral("audiveris")) || base == QStringLiteral("oemer");
+    const bool suffixOk = suffix.isEmpty() || suffix == QStringLiteral("exe") || suffix == QStringLiteral("bat") || suffix == QStringLiteral("cmd");
+
+    return nameOk && suffixOk;
+}
+
+//! ---------------------------------------------------------------------------------------------------------------------------
+//! 0.22.26 NOTATION-SOFTWARE DETECTION (Sibelius / Finale / MuseScore / Dorico). Rule for every detector: BLANK if none is found,
+//! the NEWEST install if several are. Windows branches are written against real installs where possible (Sibelius + MuseScore 4 are
+//! verified on the dev machine); Finale + Dorico + every macOS branch are UNVERIFIED (not installed / not testable here).
+//! ---------------------------------------------------------------------------------------------------------------------------
+namespace {
+struct Candidate
+{
+    QString path;
+    std::vector<int> version;   //! compared lexicographically, so {10} > {3} and {5,1} > {5}
+};
+
+//! Every run of digits in the string, in order ("Finale 27" -> {27}); each run clamped to 2e9 so it fits an int.
+std::vector<int> integersIn(const QString& text)
+{
+    std::vector<int> out;
+    static const QRegularExpression digits(QStringLiteral("\\d+"));
+    QRegularExpressionMatchIterator it = digits.globalMatch(text);
+    while (it.hasNext())
+    {
+        bool ok = false;
+        const qlonglong value = it.next().captured().toLongLong(&ok);
+        out.push_back(ok ? int(std::min<qlonglong>(value, 2000000000LL)) : 0);
+    }
+
+    return out;
+}
+
+//! Highest-version candidate (first wins a tie, so earlier-listed sources take precedence); empty path when there are none.
+muse::io::path_t newestOf(const std::vector<Candidate>& candidates)
+{
+    if (candidates.empty())
+    {
+        return muse::io::path_t();
+    }
+
+    const auto best = std::max_element(candidates.begin(), candidates.end(),
+                                       [](const Candidate& a, const Candidate& b) { return a.version < b.version; });
+
+    return muse::io::path_t(QDir::cleanPath(best->path));
+}
+
+//! True for anything that is Reprise itself (this fork keeps MuseScore-style names internally, so identity is judged by product
+//! name / publisher / exe name / the running exe's own path -- never by the exe name alone).
+bool isRepriseOwn(const QString& displayName, const QString& publisher, const QString& exePath)
+{
+    if (displayName.contains(QStringLiteral("Reprise"), Qt::CaseInsensitive) || publisher.contains(QStringLiteral("Reprise"), Qt::CaseInsensitive))
+    {
+        return true;
+    }
+
+    if (exePath.isEmpty())
+    {
+        return false;
+    }
+
+    if (QFileInfo(exePath).fileName().compare(QStringLiteral("Reprise.exe"), Qt::CaseInsensitive) == 0)
+    {
+        return true;
+    }
+
+    const QString self = QCoreApplication::applicationFilePath();
+    return !self.isEmpty() && QDir::cleanPath(self).compare(QDir::cleanPath(exePath), Qt::CaseInsensitive) == 0;
+}
+
+//! Expand a wildcard path (segments of QDir name filters) under dir; the last segment matches files, or directories too when
+//! lastIsDir (a macOS .app bundle is a directory). Results are absolute paths.
+void expandGlob(const QDir& dir, const QStringList& segments, int index, bool lastIsDir, QStringList& out)
+{
+    const bool last = index == segments.size() - 1;
+    QDir::Filters filters = QDir::NoDotAndDotDot;
+    if (last)
+    {
+        filters |= lastIsDir ? (QDir::Files | QDir::Dirs) : QDir::Files;
+    }
+    else
+    {
+        filters |= QDir::Dirs;
+    }
+
+    const QStringList names = dir.entryList(QStringList { segments.at(index) }, filters);
+    for (const QString& name : names)
+    {
+        if (last)
+        {
+            out.push_back(dir.absoluteFilePath(name));
+        }
+        else
+        {
+            expandGlob(QDir(dir.absoluteFilePath(name)), segments, index + 1, lastIsDir, out);
+        }
+    }
+
+    return;
+}
+
+//! The directories an app can be installed under: Program Files bases on Windows, /Applications (+ ~/Applications) on macOS.
+QStringList installBases()
+{
+    QStringList bases;
+#if defined(Q_OS_WIN)
+    for (const char* const var : { "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432" })
+    {
+        const QString base = qEnvironmentVariable(var);
+        if (!base.isEmpty())
+        {
+            bases.push_back(QDir::cleanPath(base));
+        }
+    }
+#elif defined(Q_OS_MACOS)
+    bases.push_back(QStringLiteral("/Applications"));
+    bases.push_back(QDir::homePath() + QStringLiteral("/Applications"));
+#endif
+    bases.removeDuplicates();   //! ProgramW6432 == ProgramFiles on a 64-bit process
+
+    return bases;
+}
+
+//! GENERIC GLOB HELPER: every file/bundle matching relativeGlob ("MakeMusic/Finale/*/Finale.exe") under each install base; the
+//! candidate's version is every integer in the matched relative path (so "Finale 27" and "27" both rank as 27).
+std::vector<Candidate> globCandidates(const QString& relativeGlob, bool lastIsDir)
+{
+    std::vector<Candidate> found;
+    const QStringList segments = relativeGlob.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    if (segments.isEmpty())
+    {
+        return found;
+    }
+
+    for (const QString& base : installBases())
+    {
+        QStringList matches;
+        expandGlob(QDir(base), segments, 0, lastIsDir, matches);
+        for (const QString& match : matches)
+        {
+            const QString relative = QDir(base).relativeFilePath(match);
+            found.push_back({ QDir::cleanPath(match), integersIn(relative) });
+        }
+    }
+
+    return found;
+}
+
+#if defined(Q_OS_WIN)
+struct UninstallEntry
+{
+    QString displayName;
+    QString publisher;
+    QString displayVersion;
+    QString installLocation;
+};
+
+//! REGISTRY-UNINSTALL-SCAN HELPER: every Uninstall entry from HKLM (native view + WOW6432Node) and HKCU.
+std::vector<UninstallEntry> readUninstallEntries()
+{
+    static const char* const ROOTS[] = {
+        "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        "HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+        "HKEY_CURRENT_USER\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall"
+    };
+
+    std::vector<UninstallEntry> entries;
+    for (const char* const root : ROOTS)
+    {
+        QSettings registry(QString::fromLatin1(root), QSettings::NativeFormat);
+        const QStringList groups = registry.childGroups();
+        for (const QString& group : groups)
+        {
+            registry.beginGroup(group);
+            UninstallEntry entry;
+            entry.displayName = registry.value(QStringLiteral("DisplayName")).toString().trimmed();
+            entry.publisher = registry.value(QStringLiteral("Publisher")).toString().trimmed();
+            entry.displayVersion = registry.value(QStringLiteral("DisplayVersion")).toString().trimmed();
+            entry.installLocation = registry.value(QStringLiteral("InstallLocation")).toString().trimmed();
+            registry.endGroup();
+
+            if (!entry.displayName.isEmpty())
+            {
+                entries.push_back(entry);
+            }
+        }
+    }
+
+    return entries;
+}
+#endif
+
+#if defined(Q_OS_MACOS)
+//! Read a key from <bundle>/Contents/Info.plist (QSettings' native format on macOS is plist). UNVERIFIED on a real Mac.
+QString bundleInfoValue(const QString& bundlePath, const QString& key)
+{
+    const QSettings plist(bundlePath + QStringLiteral("/Contents/Info.plist"), QSettings::NativeFormat);
+    return plist.value(key).toString();
+}
+#endif
+} // namespace
+
+muse::io::path_t RepriseConfiguration::detectSibelius() const
+{
+#if defined(Q_OS_WIN)
+    //! Avid's installer registers an Uninstall entry named EXACTLY "Sibelius" (publisher "Avid Technology"); a decoy
+    //! "Sibelius OpenType Fonts" entry (publisher "Avid") also exists, so the match must be exact, never a substring.
+    //! Verified on the dev machine: C:\Program Files\Avid\Sibelius\Sibelius.exe.
+    std::vector<Candidate> found;
+    for (const UninstallEntry& entry : readUninstallEntries())
+    {
+        if (entry.displayName != QStringLiteral("Sibelius") || entry.publisher != QStringLiteral("Avid Technology") || entry.installLocation.isEmpty())
+        {
+            continue;
+        }
+
+        const QFileInfo exe(QDir(entry.installLocation).absoluteFilePath(QStringLiteral("Sibelius.exe")));
+        if (exe.exists() && exe.isFile())
+        {
+            found.push_back({ exe.absoluteFilePath(), integersIn(entry.displayVersion) });
+        }
+    }
+
+    //! Fallback if the registry entry is missing (portable / odd installs): the usual Program Files layout.
+    if (found.empty())
+    {
+        found = globCandidates(QStringLiteral("Avid/Sibelius*/Sibelius.exe"), false);
+    }
+
+    return newestOf(found);
+#elif defined(Q_OS_MACOS)
+    //! UNVERIFIED (macOS): the .app bundle, found by presence in /Applications (+ ~/Applications).
+    return newestOf(globCandidates(QStringLiteral("Sibelius*.app"), true));
+#else
+    return muse::io::path_t();
+#endif
+}
+
+muse::io::path_t RepriseConfiguration::detectFinale() const
+{
+#if defined(Q_OS_WIN)
+    //! UNVERIFIED (Finale is discontinued and not installed on the dev machine): MakeMusic's default layout is
+    //! Program Files\MakeMusic\Finale\<version>\Finale.exe, where the version folder may be "27" or "Finale 27".
+    return newestOf(globCandidates(QStringLiteral("MakeMusic/Finale/*/Finale.exe"), false));
+#elif defined(Q_OS_MACOS)
+    //! UNVERIFIED (macOS).
+    return newestOf(globCandidates(QStringLiteral("Finale*.app"), true));
+#else
+    return muse::io::path_t();
+#endif
+}
+
+muse::io::path_t RepriseConfiguration::detectDorico() const
+{
+#if defined(Q_OS_WIN)
+    //! UNVERIFIED (forum-sourced layout; Dorico is not installed on the dev machine): Program Files\Steinberg\Dorico <N>\Dorico<N>.exe.
+    return newestOf(globCandidates(QStringLiteral("Steinberg/Dorico*/Dorico*.exe"), false));
+#elif defined(Q_OS_MACOS)
+    //! UNVERIFIED (macOS).
+    return newestOf(globCandidates(QStringLiteral("Dorico*.app"), true));
+#else
+    return muse::io::path_t();
+#endif
+}
+
+muse::io::path_t RepriseConfiguration::detectMuseScore() const
+{
+    //! VERSION-GENERAL (MuseScore 3 / 4 / 5): collect every genuine MuseScore install, pick the highest MAJOR as an INTEGER (so 10 > 3).
+    //! MS5 detection is forward-looking -- verify against the first MuseScore 5 release.
+    //! Known limitation: a Microsoft-Store MuseScore install has no Program Files path and won't be found by the Uninstall-key/glob
+    //! scan (backlogged).
+    //! Reprise (a MuseScore fork) is NEVER a candidate: rejected by DisplayName/Publisher containing "Reprise", an exe named Reprise.exe,
+    //! or a path equal to the running executable -- publisher + name drive this, not the exe name alone (a fork can keep MuseScoreN.exe).
+    std::vector<Candidate> found;
+
+#if defined(Q_OS_WIN)
+    //! Verified on the dev machine: DisplayName "MuseScore Studio 4" (NOT "MuseScore 4"), Publisher "MuseScore Limited", DisplayVersion 4.7.x,
+    //! exe C:\Program Files\MuseScore 4\bin\MuseScore4.exe.
+    static const QRegularExpression nameRe(QStringLiteral("^MuseScore( Studio)? ?\\d+"), QRegularExpression::CaseInsensitiveOption);
+    for (const UninstallEntry& entry : readUninstallEntries())
+    {
+        if (entry.publisher != QStringLiteral("MuseScore Limited") || !nameRe.match(entry.displayName).hasMatch() || entry.installLocation.isEmpty())
+        {
+            continue;
+        }
+
+        //! The major comes from DisplayVersion's first integer (more reliable than the marketing name), else from the name.
+        std::vector<int> numbers = integersIn(entry.displayVersion);
+        if (numbers.empty())
+        {
+            numbers = integersIn(entry.displayName);
+        }
+
+        if (numbers.empty())
+        {
+            continue;
+        }
+
+        const int major = numbers.front();
+        const QFileInfo exe(QDir(entry.installLocation).absoluteFilePath(QStringLiteral("bin/MuseScore%1.exe").arg(major)));
+        if (!exe.exists() || !exe.isFile() || isRepriseOwn(entry.displayName, entry.publisher, exe.absoluteFilePath()))
+        {
+            continue;
+        }
+
+        found.push_back({ exe.absoluteFilePath(), { major } });
+    }
+
+    //! Fallback for installs with no (or an unreadable) Uninstall entry: Program Files\MuseScore <N>\bin\MuseScore<N>.exe.
+    static const QRegularExpression exeRe(QStringLiteral("^MuseScore\\d+\\.exe$"), QRegularExpression::CaseInsensitiveOption);
+    for (const Candidate& globbed : globCandidates(QStringLiteral("MuseScore */bin/MuseScore*.exe"), false))
+    {
+        if (!exeRe.match(QFileInfo(globbed.path).fileName()).hasMatch() || isRepriseOwn(QString(), QString(), globbed.path) || globbed.version.empty())
+        {
+            continue;
+        }
+
+        found.push_back({ globbed.path, { globbed.version.front() } });
+    }
+#elif defined(Q_OS_MACOS)
+    //! UNVERIFIED (macOS): "MuseScore 4.app" style bundles; the binary is Contents/MacOS/mscore and CFBundleIdentifier is
+    //! org.musescore.MuseScore. The bundle (not the inner binary) is what gets stored.
+    for (const Candidate& bundle : globCandidates(QStringLiteral("MuseScore*.app"), true))
+    {
+        const QString identifier = bundleInfoValue(bundle.path, QStringLiteral("CFBundleIdentifier"));
+        if (!QFileInfo::exists(bundle.path + QStringLiteral("/Contents/MacOS/mscore")) || identifier.contains(QStringLiteral("Reprise"), Qt::CaseInsensitive)
+            || QFileInfo(bundle.path).fileName().contains(QStringLiteral("Reprise"), Qt::CaseInsensitive))
+        {
+            continue;
+        }
+
+        std::vector<int> numbers = integersIn(bundleInfoValue(bundle.path, QStringLiteral("CFBundleShortVersionString")));
+        if (numbers.empty())
+        {
+            numbers = bundle.version;
+        }
+
+        if (!numbers.empty())
+        {
+            found.push_back({ bundle.path, { numbers.front() } });
+        }
+    }
+#endif
+
+    return newestOf(found);
 }

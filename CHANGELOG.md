@@ -8,6 +8,15 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.23.0] — 2026-12-24
+
+### Added
+- **Preferences ▸ Reprise has a new "Notation Software" section for Sibelius, Finale, MuseScore, and Dorico.** Each of the four optional apps gets a row with an executable picker and a **Detect** button (on macOS you pick the `.app`). Reprise detects them once, the first time the page opens, and never silently refills a field you clear afterward — **Detect** fills it on demand. Detection returns blank if the app isn't installed and the newest install if several are; MuseScore detection understands versions 3, 4, and 5 and never picks Reprise itself.
+
+### Changed
+- **The Audiveris row is now labelled "Audiveris executable"**, and it re-detects when you open the page if the saved path is blank *or no longer points at a working Audiveris* (self-heals).
+- **The divider lines between Preferences ▸ Reprise sections now have 35% less padding** above and below.
+
 ## [0.22.25] — 2026-12-24
 
 ### Fixed

@@ -98,5 +98,32 @@ public:
     //! Locate Audiveris by the C# Recognizer search order (PATH names audiveris/Audiveris/oemer, then the standard
     //! install folders under the common program-file bases). Empty if nothing is found.
     virtual muse::io::path_t detectAudiveris() const = 0;
+
+    //! True when the stored Audiveris path is a real file whose name is an Audiveris launcher (Audiveris.exe / .bat / .cmd, or the
+    //! bare "audiveris" launcher on macOS/Linux). Used by the Preferences page to self-heal a broken path (re-detect on open).
+    virtual bool isAudiverisPathValid() const = 0;
+
+    //! 0.22.26 NOTATION SOFTWARE. Four OPTIONAL third-party notation apps (Sibelius / Finale / MuseScore / Dorico). Windows stores the
+    //! program .exe; macOS stores the .app BUNDLE path. Empty = not set. These never gate any feature; the stored path is only
+    //! remembered for a later "open in ..." concern. Keys live under reprise/notation/*.
+    virtual muse::io::path_t sibeliusPath() const = 0;
+    virtual void setSibeliusPath(const muse::io::path_t& path) = 0;
+    virtual muse::io::path_t finalePath() const = 0;
+    virtual void setFinalePath(const muse::io::path_t& path) = 0;
+    virtual muse::io::path_t musescorePath() const = 0;
+    virtual void setMusescorePath(const muse::io::path_t& path) = 0;
+    virtual muse::io::path_t doricoPath() const = 0;
+    virtual void setDoricoPath(const muse::io::path_t& path) = 0;
+
+    //! Per-app detectors. Blank when the app is not installed; the NEWEST install when several are found. Never returns this app (Reprise).
+    virtual muse::io::path_t detectSibelius() const = 0;
+    virtual muse::io::path_t detectFinale() const = 0;
+    virtual muse::io::path_t detectMuseScore() const = 0;
+    virtual muse::io::path_t detectDorico() const = 0;
+
+    //! AUTO-DETECT-ONCE sentinel, one per optional app (appId = "sibelius" | "finale" | "musescore" | "dorico"). False until the
+    //! first-run detection pass has run for that app; afterwards a path the user clears STAYS cleared (it only refills on an explicit Detect).
+    virtual bool notationAutoDetectDone(const std::string& appId) const = 0;
+    virtual void setNotationAutoDetectDone(const std::string& appId, bool done) = 0;
 };
 }

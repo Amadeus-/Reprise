@@ -44,6 +44,11 @@ class ReprisePreferencesModel : public QObject, public muse::Contextable, public
     QML_ELEMENT;
 
     Q_PROPERTY(QString audiverisPath READ audiverisPath WRITE setAudiverisPath NOTIFY audiverisPathChanged)
+    //! 0.22.26 NOTATION SOFTWARE: the four optional apps' paths (Windows .exe / macOS .app bundle).
+    Q_PROPERTY(QString sibeliusPath READ sibeliusPath WRITE setSibeliusPath NOTIFY sibeliusPathChanged)
+    Q_PROPERTY(QString finalePath READ finalePath WRITE setFinalePath NOTIFY finalePathChanged)
+    Q_PROPERTY(QString musescorePath READ musescorePath WRITE setMusescorePath NOTIFY musescorePathChanged)
+    Q_PROPERTY(QString doricoPath READ doricoPath WRITE setDoricoPath NOTIFY doricoPathChanged)
     Q_PROPERTY(int scanResolution READ scanResolution WRITE setScanResolution NOTIFY scanResolutionChanged)
     Q_PROPERTY(QString ocrLanguage READ ocrLanguage WRITE setOcrLanguage NOTIFY ocrLanguageChanged)
 
@@ -64,6 +69,20 @@ public:
     //! Run the ported detection and return the found Audiveris path (empty if nothing was found), for the Detect
     //! button to prefill the field + flash a status.
     Q_INVOKABLE QString detectAudiveris() const;
+
+    //! True when the stored Audiveris path is a real Audiveris launcher; the page re-detects on open when this is false (self-heal).
+    Q_INVOKABLE bool isAudiverisPathValid() const;
+
+    //! Notation Software detectors: the found path, or "" when the app is not installed.
+    Q_INVOKABLE QString detectSibelius() const;
+    Q_INVOKABLE QString detectFinale() const;
+    Q_INVOKABLE QString detectMuseScore() const;
+    Q_INVOKABLE QString detectDorico() const;
+
+    //! AUTO-DETECT-ONCE: for each optional app whose first-run flag is still false, run its detector, store the path if found, and set the
+    //! flag. Idempotent -- after the first pass a path the user clears stays cleared. Returns the app ids newly detected, as a JSON
+    //! object {appId: path} so the page can flash a status for each.
+    Q_INVOKABLE QString firstRunDetectNotationApps();
 
     //! Directory of a file path, used as the FilePicker start folder (mirrors ImportPreferencesModel::fileDirectory).
     Q_INVOKABLE QString fileDirectory(const QString& filePath) const;
@@ -89,6 +108,10 @@ public:
     Q_INVOKABLE void requestClearInstrumentNames();
 
     QString audiverisPath() const;
+    QString sibeliusPath() const;
+    QString finalePath() const;
+    QString musescorePath() const;
+    QString doricoPath() const;
     int scanResolution() const;
     QString ocrLanguage() const;
     QString lyricsFontFace() const;
@@ -96,6 +119,10 @@ public:
 
 public slots:
     void setAudiverisPath(QString path);
+    void setSibeliusPath(QString path);
+    void setFinalePath(QString path);
+    void setMusescorePath(QString path);
+    void setDoricoPath(QString path);
     void setScanResolution(int dpi);
     void setOcrLanguage(QString code);
     void setLyricsFontFace(QString face);
@@ -103,6 +130,10 @@ public slots:
 
 signals:
     void audiverisPathChanged(QString audiverisPath);
+    void sibeliusPathChanged(QString sibeliusPath);
+    void finalePathChanged(QString finalePath);
+    void musescorePathChanged(QString musescorePath);
+    void doricoPathChanged(QString doricoPath);
     void scanResolutionChanged(int scanResolution);
     void ocrLanguageChanged(QString ocrLanguage);
     void lyricsFontFaceChanged(QString lyricsFontFace);

@@ -32,9 +32,9 @@ PreferencesPage {
     Component.onCompleted: {
         reprisePreferencesModel.load()
 
-        //! Never leave the Audiveris path blank: auto-detect it when it was never set. A found path is persisted at
-        //! once (the model's setter writes the shared setting immediately), so it is still there on reopen.
-        if (!Boolean(reprisePreferencesModel.audiverisPath)) {
+        //! Audiveris is REQUIRED, so it self-heals: auto-detect on open when the path is blank OR no longer a real Audiveris launcher
+        //! (file moved/uninstalled). A found path is persisted at once (the model's setter writes the shared setting immediately).
+        if (!Boolean(reprisePreferencesModel.audiverisPath) || !reprisePreferencesModel.isAudiverisPathValid()) {
             var audiveris = reprisePreferencesModel.detectAudiveris()
             if (Boolean(audiveris)) {
                 reprisePreferencesModel.audiverisPath = audiveris
@@ -45,15 +45,24 @@ PreferencesPage {
         }
 
         textRecognitionSection.reload()
+
+        //! The four OPTIONAL notation apps auto-detect exactly ONCE (first run); after that a cleared field stays cleared and only
+        //! the explicit Detect button fills it. The model owns the per-app done-sentinel; it returns {appId: path} for what it just found.
+        var firstRun = JSON.parse(reprisePreferencesModel.firstRunDetectNotationApps())
+        for (var appId in firstRun) {
+            notationSoftwareSection.showStatus(appId, qsTrc("preferences", "Found: %1").arg(firstRun[appId]), true)
+        }
     }
+
+    //! Space above/below a section separator, 35% tighter than the shared sectionsSpacing (PreferencesPage.qml is untouched).
+    readonly property int dividerGap: Math.round(root.sectionsSpacing * 0.65)
 
     ReprisePreferencesModel {
         id: reprisePreferencesModel
     }
-
     Column {
         width: parent.width
-        spacing: root.sectionsSpacing
+        spacing: root.dividerGap
 
         RepriseRecognitionSection {
             id: recognitionSection
@@ -121,6 +130,75 @@ PreferencesPage {
 
             navigation.section: root.navigationSection
             navigation.order: root.navigationOrderStart + 3
+
+            onFocusChanged: {
+                if (activeFocus) {
+                    root.ensureContentVisibleRequested(Qt.rect(x, y, width, height))
+                }
+            }
+        }
+
+        SeparatorLine {}
+
+        RepriseNotationSoftwareSection {
+            id: notationSoftwareSection
+
+            sibeliusPath: reprisePreferencesModel.sibeliusPath
+            sibeliusDir: reprisePreferencesModel.fileDirectory(reprisePreferencesModel.sibeliusPath)
+            finalePath: reprisePreferencesModel.finalePath
+            finaleDir: reprisePreferencesModel.fileDirectory(reprisePreferencesModel.finalePath)
+            musescorePath: reprisePreferencesModel.musescorePath
+            musescoreDir: reprisePreferencesModel.fileDirectory(reprisePreferencesModel.musescorePath)
+            doricoPath: reprisePreferencesModel.doricoPath
+            doricoDir: reprisePreferencesModel.fileDirectory(reprisePreferencesModel.doricoPath)
+
+            navigation.section: root.navigationSection
+            navigation.order: root.navigationOrderStart + 4
+
+            onSibeliusPathChangeRequested: function(path) { reprisePreferencesModel.sibeliusPath = path }
+            onFinalePathChangeRequested: function(path) { reprisePreferencesModel.finalePath = path }
+            onMusescorePathChangeRequested: function(path) { reprisePreferencesModel.musescorePath = path }
+            onDoricoPathChangeRequested: function(path) { reprisePreferencesModel.doricoPath = path }
+
+            onDetectSibeliusRequested: {
+                var found = reprisePreferencesModel.detectSibelius()
+                if (Boolean(found)) {
+                    reprisePreferencesModel.sibeliusPath = found
+                    notationSoftwareSection.showStatus("sibelius", qsTrc("preferences", "Found: %1").arg(found), true)
+                } else {
+                    notationSoftwareSection.showStatus("sibelius", qsTrc("preferences", "Sibelius was not found. Set the path manually."), false)
+                }
+            }
+
+            onDetectFinaleRequested: {
+                var found = reprisePreferencesModel.detectFinale()
+                if (Boolean(found)) {
+                    reprisePreferencesModel.finalePath = found
+                    notationSoftwareSection.showStatus("finale", qsTrc("preferences", "Found: %1").arg(found), true)
+                } else {
+                    notationSoftwareSection.showStatus("finale", qsTrc("preferences", "Finale was not found. Set the path manually."), false)
+                }
+            }
+
+            onDetectMuseScoreRequested: {
+                var found = reprisePreferencesModel.detectMuseScore()
+                if (Boolean(found)) {
+                    reprisePreferencesModel.musescorePath = found
+                    notationSoftwareSection.showStatus("musescore", qsTrc("preferences", "Found: %1").arg(found), true)
+                } else {
+                    notationSoftwareSection.showStatus("musescore", qsTrc("preferences", "MuseScore was not found. Set the path manually."), false)
+                }
+            }
+
+            onDetectDoricoRequested: {
+                var found = reprisePreferencesModel.detectDorico()
+                if (Boolean(found)) {
+                    reprisePreferencesModel.doricoPath = found
+                    notationSoftwareSection.showStatus("dorico", qsTrc("preferences", "Found: %1").arg(found), true)
+                } else {
+                    notationSoftwareSection.showStatus("dorico", qsTrc("preferences", "Dorico was not found. Set the path manually."), false)
+                }
+            }
 
             onFocusChanged: {
                 if (activeFocus) {
