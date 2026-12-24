@@ -142,7 +142,12 @@ void RepriseModule::resolveImports()
     auto ir = globalIoc()->resolve<muse::interactive::IInteractiveUriRegister>(mname);
     if (ir)
     {
-        ir->registerQmlUri(Uri("musescore://reprise/importpdf/options"), "MuseScore.Reprise", "ImportPdfOptionsDialog");
+        //! NOTE (0.22.22): the Import-Scan options URI is bound LATER, in onAllInited -- NOT here. It ships in TWO forms,
+        //! the branded FRAMELESS card (ImportPdfOptionsDialogFramed) and the original NATIVE OS-framed dialog
+        //! (ImportPdfOptionsDialog, kept intact), chosen by the reprise/ui/importPdfOptionsFrameless pref. That pref cannot
+        //! be read here: Settings::load() populates the in-memory items AFTER module resolveImports, so a persisted value is
+        //! not yet visible (it would always read the default). onAllInited runs after settings load, so the choice is read
+        //! correctly there. See RepriseModule::onAllInited. REPRISE DIVERGENCE (src\reprise).
 
         //! NOTE: Register the recognition progress popup, shown while Audiveris runs asynchronously.
         ir->registerQmlUri(Uri("musescore://reprise/importpdf/progress"), "MuseScore.Reprise", "ImportProgressDialog");
@@ -168,6 +173,20 @@ void RepriseModule::onInit(const IApplication::RunMode&)
 
 void RepriseModule::onAllInited(const IApplication::RunMode& mode)
 {
+    //! NOTE (0.22.22): bind the Import-Scan options URI to the branded FRAMELESS card (ImportPdfOptionsDialogFramed) or the
+    //! original NATIVE OS-framed dialog (ImportPdfOptionsDialog), chosen by the reprise/ui/importPdfOptionsFrameless pref
+    //! (default true = frameless). BOTH QML files ship intact; reverting to the native dialog is just flipping the pref +
+    //! relaunch -- NO rebuild. Done HERE (not resolveImports) because Settings::load() populates the in-memory settings
+    //! items AFTER module resolveImports, so a persisted pref is not visible there yet (it would always read the default);
+    //! by onAllInited settings are loaded, so the choice is read correctly. Registered before the GuiApp gate below so the
+    //! URI is bound in every run mode that could open the dialog. REPRISE DIVERGENCE (src\reprise).
+    if (auto ir = globalIoc()->resolve<muse::interactive::IInteractiveUriRegister>(mname))
+    {
+        const bool optionsFrameless = m_configuration ? m_configuration->importPdfOptionsFrameless() : true;
+        ir->registerQmlUri(Uri("musescore://reprise/importpdf/options"), "MuseScore.Reprise",
+                           optionsFrameless ? "ImportPdfOptionsDialogFramed" : "ImportPdfOptionsDialog");
+    }
+
     //! The MCP server only runs in GuiApp; curate there. By onAllInited every module's command register has been
     //! registered (in its resolveImports), so we can wrap them all -- src\ and pristine muse\ alike -- fork-side.
     if (IApplication::RunMode::GuiApp != mode)

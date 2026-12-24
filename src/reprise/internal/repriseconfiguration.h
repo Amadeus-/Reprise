@@ -65,6 +65,9 @@ public:
     void setImportLyricsFontSize(double pt) override;
     bool hasCustomImportLyricsFont() const override;
 
+    bool importPdfOptionsFrameless() const override;
+    void setImportPdfOptionsFrameless(bool frameless) override;
+
     muse::io::path_t detectAudiveris() const override;
 
 private:

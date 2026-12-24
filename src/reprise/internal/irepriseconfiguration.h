@@ -87,6 +87,14 @@ public:
     //! import restyle checks, so an untouched (default) preference leaves the imported score's lyrics exactly as muse produced them.
     virtual bool hasCustomImportLyricsFont() const = 0;
 
+    //! 0.22.22 FRAMELESS IMPORT-OPTIONS SWITCH. When true (the DEFAULT) the Import-Scan options dialog is the branded
+    //! frameless card (ImportPdfOptionsDialogFramed.qml, RepriseDialogSurface chrome); when false it is the original
+    //! NATIVE OS-framed dialog (ImportPdfOptionsDialog.qml, kept intact beside it). Read ONCE at the options-URI
+    //! registration (reprisemodule.cpp resolveImports), so changing it takes effect on the next launch -- reverting to the
+    //! native dialog is just flipping this pref + relaunch, NO rebuild. Stored under reprise/ui/importPdfOptionsFrameless.
+    virtual bool importPdfOptionsFrameless() const = 0;
+    virtual void setImportPdfOptionsFrameless(bool frameless) = 0;
+
     //! Locate Audiveris by the C# Recognizer search order (PATH names audiveris/Audiveris/oemer, then the standard
     //! install folders under the common program-file bases). Empty if nothing is found.
     virtual muse::io::path_t detectAudiveris() const = 0;

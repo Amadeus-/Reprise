@@ -8,6 +8,12 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.22.22] — 2026-12-23
+
+### Added
+- **The Import-Scan options dialog now opens as a branded Reprise card.** When you import a PDF or image scan, the options dialog (file summary, page range, recognition-quality tiers, and the collapsible **Options** panel) now appears as a **frameless floating card** — a drop shadow and a 1px hairline edge under a navy **REPRISE** header with the mark and an **Import Scan** title — matching Reprise's other dialogs (Confirm / Feedback / Progress / Error) instead of a plain operating-system window. Because the card is frameless it has no system title bar, so you can **drag the navy header to move the window**; the header's **×** cancels, exactly like **Cancel** or **Escape**. All of the original options and controls are unchanged — this is purely how the dialog is framed. The dialog body keeps the app theme's colors, so every control stays legible in both the light and dark themes.
+- **The previous native options dialog is preserved and instantly restorable.** The original operating-system-framed options dialog is kept intact. A single runtime preference, **`reprise/ui/importPdfOptionsFrameless`** (default **on** = the new card), chooses which one opens. Turning it **off** restores the native dialog on the next launch — no rebuild required.
+
 ## [0.22.21] — 2026-12-23
 
 ### Changed

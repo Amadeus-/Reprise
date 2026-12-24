@@ -50,6 +50,7 @@ qt_add_qml_module(reprise_qml
         reprisetestmode.h
     QML_FILES
         ImportPdfOptionsDialog.qml
+        ImportPdfOptionsDialogFramed.qml
         ImportProgressDialog.qml
         ImportErrorDialog.qml
         ImportConfirmDialog.qml

@@ -60,6 +60,10 @@ static const Settings::Key OCR_LANGUAGE(module_name, "omr/ocrLanguage");
 static const Settings::Key IMPORT_LYRICS_FONT_FACE(module_name, "import/lyricsFontFace");
 static const Settings::Key IMPORT_LYRICS_FONT_SIZE(module_name, "import/lyricsFontSize");
 
+//! 0.22.22 FRAMELESS IMPORT-OPTIONS SWITCH: true (default) -> the branded frameless card, false -> the native OS-framed
+//! dialog. Read at the options-URI registration (reprisemodule.cpp), so a change takes effect on the next launch.
+static const Settings::Key IMPORT_PDF_OPTIONS_FRAMELESS(module_name, "ui/importPdfOptionsFrameless");
+
 //! Default scan resolution (dpi). The useful range for notation really starts ~300.
 static constexpr int DEFAULT_SCAN_RESOLUTION = 300;
 
@@ -71,6 +75,9 @@ static const std::string DEFAULT_OCR_LANGUAGE("eng");
 static const std::string DEFAULT_IMPORT_LYRICS_FONT_FACE("Edwin");
 static constexpr double DEFAULT_IMPORT_LYRICS_FONT_SIZE = 10.0;
 
+//! Ship the new frameless Import-Scan options card by default; the native dialog stays one pref-flip + relaunch away.
+static constexpr bool DEFAULT_IMPORT_PDF_OPTIONS_FRAMELESS = true;
+
 void RepriseConfiguration::init()
 {
     settings()->setDefaultValue(SCAN_RESOLUTION, Val(DEFAULT_SCAN_RESOLUTION));
@@ -81,6 +88,7 @@ void RepriseConfiguration::init()
     settings()->setDefaultValue(CONFIRM_DIALOG_Y, Val(CONFIRM_DIALOG_POS_UNSET));
     settings()->setDefaultValue(IMPORT_LYRICS_FONT_FACE, Val(DEFAULT_IMPORT_LYRICS_FONT_FACE));
     settings()->setDefaultValue(IMPORT_LYRICS_FONT_SIZE, Val(DEFAULT_IMPORT_LYRICS_FONT_SIZE));
+    settings()->setDefaultValue(IMPORT_PDF_OPTIONS_FRAMELESS, Val(DEFAULT_IMPORT_PDF_OPTIONS_FRAMELESS));
 }
 
 muse::io::path_t RepriseConfiguration::audiverisPath() const
@@ -199,6 +207,25 @@ bool RepriseConfiguration::hasCustomImportLyricsFont() const
     //! untouched (default) preference never restyles an imported score's lyrics.
     return importLyricsFontFace() != DEFAULT_IMPORT_LYRICS_FONT_FACE
            || importLyricsFontSize() != DEFAULT_IMPORT_LYRICS_FONT_SIZE;
+}
+
+bool RepriseConfiguration::importPdfOptionsFrameless() const
+{
+    //! Read at the options-URI registration in resolveImports(), which runs BEFORE init() seeds the default -- so a never-set
+    //! key reads back null here. Fall back to the frameless default in that case; a user-set value (persisted by the MCP
+    //! set-prefs / the setter below) wins. Once init() has seeded the default this simply returns the stored/default bool.
+    const Val value = settings()->value(IMPORT_PDF_OPTIONS_FRAMELESS);
+    if (value.isNull())
+    {
+        return DEFAULT_IMPORT_PDF_OPTIONS_FRAMELESS;
+    }
+
+    return value.toBool();
+}
+
+void RepriseConfiguration::setImportPdfOptionsFrameless(bool frameless)
+{
+    settings()->setSharedValue(IMPORT_PDF_OPTIONS_FRAMELESS, Val(frameless));
 }
 
 muse::io::path_t RepriseConfiguration::which(const QString& name) const
