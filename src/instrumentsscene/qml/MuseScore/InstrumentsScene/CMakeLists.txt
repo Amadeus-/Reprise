@@ -64,7 +64,6 @@ qt_add_qml_module(instrumentsscene_qml
         internal/InstrumentsView.qml
         internal/LayoutControlPanel.qml
         internal/LayoutPanelAddButton.qml
-        internal/LayoutPanelAddStaffButton.qml
         internal/LayoutPanelAddStaffDelegate.qml
         internal/LayoutPanelDragPreview.qml
         internal/LayoutPanelGroupedRowDelegate.qml
@@ -86,7 +85,6 @@ qt_add_qml_module(instrumentsscene_qml
     IMPORTS
         TARGET muse_ui_qml
         TARGET muse_uicomponents_qml
-        TARGET muse_legacytreeview_qml
 )
 
 fixup_qml_module_dependencies(instrumentsscene_qml)

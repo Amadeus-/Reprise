@@ -94,14 +94,6 @@ void AppShellModule::onInit(const IApplication::RunMode&)
     m_appShellConfiguration->init();
 }
 
-void AppShellModule::onAllInited(const IApplication::RunMode&)
-{
-    //! NOTE: process QEvent::FileOpen as early as possible if it was postponed
-#ifdef Q_OS_MACOS
-    qApp->processEvents();
-#endif
-}
-
 // Context
 muse::modularity::IContextSetup* AppShellModule::newContext(const muse::modularity::ContextPtr& ctx) const
 {
@@ -153,6 +145,15 @@ void AppShellContext::onInit(const muse::IApplication::RunMode& mode)
     m_commandsController->init();
     m_extensionContextResolver->init();
     m_shortcutsScopes->init();
+}
+
+void AppShellContext::onAllInited(const muse::IApplication::RunMode& mode)
+{
+    if (mode != IApplication::RunMode::GuiApp) {
+        return;
+    }
+
+    m_commandsController->processPendingEvents();
 }
 
 void AppShellContext::onDeinit()
