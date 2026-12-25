@@ -118,6 +118,32 @@ Item {
             navigationOrder: 1
         }
 
+        // Reprise (0.26.0): persistent in-score path to File > Export (the 0.25.0 Export to file / Send to notation software
+        // dialog) -- the left-nav Export entry is unreachable once a score is open. Sits immediately LEFT of "Edit import
+        // details…" as a peer; visible whenever a project is open (mirrors ExportCommand's HasProject rule); clicking fires the
+        // same command://project/export the File-menu Export item does.
+        SeparatorLine { orientation: Qt.Vertical; visible: exportButton.visible }
+
+        RepriseStatusBarExportModel { id: exportModel; Component.onCompleted: init() }
+
+        FlatButton {
+            id: exportButton
+            Layout.alignment: Qt.AlignVCenter
+            Layout.preferredHeight: 28
+
+            text: qsTrc("notation", "Export to file or notation software")
+            icon: IconCode.SHARE_FILE
+            orientation: Qt.Horizontal
+            transparent: true
+            enabled: !root.viewOnly
+            visible: exportModel.available
+
+            navigation.panel: navPanel
+            navigation.order: 2
+
+            onClicked: exportModel.openExport()
+        }
+
         // Reprise (0.19.17, relocated 0.19.18): re-open the "Confirm import details" dialog on the current scan. Sits as the
         // first item of the right-hand control cluster (just left of the workspace control) so it is easy to find. Visible only
         // on a .repr scan (the model mirrors the Tools-menu command's enable rule); clicking fires the same command the menu does.
@@ -138,7 +164,7 @@ Item {
             visible: editImportDetailsModel.available
 
             navigation.panel: navPanel
-            navigation.order: 2
+            navigation.order: 3
 
             onClicked: editImportDetailsModel.edit()
         }
@@ -159,7 +185,7 @@ Item {
             visible: model.isWorkspaceAvailable && statusBarRow.remainingSpace > width + concertPitchControl.width
 
             navigation.panel: navPanel
-            navigation.order: 3
+            navigation.order: 4
 
             onClicked: {
                 menuLoader.toggleOpened(model.currentWorkspaceItem.subitems)
@@ -190,7 +216,7 @@ Item {
             visible: statusBarRow.remainingSpace > width
 
             navigation.panel: navPanel
-            navigation.order: 4
+            navigation.order: 5
 
             onToggleConcertPitchRequested: {
                 model.toggleConcertPitch()
@@ -208,7 +234,7 @@ Item {
             availableViewModeList: model.availableViewModeList
 
             navigation.panel: navPanel
-            navigation.order: 5
+            navigation.order: 6
 
             onChangeCurrentViewModeRequested: function(newViewMode) {
                 model.setCurrentViewMode(newViewMode)
@@ -227,7 +253,7 @@ Item {
             availableZoomList: model.availableZoomList
 
             navigationPanel: navPanel
-            navigationOrderMin: 6
+            navigationOrderMin: 7
 
             onChangeZoomPercentageRequested: function(newZoomPercentage) {
                 model.currentZoomPercentage = newZoomPercentage

@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.26.0] — 2026-12-25
+
+### Added
+- **The notation status bar now has an "Export to file or notation software" button.** It sits at the bottom of the window, immediately left of "Edit import details…", and is shown whenever a score is open. Clicking it opens the same File ▸ Export dialog — with its "Export to file" / "Send to notation software" mode selector — giving a persistent, always-visible way to reach Export while editing, now that the left-nav Export entry is unreachable once a score is open.
+
 ## [0.25.1] — 2026-12-25
 
 ### Fixed

@@ -48,6 +48,8 @@ qt_add_qml_module(reprise_qml
         startupwindowmodel.h
         repriseexportmodel.cpp
         repriseexportmodel.h
+        reprisestatusbarexportmodel.cpp
+        reprisestatusbarexportmodel.h
         reprisetestmode.cpp
         reprisetestmode.h
     QML_FILES
