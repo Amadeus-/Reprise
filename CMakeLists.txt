@@ -128,6 +128,24 @@ set(MUE_BUILD_IMPEXP_BWW_MODULE OFF CACHE BOOL "Reprise slim" FORCE)
 set(MUE_BUILD_IMPEXP_TABLEDIT_MODULE OFF CACHE BOOL "Reprise slim" FORCE)
 set(MUE_BUILD_IMPEXP_VIDEOEXPORT_MODULE OFF CACHE BOOL "Reprise slim" FORCE)
 
+# Reprise: the in-process MCP server (muse rcontrol module; listens on 127.0.0.1:2212) is agent-TEST
+# infrastructure and must NOT ship in a release/stable binary. Gate it to dev + testing builds only,
+# derived from MUSE_APP_BUILD_MODE (release => OFF, dev/testing => ON). Same FORCE-before-MuseDeclareOptions
+# mechanism as MUSE_MODULE_UPDATE above, so release also EXCLUDES the rcontrol sources from the build:
+# add_subdirectory(rcontrol) is skipped, the muse::rcontrol target is never created, and the
+# add_to_link_if_exists(muse::rcontrol) in src\app no-ops. REPRISE_BUILD_MCP_SERVER carries the same
+# predicate into src\app, where it becomes the REPRISE_MCP_SERVER_ENABLED compile definition that gates
+# the #include + module instantiation in appfactory.cpp. muse\ stays pristine: this only sets an option
+# muse already declares. Reprise-own gate; no version bump (dev-tooling / release hygiene).
+string(TOUPPER "${MUSE_APP_BUILD_MODE}" REPRISE_BUILD_MODE_UPPER)
+if (REPRISE_BUILD_MODE_UPPER STREQUAL "RELEASE")
+    set(REPRISE_BUILD_MCP_SERVER OFF)
+else()
+    set(REPRISE_BUILD_MCP_SERVER ON)
+endif()
+set(MUSE_MODULE_RCONTROL ${REPRISE_BUILD_MCP_SERVER} CACHE BOOL "Reprise: in-process MCP server (rcontrol) dev/testing only" FORCE)
+message(STATUS "Reprise: REPRISE_BUILD_MCP_SERVER=${REPRISE_BUILD_MCP_SERVER} (MUSE_APP_BUILD_MODE=${MUSE_APP_BUILD_MODE}) -> MUSE_MODULE_RCONTROL=${MUSE_MODULE_RCONTROL}")
+
 include(${MUSE_FRAMEWORK_SRC_PATH}/cmake/MuseDeclareOptions.cmake)
 
 # Modules (alphabetical order please)

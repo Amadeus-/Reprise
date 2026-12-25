@@ -255,6 +255,16 @@ qt_add_executable(MuseScoreStudio
 
 set_target_properties(MuseScoreStudio PROPERTIES OUTPUT_NAME ${EXECUTABLE_NAME})
 
+# Reprise: carry the MCP-server gate (computed in the top-level CMakeLists.txt) into appfactory.cpp.
+# REPRISE_BUILD_MCP_SERVER is ON for dev + testing, OFF for release/stable. In release the rcontrol
+# module is also excluded from the build (MUSE_MODULE_RCONTROL OFF), so the in-process MCP server /
+# 127.0.0.1:2212 listener is ABSENT, not merely runtime-inert. muse\ untouched. REPRISE DIVERGENCE (src\app).
+if (REPRISE_BUILD_MCP_SERVER)
+    target_compile_definitions(MuseScoreStudio PRIVATE REPRISE_MCP_SERVER_ENABLED=1)
+else()
+    target_compile_definitions(MuseScoreStudio PRIVATE REPRISE_MCP_SERVER_ENABLED=0)
+endif()
+
 if (MUSE_ENABLE_UNIT_TESTS_CODE_COVERAGE)
     set(COVERAGE_FLAGS -fprofile-arcs -ftest-coverage --coverage)
     set(COVERAGE_LINK_FLAGS --coverage)

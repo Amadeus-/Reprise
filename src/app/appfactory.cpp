@@ -18,7 +18,9 @@
 
 #include "framework/actions/actionsmodule.h"
 #include "framework/rcommand/rcommandmodule.h"
+#if REPRISE_MCP_SERVER_ENABLED
 #include "framework/rcontrol/rcontrolmodule.h"
+#endif
 
 #ifdef MUSE_MODULE_AUDIO
 #include "framework/audio/main/audiomodule.h"
@@ -325,14 +327,18 @@ std::shared_ptr<muse::IApplication> AppFactory::newGuiApp(const std::shared_ptr<
     app->addModule(new muse::actions::ActionsModule());
     app->addModule(new muse::rcommand::RCommandModule());
     //! NOTE (Reprise 0.21.0) PRIMARY MCP gate: the rcontrol module hosts the in-process MCP server (it starts in
-    //! RControlContext::onInit during GuiApp startup). The whole agent-facing MCP surface is dev/--test-only, so the
-    //! module is only added when REPRISE_TEST_MODE is set -- in a release build the server never starts, nothing
-    //! listens on 127.0.0.1:2212, and the surface is truly ABSENT (not merely an empty tools/list a loopback caller
-    //! could still poke by guessing a hidden command name). REPRISE_TEST_MODE is set in main.cpp from --test before
-    //! this runs. Reprise-own gate (src\app); muse\ stays pristine. REPRISE DIVERGENCE (src\app).
+    //! RControlContext::onInit during GuiApp startup). The whole agent-facing MCP surface is dev/testing/--test-only.
+    //! TWO layers: (1) COMPILE-TIME -- REPRISE_MCP_SERVER_ENABLED is 0 in a release/stable build (CMake sets
+    //! MUSE_MODULE_RCONTROL OFF, so the module sources are not even compiled/linked; see top-level CMakeLists.txt),
+    //! so this whole block and the rcontrolmodule.h include are compiled OUT and the server is truly ABSENT; (2)
+    //! RUNTIME -- in a dev/testing build the module is still only instantiated when REPRISE_TEST_MODE is set (from
+    //! --test in main.cpp before this runs), so a normal dev launch has no 127.0.0.1:2212 listener either. Reprise-own
+    //! gate (src\app); muse\ stays pristine. REPRISE DIVERGENCE (src\app).
+#if REPRISE_MCP_SERVER_ENABLED
     if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE")) {
         app->addModule(new muse::rcontrol::RControlModule());
     }
+#endif
     app->addModule(new muse::audio::AudioModule());
 #ifdef MUSE_MODULE_AUDIOPLUGINS
     app->addModule(new muse::audioplugins::AudioPluginsModule());
@@ -479,13 +485,17 @@ static void addConsoleModules(std::shared_ptr<MuseScoreConsoleApp> app)
     app->addModule(new muse::actions::ActionsModule());
     app->addModule(new muse::rcommand::RCommandModule());
     //! NOTE (Reprise 0.21.0) PRIMARY MCP gate (console path), mirroring the GuiApp gate at newGuiApp above: the whole
-    //! agent-facing MCP surface is dev/--test-only, so the rcontrol module (which hosts the in-process MCP server) is
-    //! only added under REPRISE_TEST_MODE. It is inert on the console path today (RControlContext::onInit early-returns
-    //! for non-GuiApp), so this is defense-in-depth that removes reliance on that across future upstream syncs. Reprise-own
-    //! gate (src\app); muse\ stays pristine. REPRISE DIVERGENCE (src\app).
+    //! agent-facing MCP surface is dev/testing/--test-only. COMPILE-TIME: REPRISE_MCP_SERVER_ENABLED is 0 in a
+    //! release/stable build (CMake sets MUSE_MODULE_RCONTROL OFF; see top-level CMakeLists.txt), so this block and the
+    //! include are compiled OUT. RUNTIME: in dev/testing the module is still only added under REPRISE_TEST_MODE. It is
+    //! inert on the console path today (RControlContext::onInit early-returns for non-GuiApp), so this is defense-in-depth
+    //! that removes reliance on that across future upstream syncs. Reprise-own gate (src\app); muse\ stays pristine.
+    //! REPRISE DIVERGENCE (src\app).
+#if REPRISE_MCP_SERVER_ENABLED
     if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE")) {
         app->addModule(new muse::rcontrol::RControlModule());
     }
+#endif
     app->addModule(new muse::audio::AudioModule());
 #ifdef MUSE_MODULE_AUDIOPLUGINS
     app->addModule(new muse::audioplugins::AudioPluginsModule());
