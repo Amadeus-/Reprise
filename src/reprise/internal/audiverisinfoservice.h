@@ -38,8 +38,10 @@ namespace mu::reprise {
 //! Audiveris install -- WITHOUT launching the JVM. The Audiveris version is the Implementation-Version field of
 //! META-INF/MANIFEST.MF inside app/audiveris.jar (read via muse::ZipReader); the Tesseract version is parsed from the
 //! "tesseract-X.Y.Z-<preset>.jar" filename shipped beside it. Both reads are cheap local file/zip operations, so the
-//! probe runs synchronously and caches the result for the session; the outcome is still published via versionChanged()
-//! so the About view-model's relay is unchanged. Absent/unlocatable Audiveris -> both versions stay empty, probed()=true.
+//! probe runs synchronously and caches the result PER RESOLVED LAUNCHER PATH: changing the Audiveris-executable preference
+//! makes the next probe re-read the new install (no restart), while a repeat read of the same path is served from cache.
+//! The outcome is still published via versionChanged() so the About view-model's relay is unchanged. Absent/unlocatable
+//! Audiveris -> both versions stay empty, probed()=true.
 class AudiverisInfoService : public IAudiverisInfo
 {
 public:
@@ -69,6 +71,11 @@ private:
     //! "" until probed; the read versions thereafter. Only read/written on the UI thread.
     QString m_audiverisVersion;
     QString m_tesseractVersion;
+
+    //! The resolved Audiveris launcher path the cached versions were read FROM. requestVersionProbe() re-reads whenever the
+    //! currently configured/detected launcher differs from this, so changing the Audiveris path refreshes the versions with
+    //! no restart. Empty until the first probe.
+    QString m_probedFromPath;
 
     //! True once a probe has finished (success or failure), so callers distinguish "checking" from "not detected".
     bool m_probed = false;

@@ -51,8 +51,9 @@ public:
     //! True once a probe has completed (success OR failure), so a caller can tell "still checking" from "not detected".
     virtual bool probed() const = 0;
 
-    //! Read the installed Audiveris/Tesseract versions if not already cached. A cheap local jar/manifest + directory read
-    //! (no JVM launch); the result is published via versionChanged(). A no-op once already probed.
+    //! Read the installed Audiveris/Tesseract versions. A cheap local jar/manifest + directory read (no JVM launch); the
+    //! result is published via versionChanged(). Served from cache while the configured/detected Audiveris launcher is
+    //! unchanged; re-reads when the Audiveris path changes, so About/the feedback stamp refresh with no restart.
     virtual void requestVersionProbe() = 0;
 
     //! Fires on the UI thread when a probe completes and audiverisVersion()/tesseractVersion()/probed() have been updated.

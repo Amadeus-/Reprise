@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.25.1] — 2026-12-25
+
+### Fixed
+- **Help ▸ About and the feedback report's version stamp now refresh the Audiveris and Tesseract versions when you change the Audiveris path.** Previously they kept showing the previously-detected engine's versions until you restarted Reprise; now the next time About is opened (or a report is sent) they reflect the newly configured install. Recognition itself already used the new path immediately — this was display-only.
+
 ## [0.25.0] — 2026-12-24
 
 ### Added

@@ -152,14 +152,28 @@ QString AudiverisInfoService::readTesseractVersion(const QString& jarDir)
 
 void AudiverisInfoService::requestVersionProbe()
 {
-    //! Re-read until we have the Audiveris version (each read is a cheap local jar/manifest + directory scan): a user
-    //! who installs Audiveris mid-session then reopens About gets the real numbers. Once found, cached for the session.
-    if (!m_audiverisVersion.isEmpty())
+    //! Re-read the engine versions from the CURRENTLY configured/detected Audiveris install (each read is a cheap local
+    //! jar/manifest + directory scan). The result is cached PER RESOLVED LAUNCHER PATH: a repeat call for the same path
+    //! returns the cached numbers, but when the Audiveris-executable preference changes (Preferences > Reprise OK, the MCP
+    //! set-prefs, or a Preferences self-heal re-detect) findAudiveris() resolves to a DIFFERENT launcher than the one last
+    //! probed, so the versions are re-read -- Help > About and the feedback version stamp then report the new install's
+    //! versions on their next read, with no restart. An unsuccessful probe leaves the version empty and is retried every
+    //! call, so a user who installs/fixes Audiveris mid-session still gets the real numbers on the next read.
+    const muse::io::path_t launcher = findAudiveris();
+    const QString launcherPath = launcher.toQString();
+
+    if (!m_audiverisVersion.isEmpty() && launcherPath == m_probedFromPath)
     {
         return;
     }
 
-    const QString jarDir = findJarDir(findAudiveris());
+    //! (Re)probe this launcher: forget any previous result first, so a path that no longer resolves settles as
+    //! "not detected" rather than keeping the prior install's stale numbers.
+    m_probedFromPath = launcherPath;
+    m_audiverisVersion.clear();
+    m_tesseractVersion.clear();
+
+    const QString jarDir = findJarDir(launcher);
     if (jarDir.isEmpty())
     {
         //! Audiveris not installed / not located -> settle as "not detected" (probed, empty versions).
