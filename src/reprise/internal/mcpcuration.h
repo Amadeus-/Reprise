@@ -122,6 +122,8 @@ inline const std::set<std::string>& mcpAllowlistPaths()
         "reprise/capture-preferences",
         // dev tool (0.19.0): open the post-import Confirm dialog at a chosen tab and capture it to a PNG
         "reprise/capture-confirm-dialog",
+        // dev tool (0.25.0): open the File > Export dialog and capture it to a PNG
+        "reprise/capture-export-dialog",
         // dev "drive" tool: navigate the app shell to a named screen in-process
         "reprise/navigate",
         // dev read-only diagnostic: report which fork dialogs are open + the top window (see a modal before a 2nd open)

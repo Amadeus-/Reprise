@@ -661,6 +661,10 @@ void ImportPdfController::init()
     commandDispatcher()->onRequest<CaptureConfirmDialogCommand>(this, std::function<muse::RetVal<CaptureConfirmDialogCommand::Output>(const CaptureConfirmDialogCommand&)>(
                                                                    [this](const CaptureConfirmDialogCommand& c) { return captureConfirmDialog(c); }));
 
+    //! Dev tool (0.25.0): open + capture the File > Export dialog to a PNG (verify the Send-to-notation-software group).
+    commandDispatcher()->onRequest<CaptureExportDialogCommand>(this, std::function<muse::RetVal<CaptureExportDialogCommand::Output>(const CaptureExportDialogCommand&)>(
+                                                                  [this](const CaptureExportDialogCommand& c) { return captureExportDialog(c); }));
+
     //! Dev "drive" tool: navigate the app shell to a named screen in-process (no foreground, no synthetic input).
     commandDispatcher()->onRequest<NavigateCommand>(this, std::function<muse::RetVal<NavigateCommand::Output>(const NavigateCommand&)>(
                                                         [this](const NavigateCommand& c) { return navigate(c); }));
@@ -2112,6 +2116,103 @@ muse::RetVal<CaptureConfirmDialogCommand::Output> ImportPdfController::captureCo
     if (img.isNull())
     {
         out.error = "grab failed (confirm window not renderable?)";
+        return RV::make_ok(out);
+    }
+
+    if (!img.save(absPath.toQString(), "PNG"))
+    {
+        out.error = "failed to save PNG to " + absPath.toStdString();
+        return RV::make_ok(out);
+    }
+
+    out.ok = true;
+    out.path = absPath.toStdString();
+    return RV::make_ok(out);
+}
+
+muse::RetVal<CaptureExportDialogCommand::Output> ImportPdfController::captureExportDialog(const CaptureExportDialogCommand& cmd)
+{
+    using RV = muse::RetVal<CaptureExportDialogCommand::Output>;
+
+    CaptureExportDialogCommand::Output out;
+
+    //! Writable Reprise screenshots dir (same convention + fixed overwrite file as the other capture tools), with an optional
+    //! per-call override.
+    const io::path_t dir = globalConfiguration()->userAppDataPath() + "/screenshots";
+    fileSystem()->makePath(dir);
+    const io::path_t absPath = cmd.outPath.empty() ? (dir + "/mcp-export-dialog.png") : io::path_t(cmd.outPath);
+
+    //! Open the File > Export dialog (the same URI the menu opens; registered in projectmodule.cpp). Export requires a score,
+    //! so the caller opens a project first; with no score ExportDialogModel::init() still opens the dialog (empty parts list).
+    //! Async open (never openSync), so this GUI-thread handler is not blocked inside the dialog's loop -- same as
+    //! capturePreferences / captureConfirmDialog.
+    UriQuery query("musescore://project/export");
+
+    forceCloseAndSettle(query, nullptr);
+
+    interactive()->open(query);
+
+    auto spin = [](int ms)
+    {
+        QEventLoop loop;
+        QTimer timer;
+        timer.setSingleShot(true);
+        QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
+        timer.start(ms);
+        loop.exec();
+    };
+
+    //! Wait (bounded) for the Export dialog window to exist, be top, and be exposed before grabbing.
+    QQuickWindow* dlg = nullptr;
+    QElapsedTimer timer;
+    timer.start();
+    const int timeoutMs = 8000;
+    while (timer.elapsed() < timeoutMs)
+    {
+        spin(80);
+
+        if (!interactive()->isOpened(query).val)
+        {
+            continue;
+        }
+
+        QWindow* tw = interactive()->topWindow();
+        QQuickWindow* qw = qobject_cast<QQuickWindow*>(tw);
+        if (qw && qw->isVisible())
+        {
+            qw->raise();
+            qw->requestActivate();
+            if (qw->isExposed())
+            {
+                dlg = qw;
+                break;
+            }
+        }
+    }
+
+    if (!dlg)
+    {
+        forceCloseAndSettle(query, nullptr);
+        out.error = "export dialog did not become visible in time";
+        return RV::make_ok(out);
+    }
+
+    //! Content is hidden by default in test mode; show it for the grab only (guard restores on scope exit).
+    QImage img;
+    {
+        CaptureContentVisibleGuard contentGuard(dlg);
+
+        //! A few more pumps so the dialog content (parts list + options + the Send-to group) is fully laid out before the grab.
+        spin(200);
+
+        img = dlg->grabWindow();
+    }
+
+    forceCloseAndSettle(query, dlg);
+
+    if (img.isNull())
+    {
+        out.error = "grab failed (export window not renderable?)";
         return RV::make_ok(out);
     }
 

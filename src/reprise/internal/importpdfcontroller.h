@@ -204,6 +204,13 @@ private:
     //! settles it -- the same pattern as capturePreferences. ok=false + error on failure.
     muse::RetVal<CaptureConfirmDialogCommand::Output> captureConfirmDialog(const CaptureConfirmDialogCommand& cmd);
 
+    //! Dev MCP/API tool (0.25.0): open the File > Export dialog and grab it to a PNG, so the Reprise "Send to notation
+    //! software" group inside that dialog (and the native file-format UI) can be verified headlessly. The dialog needs a
+    //! score open (export requires one), so open a project first. Opens the export URI ASYNC, spins the GUI event loop
+    //! until the window is exposed, grabWindow()s it, then force-closes + settles it -- the same pattern as
+    //! capturePreferences. ok=false + error on failure.
+    muse::RetVal<CaptureExportDialogCommand::Output> captureExportDialog(const CaptureExportDialogCommand& cmd);
+
     //! Dev MCP/API "drive" tool: navigate the app shell to a named screen in-process via interactive()->open(UriQuery),
     //! with no foreground activation and no synthetic input. Maps the "target" arg to a Home-page section URI (scans /
     //! plugins / learn / home) or the notation page URI, then opens it on the Qt GUI thread. ok=false + error on an

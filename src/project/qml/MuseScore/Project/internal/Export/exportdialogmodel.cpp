@@ -185,7 +185,12 @@ void ExportDialogModel::init()
 
     const ExportInfo& info = exportProjectScenario()->exportInfo();
     if (info.id.isEmpty()) {
-        setExportType(m_exportTypeList.front());
+        // Reprise §8 divergence (re-check on +Update): default export format changed PDF -> uncompressed MusicXML.
+        // Out-of-box default is uncompressed MusicXML (not the list-front PDF). This fires only when nothing is
+        // remembered -- i.e. the first time the dialog opens in a session (m_exportInfo is an in-memory service member,
+        // empty at every app launch). The remember-last behavior is untouched: once the user exports, updateExportInfo()
+        // stores that choice and the else-branch below re-selects it for the rest of the session.
+        selectExportTypeById(QStringLiteral("musicxml"));
     } else {
         selectExportTypeById(info.id);
     }

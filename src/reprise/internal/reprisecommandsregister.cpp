@@ -103,6 +103,9 @@ static const std::vector<CommandInfo> s_commandInfos = {
     // Reprise dev MCP/API tool (0.19.0): open the post-import Confirm dialog at a chosen tab and capture it to a PNG
     makeCommandInfo<CaptureConfirmDialogCommand>(),
 
+    // Reprise dev MCP/API tool (0.25.0): open the File > Export dialog and capture it to a PNG
+    makeCommandInfo<CaptureExportDialogCommand>(),
+
     // Reprise dev MCP/API "drive" tool: navigate the app shell to a named screen in-process
     makeCommandInfo<NavigateCommand>(),
 

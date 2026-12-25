@@ -469,6 +469,41 @@ struct CaptureConfirmDialogCommand {
     };
 };
 
+//! NOTE Reprise dev MCP/API tool (0.25.0): open the File > Export dialog and capture it to a PNG, so the Reprise
+//! "Send to notation software" group added inside that dialog (plus the native file-format UI) can be verified headlessly.
+//! The dialog needs a score open (export requires one), so open a project first. Opens "musescore://project/export" ASYNC,
+//! spins the GUI event loop until the dialog window is exposed, grabWindow()s it, then closes + settles it -- the exact
+//! pattern capture-preferences / capture-confirm-dialog use. "outPath" optionally overrides the default fixed overwrite file.
+struct CaptureExportDialogCommand {
+    static const inline auto id = muse::rcommand::Command("command://reprise/capture-export-dialog");
+    static const inline auto title = muse::MnemonicString("reprise", "Capture export dialog");
+    static const inline auto description
+        = muse::TranslatableString("reprise", "Open the File > Export dialog and capture it to a PNG");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::ReadOnly;
+
+    std::string outPath;   // optional absolute output PNG path override
+
+    static const inline auto input = std::tuple {
+        muse::rcommand::Field{ "outPath", &CaptureExportDialogCommand::outPath,
+                               "Absolute output PNG path (optional; default is a fixed overwrite file)",
+                               muse::rcommand::Presence::Optional },
+    };
+
+    struct Output {
+        bool ok = false;
+        std::string path;
+        std::string error;
+    };
+
+    using O = CaptureExportDialogCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether the dialog capture succeeded" },
+        muse::rcommand::Field{ "path", &O::path, "Absolute path of the written PNG (empty on failure)" },
+        muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
+    };
+};
+
 //! NOTE Reprise dev MCP/API "drive" tool for the Two-Pane Proofing follow band (Phase A3): select a measure by its
 //! GLOBAL measure index (0-based, pickup = 0) in the current score and report the proofing-map rect that index resolves
 //! to. Selecting the measure drives the live selectionChanged the follow band observes, so a headless agent can verify

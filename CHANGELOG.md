@@ -8,6 +8,14 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.25.0] — 2026-12-24
+
+### Added
+- **The File ▸ Export dialog now has a mode selector: "Export to file" (the default) and "Send to notation software".** In **Send to notation software** mode the format options are replaced by four buttons — **Send to Sibelius**, **Send to Finale**, **Send to MuseScore**, and **Send to Dorico** — that hand the current (proofed, in-memory) score straight to an installed desktop notation app as uncompressed MusicXML and then close the dialog. Each button is grayed out unless that app's path is set in **Preferences ▸ Reprise ▸ Notation Software** and still present on disk.
+
+### Changed
+- **The Export dialog now opens on uncompressed MusicXML by default** instead of PDF. It still remembers the last format you exported to for the rest of the session.
+
 ## [0.24.1] — 2026-12-24
 
 ### Fixed
