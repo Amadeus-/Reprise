@@ -305,6 +305,16 @@ muse::io::path_t AudiverisRunner::padImageToTemp(const muse::io::path_t& imagePa
         return io::path_t();
     }
 
+    //! Zero-byte intake guard (defense-in-depth): a transient %TEMP% write failure can leave an empty/absent file that
+    //! QImage::save did not flag, which Audiveris then runs on -> exits 0 with no output -> "produced no MusicXML output"
+    //! with no retry. Verify on disk + non-empty before handing the path back; otherwise feed Audiveris the original.
+    const QFileInfo paddedImageInfo(outPath);
+    if (!paddedImageInfo.exists() || paddedImageInfo.size() <= 0)
+    {
+        LOGW() << "Reprise: image pad: padded image " << outPath << " is missing or empty on disk; feeding Audiveris the original.";
+        return io::path_t();
+    }
+
     LOGI() << "Reprise: image pad: " << src.width() << "x" << src.height() << " -> " << paddedW << "x" << paddedH
            << " (margin " << kMargin << " px) -> " << outPath;
 
@@ -428,6 +438,16 @@ muse::io::path_t AudiverisRunner::padTiffToTemp(const muse::io::path_t& imagePat
         painter.end();
     }
 
+    //! Zero-byte intake guard (defense-in-depth): a transient %TEMP% write failure can leave an empty/absent PDF that
+    //! QPdfWriter did not flag, which Audiveris then runs on -> exits 0 with no output -> "produced no MusicXML output"
+    //! with no retry. Verify on disk + non-empty before handing the path back; otherwise feed Audiveris the original.
+    const QFileInfo paddedTiffInfo(outPath);
+    if (!paddedTiffInfo.exists() || paddedTiffInfo.size() <= 0)
+    {
+        LOGW() << "Reprise: TIFF pad: padded PDF " << outPath << " is missing or empty on disk; feeding Audiveris the original.";
+        return io::path_t();
+    }
+
     LOGI() << "Reprise: TIFF pad: re-emitted " << frames.size() << " frame(s) with a " << kMargin
            << " px white margin as a multi-page PDF at " << dpi << " dpi -> " << outPath;
 
@@ -520,6 +540,16 @@ muse::io::path_t AudiverisRunner::buildPaddedPdf(const muse::io::path_t& pdfPath
     if (painting)
     {
         painter.end();
+    }
+
+    //! Zero-byte intake guard (defense-in-depth): a transient %TEMP% write failure can leave an empty/absent PDF that
+    //! QPdfWriter did not flag, which Audiveris then runs on -> exits 0 with no output -> "produced no MusicXML output"
+    //! with no retry. Verify on disk + non-empty before handing the path back; the caller then reports the original failure.
+    const QFileInfo paddedPdfInfo(outPath);
+    if (!paddedPdfInfo.exists() || paddedPdfInfo.size() <= 0)
+    {
+        LOGW() << "Reprise: PDF pad: padded PDF " << outPath << " is missing or empty on disk; abandoning the pad retry.";
+        return io::path_t();
     }
 
     LOGI() << "Reprise: PDF pad: re-emitted " << pageCount << " page(s) with a " << margin
@@ -1055,6 +1085,16 @@ muse::io::path_t AudiverisRunner::finishDeskew()
     m_deskewSourceFrames.clear();
     m_deskewImages.clear();
 
+    //! Zero-byte intake guard (defense-in-depth): a transient %TEMP% write failure can leave an empty/absent PDF that
+    //! QPdfWriter did not flag, which Audiveris then runs on -> exits 0 with no output -> "produced no MusicXML output"
+    //! with no retry. Verify on disk + non-empty before handing the path back; otherwise the caller feeds the original.
+    const QFileInfo deskewedInfo(outPath);
+    if (!deskewedInfo.exists() || deskewedInfo.size() <= 0)
+    {
+        LOGW() << "Reprise: deskew: straightened PDF " << outPath << " is missing or empty on disk; feeding Audiveris the original.";
+        return io::path_t();
+    }
+
     LOGI() << "Reprise: deskew: re-emitted " << m_deskewAngles.size() << " straightened page(s) at " << dpi
            << " dpi -> " << outPath;
 
@@ -1240,6 +1280,38 @@ bool AudiverisRunner::start(const muse::io::path_t& pdfPath, const QString& page
         if (!padded.empty())
         {
             m_pdfPath = padded;
+        }
+    }
+
+    //! Zero-byte intake belt (defense-in-depth): m_pdfPath is now the ACTUAL file about to be fed to Audiveris. A transient
+    //! %TEMP% write failure (or anything that slipped past the per-producer guards) can leave it missing or empty; launching
+    //! Audiveris on it yields exit 0 with NO output -> "produced no MusicXML output" and NO retry (the ladders gate on a
+    //! non-zero exit code only). Guard it: prefer the raw original when present + non-empty, else fail cleanly with a clear,
+    //! actionable message rather than a silent no-output run.
+    {
+        const QFileInfo intakeInfo(m_pdfPath.toQString());
+        if (!intakeInfo.exists() || intakeInfo.size() <= 0)
+        {
+            const QFileInfo rawInfo(m_rawOriginalPath.toQString());
+            if (!m_rawOriginalPath.empty() && rawInfo.exists() && rawInfo.size() > 0)
+            {
+                LOGW() << "Reprise: intake file " << m_pdfPath.toQString() << " is missing or empty; falling back to the raw original "
+                       << m_rawOriginalPath.toQString() << ".";
+                m_pdfPath = m_rawOriginalPath;
+            }
+            else
+            {
+                LOGW() << "Reprise: intake file " << m_pdfPath.toQString()
+                       << " is missing or empty and no usable raw original is available; aborting the run.";
+                //! Deferred so the caller can connect() to finished() before it fires (mirrors the temp-dir failure above).
+                QMetaObject::invokeMethod(this, [this]()
+                {
+                    emit finished(false, QString(),
+                                  muse::qtrc("reprise", "The scan's intake file was empty -- please try importing again."),
+                                  QString());
+                }, Qt::QueuedConnection);
+                return true;
+            }
         }
     }
 

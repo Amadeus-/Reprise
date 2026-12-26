@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.26.1] — 2026-12-25
+
+### Fixed
+- **Scan import now recovers gracefully if a temporary intake file is written empty.** A transient disk/temp-folder write failure could leave the file Audiveris reads at 0 bytes, which made recognition finish with no output and no retry; Reprise now detects the empty file, falls back to the original scan, and if nothing usable remains reports a clear "please try importing again" message instead of failing silently.
+
 ## [0.26.0] — 2026-12-25
 
 ### Added
