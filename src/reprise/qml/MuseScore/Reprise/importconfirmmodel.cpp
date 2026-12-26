@@ -1403,6 +1403,17 @@ void ImportConfirmModel::recordNamePrefs()
             continue;
         }
 
+        //! 0.26.2 DON'T-POISON GATE: only remember a CONFIDENTLY identified part -- a green "guessed" exact-hit (Confident) or a
+        //! deliberate Choose pick (UserPicked). An amber "please assign" / unrecognized default-Piano fallback (Unmatched) is
+        //! exactly the case that poisoned the memory ("No. 4" on an unrecognized single-staff scan -> remembered against the
+        //! default piano template), so it is never upserted regardless of a name edit.
+        const auto guessState = static_cast<PartInstrumentListModel::GuessState>(r.guessState);
+        if (guessState != PartInstrumentListModel::GuessState::Confident
+            && guessState != PartInstrumentListModel::GuessState::UserPicked)
+        {
+            continue;
+        }
+
         //! Key the pref by the template the part actually resolves to: the chosen/guessed one, else the importer-detected
         //! instrument (so editing a kept-detected Piano still remembers "piano").
         const QString templateId = r.chosenTemplateId.isEmpty() ? r.detectedInstrumentId : r.chosenTemplateId;
@@ -1429,6 +1440,20 @@ void ImportConfirmModel::recordNamePrefs()
         //! number at import time, so storing the stem (not the numbered short) is what makes the memory reusable across parts.
         const QString longPref = stripInstrumentNumber(r.nameInScore);
         const QString shortStem = stripInstrumentNumber(r.shortNameInScore);
+
+        //! 0.26.2 Never remember a non-rememberable LABEL: a generic placeholder ("Voice", "Piano", ...) or a bare number /
+        //! "No. N" / lone Roman-numeral instance marker ("No. 4", "4", "IV"). Checked on BOTH stored fields; a BLANK field is
+        //! "no preference" (not a bad label), so only a non-empty field can veto the upsert. Belt-and-suspenders behind the
+        //! guessState gate above, and the primary defense for a confident part whose edited name is still just a number.
+        const bool longBad = !longPref.isEmpty()
+                             && (isScannedNamePlaceholder(longPref) || isGenericOrNumberLabel(longPref));
+        const bool shortBad = !shortStem.isEmpty()
+                             && (isScannedNamePlaceholder(shortStem) || isGenericOrNumberLabel(shortStem));
+        if (longBad || shortBad)
+        {
+            continue;
+        }
+
         prefs.upsert(templateId, longPref, shortStem);
     }
 

@@ -533,23 +533,62 @@ bool isGenericInstrumentTemplateName(const QString& trackName)
     return false;
 }
 
+bool isGenericOrNumberLabel(const QString& name)
+{
+    const QString s = name.trimmed();
+    if (s.isEmpty())
+    {
+        return true;
+    }
+
+    //! A bare instance number, with or without a "No."/"No"/"Nr."/"#" prefix: "4", "No. 4", "No.4", "No 4", "Nr 4", "#4". This is
+    //! the "No. 4" scan-label case -- a part numbered, not named.
+    static const QRegularExpression numberRe("^(no\\.?|nr\\.?|#)?\\s*\\d+$", QRegularExpression::CaseInsensitiveOption);
+    if (numberRe.match(s).hasMatch())
+    {
+        return true;
+    }
+
+    //! A lone "number" marker with NO digit ("No", "No.", "Nr", "Nr.", "#"): the NUMBER-STRIPPED residue of a "No. 4" label (the
+    //! caller strips the trailing numeral before storing, so "No. 4" is remembered as "No."). Never a real instrument name.
+    static const QRegularExpression markerRe("^(no\\.?|nr\\.?|#)$", QRegularExpression::CaseInsensitiveOption);
+    if (markerRe.match(s).hasMatch())
+    {
+        return true;
+    }
+
+    //! A lone Roman-numeral instance marker ("IV", "iii", "X"). RESTRICTED to the I/V/X letters (covers instance numbers 1..39)
+    //! so a real instrument abbreviation carrying the larger Roman letters -- "Cl" (C/L), "Vc" (C), "Vd" (D) -- is NOT caught;
+    //! those are rememberable. Conservative by design (see the header note).
+    static const QRegularExpression romanRe("^[ivx]+$", QRegularExpression::CaseInsensitiveOption);
+    if (romanRe.match(s).hasMatch())
+    {
+        return true;
+    }
+
+    return false;
+}
+
 void applyNamePrefToDefaults(const QString& scannedLong, const QString& prefLong, const QString& prefShortStem,
                              QString& outLong, QString& outShort)
 {
     const QString suffix = instrumentNumberSuffix(scannedLong.trimmed());
 
     //! SHORT: remembered stem + the part's own re-derived scan number suffix (short-then-numeral), per the 0.21.12 join. Applied
-    //! only when the stem is non-empty, so a pref that never recorded a short leaves the generic default untouched.
+    //! only when the stem is non-empty, so a pref that never recorded a short leaves the generic default untouched. 0.26.2 SEED
+    //! GATE: a stem that is a generic placeholder or a bare number / "No." / Roman-numeral label is INERT -- a pre-existing
+    //! poisoned entry must never re-seed a new import.
     const QString stem = prefShortStem.trimmed();
-    if (!stem.isEmpty())
+    if (!stem.isEmpty() && !isScannedNamePlaceholder(stem) && !isGenericOrNumberLabel(stem))
     {
         outShort = suffix.isEmpty() ? stem : (stem + " " + suffix);
     }
 
     //! LONG: a NON-numbered part takes the remembered long; a NUMBERED part keeps its scanned numbered long (outLong as computed
-    //! by defaultNamesInScore) so "II Soprano" is preserved rather than reconstructed from the base.
+    //! by defaultNamesInScore) so "II Soprano" is preserved rather than reconstructed from the base. 0.26.2 SEED GATE as above:
+    //! skip a placeholder / number label so a bad "No. 4" -> piano entry (stored number-stripped as "No.") becomes inert.
     const QString longPref = prefLong.trimmed();
-    if (suffix.isEmpty() && !longPref.isEmpty())
+    if (suffix.isEmpty() && !longPref.isEmpty() && !isScannedNamePlaceholder(longPref) && !isGenericOrNumberLabel(longPref))
     {
         outLong = longPref;
     }

@@ -111,6 +111,14 @@ QString stripInstrumentNumber(const QString& name);
 //! concrete instruments (the scanned-name placeholder set folds them in only because Audiveris labels unknown parts "Piano").
 bool isGenericInstrumentTemplateName(const QString& trackName);
 
+//! 0.26.2 DON'T-POISON-THE-MEMORY GATE. Is `name` a non-rememberable GENERIC/NUMBER label rather than a real instrument name --
+//! a bare instance number or a "No. N" / "Nr. N" / "#N" part label ("No. 4", "4"), a lone "number" marker with no digit ("No.",
+//! "Nr."), or a lone Roman-numeral instance marker ("IV", "iii")? Used alongside isScannedNamePlaceholder to stop an unrecognized
+//! scan (whose only label was e.g. "No. 4") from being remembered against -- or re-seeded from -- an instrument template. The
+//! Roman branch is DELIBERATELY restricted to the I/V/X letters (instance numbers 1..39) so a real instrument abbreviation built
+//! from the larger Roman letters -- "Cl" (clarinet), "Vc" (cello) -- is never mis-caught.
+bool isGenericOrNumberLabel(const QString& name);
+
 //! 0.21.15 INSTRUMENT-NAME PREFERENCE-MEMORY. Overlay a REMEMBERED preference (prefLong + prefShortStem, both number-stripped)
 //! onto already-computed auto-fill defaults (outLong/outShort, usually from defaultNamesInScore). SHORT becomes the remembered
 //! stem + the part's OWN re-derived scan number suffix (short-then-numeral: "Sop." + scan "II" -> "Sop. II"; non-numbered ->

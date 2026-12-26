@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.26.2] — 2026-12-26
+
+### Fixed
+- **Scan import now only remembers an instrument name when the instrument was confidently recognized (and never a bare number or "No. N" label), so an unrecognized scan can't poison the remembered names for future imports.** Previously a single-staff scan whose only label was something like "No. 4" could be recorded against the default Piano template and then auto-filled onto every later import that landed on plain Piano.
+
 ## [0.26.1] — 2026-12-25
 
 ### Fixed
