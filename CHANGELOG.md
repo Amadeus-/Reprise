@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.27.0] — 2026-12-26
+
+### Added
+- **The import "Confirm import details" dialog's Instrument Names tab can now remove extra parts and shows what each part contains.** Each part lists whether it is "empty" (no notes) or has "notes in N measures" plus its staff count, and carries a Remove control: an empty part drops in one click, while a part with notes asks you to confirm first; a removed part is struck through with an "Undo remove" you can use any time before Save, and the last remaining part can never be removed. When Reprise suspects it read more parts than the original score has (an empty part alongside others), the tab shows a banner pointing you at the Remove controls. Marked parts are deleted when you click Save and Continue.
+
 ## [0.26.2] — 2026-12-26
 
 ### Fixed

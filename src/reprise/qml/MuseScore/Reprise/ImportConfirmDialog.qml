@@ -1285,6 +1285,36 @@ StyledDialogView {
                             //! guessed / please assign / you picked badge already conveys per-part confidence, so no standing
                             //! "best guess" note is needed anywhere in the dialog.
 
+                            //! 0.27.0 OVER-SPLIT BANNER: shown ONLY on this tab (this Column's own visibility ensures that) and
+                            //! ONLY when Reprise suspects it read more parts than the original score has (>=1 empty part AND >=2
+                            //! parts). Points the user at the per-row Remove controls below. Mirrors the skipped-pages banner's
+                            //! amber tint/stroke. Scoped here (not the all-tabs top stack) because the 0.21.17 all-tabs banner
+                            //! was removed as redundant noise -- this guidance belongs with the controls it refers to.
+                            Rectangle {
+                                width: parent.width
+                                visible: confirmModel.overSplitSuspected
+                                implicitHeight: overSplitLabel.implicitHeight + 20
+
+                                radius: 4
+                                color: root.bannerBg
+                                border.width: 1
+                                border.color: root.bannerStroke
+
+                                StyledTextLabel {
+                                    id: overSplitLabel
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    text: qsTrc("reprise", "Reprise may have read more parts than the original score has. Some music can be split across parts in a way that can't be fully repaired here — remove any empty parts below, then review the score after import.")
+                                    color: root.inkStep
+                                    font: ui.theme.bodyFont
+                                    horizontalAlignment: Text.AlignLeft
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+
                             //! Empty state (no parts resolved from the score).
                             StyledTextLabel {
                                 width: parent.width
@@ -1304,8 +1334,15 @@ StyledDialogView {
                                 //! row of a group) stacked above the part row. A single-section score leaves every
                                 //! sectionHeader empty, so no divider ever shows -> a plain, undivided list.
                                 Column {
+                                    id: instrDelegate
                                     width: parent.width
                                     spacing: 6
+
+                                    //! 0.27.0 REMOVE-PARTS: per-row two-step confirm state. For a part WITH notes, the first
+                                    //! trash click sets this true (reveals the inline warning + Remove/Cancel bar); Remove or
+                                    //! Cancel clears it. A pure-empty ghost skips this (one-click remove). QML-local, not a
+                                    //! model field -- it is transient confirm UI, never persisted.
+                                    property bool confirmingRemove: false
 
                                     //! 0.21.10 Tab navigation: this row's THREE Tab stops each get their OWN delegate-local
                                     //! NavigationPanel (muse Tab = next-panel), interleaved across the whole list by row index:
@@ -1391,10 +1428,13 @@ StyledDialogView {
                                             Layout.fillWidth: true
                                             spacing: 10
 
-                                            //! Recognized part name (top) + current instrument & transposition (sub-line).
+                                            //! Recognized part name (top) + current instrument & transposition (sub-line) + the
+                                            //! 0.27.0 content-flag sub-line. 0.27.0: dimmed + struck when the row is marked for
+                                            //! removal, so a doomed part reads as crossed-out at a glance.
                                             ColumnLayout {
                                                 Layout.fillWidth: true
                                                 spacing: 1
+                                                opacity: model.markedForRemoval ? 0.5 : 1.0
 
                                                 StyledTextLabel {
                                                     Layout.fillWidth: true
@@ -1402,6 +1442,7 @@ StyledDialogView {
                                                           ? model.recognizedName : qsTrc("reprise", "Unnamed part")
                                                     color: root.inkStep
                                                     font.bold: true
+                                                    font.strikeout: model.markedForRemoval
                                                     horizontalAlignment: Text.AlignLeft
                                                     elide: Text.ElideRight
                                                 }
@@ -1412,6 +1453,31 @@ StyledDialogView {
                                                           + ((model.transposeLabel && model.transposeLabel.length > 0)
                                                              ? ("  ·  " + qsTrc("reprise", "in %1").arg(model.transposeLabel)) : "")
                                                     color: root.inkMuted
+                                                    font: ui.theme.bodyFont
+                                                    horizontalAlignment: Text.AlignLeft
+                                                    elide: Text.ElideRight
+                                                }
+
+                                                //! 0.27.0 CONTENT FLAGS: what the part actually holds -- "empty" (a rest-only
+                                                //! ghost, in amber to flag it) or "notes in N measures", plus a grand-staff /
+                                                //! multi-staff note. Helps tell a real part from an over-split ghost before
+                                                //! deciding to remove it. Static (read once at load); never edited here.
+                                                StyledTextLabel {
+                                                    Layout.fillWidth: true
+                                                    text: {
+                                                        var base = model.isEmpty
+                                                            ? qsTrc("reprise", "Empty")
+                                                            : (model.measuresWithNotes === 1
+                                                               ? qsTrc("reprise", "Notes in 1 measure")
+                                                               : qsTrc("reprise", "Notes in %1 measures").arg(model.measuresWithNotes))
+                                                        if (model.nstaves > 1) {
+                                                            base += "  ·  " + (model.nstaves === 2
+                                                                ? qsTrc("reprise", "Grand staff, 2 staves")
+                                                                : qsTrc("reprise", "%1 staves").arg(model.nstaves))
+                                                        }
+                                                        return base
+                                                    }
+                                                    color: model.isEmpty ? "#9A6A1E" : root.inkMuted
                                                     font: ui.theme.bodyFont
                                                     horizontalAlignment: Text.AlignLeft
                                                     elide: Text.ElideRight
@@ -1448,6 +1514,10 @@ StyledDialogView {
                                                 id: chooseBtn
                                                 text: qsTrc("reprise", "Choose…")
 
+                                                //! 0.27.0: hidden once the row is marked for removal (picking an instrument for
+                                                //! a part about to be deleted is pointless) -- the marked bar's Undo takes over.
+                                                visible: !model.markedForRemoval
+
                                                 normalColor: root.brandGold
                                                 hoverHitColor: root.brandGoldLight
 
@@ -1464,6 +1534,123 @@ StyledDialogView {
 
                                                 onClicked: confirmModel.chooseInstrument(index)
                                             }
+
+                                            //! 0.27.0 REMOVE control (MOUSE-ONLY -- deliberately NO NavigationPanel, so the per-row
+                                            //! 100+3*index Choose/Name/Short Tab stride and the Cancel/Save base are untouched). A
+                                            //! pure-empty ghost (isEmpty) drops on ONE click (no confirm); a part WITH notes enters
+                                            //! the two-step confirm bar below instead. >=1-SURVIVOR GUARD: disabled when only one
+                                            //! unmarked part remains, so the last survivor can never be marked. Hidden while this
+                                            //! row is confirming or already marked (the inline confirm / marked bars take over).
+                                            FlatButton {
+                                                id: removeBtn
+                                                Layout.alignment: Qt.AlignVCenter
+
+                                                visible: !model.markedForRemoval && !instrDelegate.confirmingRemove
+                                                enabled: confirmModel.instrumentRows.nonRemovedCount > 1
+
+                                                icon: IconCode.DELETE_TANK
+                                                transparent: true
+                                                iconColor: root.inkMuted
+                                                toolTipTitle: qsTrc("reprise", "Remove this part")
+
+                                                onClicked: {
+                                                    if (model.isEmpty) {
+                                                        confirmModel.instrumentRows.setMarkedForRemoval(index, true)
+                                                    } else {
+                                                        instrDelegate.confirmingRemove = true
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        //! 0.27.0 REMOVE two-step CONFIRM bar (a part WITH notes only): a warning + a destructive
+                                        //! Remove and a Cancel, inline/modeless (no popup). Remove marks the row (-> the marked bar
+                                        //! below); Cancel returns the row to normal. Shown only while this row is confirming.
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+                                            visible: instrDelegate.confirmingRemove && !model.markedForRemoval
+
+                                            StyledTextLabel {
+                                                Layout.fillWidth: true
+                                                text: model.measuresWithNotes === 1
+                                                      ? qsTrc("reprise", "Contains notes in 1 measure — removing deletes that music")
+                                                      : qsTrc("reprise", "Contains notes in %1 measures — removing deletes that music").arg(model.measuresWithNotes)
+                                                color: "#9A6A1E"
+                                                font: ui.theme.bodyFont
+                                                horizontalAlignment: Text.AlignLeft
+                                                wrapMode: Text.Wrap
+                                            }
+
+                                            FlatButton {
+                                                text: qsTrc("reprise", "Remove")
+
+                                                normalColor: "#B5443B"
+                                                hoverHitColor: "#9A392F"
+
+                                                contentItem: Component {
+                                                    StyledTextLabel {
+                                                        text: qsTrc("reprise", "Remove")
+                                                        color: "#FFFFFF"
+                                                        font: ui.theme.bodyFont
+                                                    }
+                                                }
+
+                                                onClicked: {
+                                                    confirmModel.instrumentRows.setMarkedForRemoval(index, true)
+                                                    instrDelegate.confirmingRemove = false
+                                                }
+                                            }
+
+                                            FlatButton {
+                                                text: qsTrc("global", "Cancel")
+
+                                                normalColor: root.tabInactive
+                                                hoverHitColor: root.cardStroke
+
+                                                contentItem: Component {
+                                                    StyledTextLabel {
+                                                        text: qsTrc("global", "Cancel")
+                                                        color: root.inkStep
+                                                        font: ui.theme.bodyFont
+                                                    }
+                                                }
+
+                                                onClicked: instrDelegate.confirmingRemove = false
+                                            }
+                                        }
+
+                                        //! 0.27.0 MARKED bar: the row will be deleted on Save. A note + a REVERSIBLE Undo (available
+                                        //! any time before Save -- setMarkedForRemoval(false) restores it). Shown only when marked.
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+                                            visible: model.markedForRemoval
+
+                                            StyledTextLabel {
+                                                Layout.fillWidth: true
+                                                text: qsTrc("reprise", "Will be removed on Save")
+                                                color: "#B5443B"
+                                                font.bold: true
+                                                horizontalAlignment: Text.AlignLeft
+                                            }
+
+                                            FlatButton {
+                                                text: qsTrc("reprise", "Undo remove")
+
+                                                normalColor: root.brandNavy
+                                                hoverHitColor: root.brandNavyDeep
+
+                                                contentItem: Component {
+                                                    StyledTextLabel {
+                                                        text: qsTrc("reprise", "Undo remove")
+                                                        color: "#FFFFFF"
+                                                        font: ui.theme.bodyFont
+                                                    }
+                                                }
+
+                                                onClicked: confirmModel.instrumentRows.setMarkedForRemoval(index, false)
+                                            }
                                         }
 
                                         //! 0.21.10 BUG-4 TWO-FIELD STAFF NAMES: "Name in score" (long) + "Short name" on ONE line.
@@ -1475,9 +1662,13 @@ StyledDialogView {
                                         //! styling) so each carries its OWN nav panel (nameNavPanel / shortNavPanel) and holds real
                                         //! Qt focus for Tab. Writes back via setNameInScore / setShortNameInScore (which also latch
                                         //! the per-field dirty flag so an auto-refresh never clobbers a manual edit).
+                                        //! 0.27.0: dimmed + disabled when the row is marked for removal (editing the names of a
+                                        //! part about to be deleted is pointless; Undo remove re-enables it).
                                         RowLayout {
                                             Layout.fillWidth: true
                                             spacing: 8
+                                            enabled: !model.markedForRemoval
+                                            opacity: model.markedForRemoval ? 0.45 : 1.0
 
                                             StyledTextLabel {
                                                 Layout.alignment: Qt.AlignVCenter

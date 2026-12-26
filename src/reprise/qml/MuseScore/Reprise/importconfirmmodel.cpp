@@ -150,10 +150,15 @@ static QString repriseTransposeLabel(const mu::engraving::Interval& tr)
 //! proofing map uses) across which `part` has NOTATED content, judged by a real Chord (a note head) in any of the part's
 //! staves/voices. Full-measure rests do NOT count, so a part that only sings in a later section (e.g. an SATB alternate refrain)
 //! spans only the measures where it actually has notes. Returns {-1, -1} when the part has no notes anywhere.
-static std::pair<int32_t, int32_t> partNoteMeasureSpan(mu::engraving::Score* score, const mu::engraving::Part* part)
+//! 0.27.0: the SAME single loop now also yields, via the optional out-param, the COUNT of measures that contain a Chord (the
+//! content-flag the Instrument Names tab shows as "notes in N measures"; 0 == a rest-only ghost == isEmpty). Sharing the loop
+//! keeps the span (section grouping) and the count in exact lock-step -- one walk of the score per part.
+static std::pair<int32_t, int32_t> partNoteMeasureSpan(mu::engraving::Score* score, const mu::engraving::Part* part,
+                                                       int32_t* measuresWithNotes = nullptr)
 {
     int32_t first = -1;
     int32_t last = -1;
+    int32_t withNotes = 0;
 
     for (const mu::engraving::Measure* m = score->firstMeasure(); m; m = m->nextMeasure())
     {
@@ -196,7 +201,13 @@ static std::pair<int32_t, int32_t> partNoteMeasureSpan(mu::engraving::Score* sco
             }
 
             last = gm;
+            ++withNotes;
         }
+    }
+
+    if (measuresWithNotes)
+    {
+        *measuresWithNotes = withNotes;
     }
 
     return { first, last };
@@ -321,6 +332,7 @@ void ImportConfirmModel::load()
     m_multiMovement = false;
     m_textDropped = false;
     m_genericParts = false;
+    m_overSplitSuspected = false;
 
     //! Conditional banner: the per-page skipped report recorded by the just-finished import (read from the snapshot, NOT the
     //! score). Independent of whether a score is open, so it is read before the no-score early-out. 0.19.4: the three import
@@ -626,10 +638,19 @@ void ImportConfirmModel::load()
             //! 0.21.6 SECTION GROUPING: the part's notated MEASURE span (global measure indices, pickup = 0). Stored as the
             //! span now (spanIsPage = false); converted to a SOURCE-PAGE span below when a valid proofing map covers it. A
             //! part with no notes anywhere ({-1,-1}) collapses to {0,0} so it groups with the opening parts.
-            const std::pair<int32_t, int32_t> span = partNoteMeasureSpan(score, part);
+            //! 0.27.0: the SAME walk also yields the content flags shown on the Instrument Names tab -- measuresWithNotes (the
+            //! "notes in N measures" count) and isEmpty (a {-1,-1} span == no Chord anywhere == a rest-only over-split ghost).
+            //! nstaves is read straight off the part (a grand staff reads as 2). Do NOT use Part::hasPitchedStaff here -- that
+            //! is staff CONFIG, not CONTENT; a full-measure-rest part has pitched staves yet no notes.
+            int32_t measuresWithNotes = 0;
+            const std::pair<int32_t, int32_t> span = partNoteMeasureSpan(score, part, &measuresWithNotes);
             row.spanStart = span.first < 0 ? 0 : span.first;
             row.spanEnd = span.second < 0 ? 0 : span.second;
             row.spanIsPage = false;
+
+            row.nstaves = static_cast<int32_t>(part->nstaves());
+            row.isEmpty = (span.first < 0);
+            row.measuresWithNotes = measuresWithNotes;
 
             rows.push_back(std::move(row));
         }
@@ -766,6 +787,20 @@ void ImportConfirmModel::load()
 
         LOGI() << "Reprise confirm: instrument section grouping span unit = "
                << (pageDataOk ? "SOURCE PAGE (proofing map)" : "MEASURE (fallback -- no usable proofing map)");
+
+        //! 0.27.0 OVER-SPLIT SUSPICION: computed BEFORE the rows are moved into the model. True when the score has >=2 parts
+        //! AND at least one is a rest-only ghost (isEmpty) -- the tell that Audiveris read more parts than the original has.
+        //! Drives the Instrument Names tab banner. A single-part score, or one with notes in every part, raises no suspicion.
+        bool anyEmptyPart = false;
+        for (const PartInstrumentRow& rr : rows)
+        {
+            if (rr.isEmpty)
+            {
+                anyEmptyPart = true;
+                break;
+            }
+        }
+        m_overSplitSuspected = anyEmptyPart && (score->parts().size() >= 2);
 
         m_instruments->setRows(std::move(rows));
     }
@@ -984,12 +1019,25 @@ bool ImportConfirmModel::applyEditsToScore()
     //! no longer dropped. This SUPERSEDES the earlier "apply names only for a dirty (nameEdited/shortEdited) row" behaviour: the
     //! dirty flags now govern ONLY whether a Choose pick may re-populate a field (setChosenByPartId), NEVER whether Save applies
     //! it. So any non-assign part makes Save a name apply (nameChanged), and any part with rows makes Save non-trivial.
+    //! 0.27.0 REMOVE-PARTS: a part the user marked for removal must NOT be assigned, named, or counted as a change here -- it
+    //! is about to be deleted on Save. removingParts is true ONLY when the removal will actually run (>=1 marked AND NOT all
+    //! parts marked -- the >=1-survivor guard); if the guard would trip (all marked), removingParts is false so NOTHING is
+    //! excluded and nothing is removed (the marked parts simply stay, fully named). The actual delete runs after this method.
+    const int32_t totalRows = m_instruments ? m_instruments->count() : 0;
+    const int32_t markedRows = m_instruments ? m_instruments->markedForRemovalCount() : 0;
+    const bool removingParts = (markedRows >= 1 && markedRows < totalRows);
+
     bool instrChanged = false;
     bool nameChanged = false;
     if (m_instruments)
     {
         for (const PartInstrumentRow& r : m_instruments->rows())
         {
+            if (removingParts && r.markedForRemoval)
+            {
+                continue;   //! skip a part about to be deleted on Save -- never assign/name a doomed part
+            }
+
             const bool assignThis = !r.chosenTemplateId.isEmpty() && r.chosenTemplateId != r.detectedInstrumentId;
             if (assignThis)
             {
@@ -1197,6 +1245,13 @@ bool ImportConfirmModel::applyEditsToScore()
     {
         for (const PartInstrumentRow& r : m_instruments->rows())
         {
+            //! 0.27.0 REMOVE-PARTS: skip a part the user marked for removal (when the removal will actually run) -- it is
+            //! deleted as its own step right after this method, so neither assign it nor apply its names first.
+            if (removingParts && r.markedForRemoval)
+            {
+                continue;
+            }
+
             const bool assignThis = !r.chosenTemplateId.isEmpty() && r.chosenTemplateId != r.detectedInstrumentId;
 
             //! 0.22.5 FIX: a BLANK short name is now HONORED as a TRULY EMPTY short. It is applied as an empty (non-null)
@@ -1290,6 +1345,42 @@ void ImportConfirmModel::applyAndContinue()
     //! INCREMENT 4: apply the user's confirmed edits to the already-open score (undo-wrapped).
     const bool applied = applyEditsToScore();
 
+    //! 0.27.0 REMOVE-PARTS: drop every part the user marked for removal on the Instrument Names tab. Runs as its OWN step --
+    //! AFTER applyEditsToScore() (and its "Confirm import details" / "Fit title frame" / assign transactions), NEVER nested in
+    //! them: INotationParts::removeItems opens its own undo transaction (notationparts.cpp), exactly the same constraint the
+    //! assign engine respects. It runs on the now-UNLOCKED undo stack (setScoreEditLocked(false) ran first; a locked stack
+    //! would silently swallow the delete). The subsequent project->save() re-writes the .repr, so the removal persists with no
+    //! extra wiring. removingParts gates on the >=1-SURVIVOR HARD GUARD: if the marked set covers every part (marked >= total),
+    //! SKIP removal entirely so a Save can never leave a scoreless project (the QML guard already forbids marking the last
+    //! survivor; this is the belt-and-suspenders backstop). The same flag drove the assign/name exclusions in applyEditsToScore.
+    const int32_t removeTotal = m_instruments ? m_instruments->count() : 0;
+    const int32_t removeMarked = m_instruments ? m_instruments->markedForRemovalCount() : 0;
+    const bool removingParts = (removeMarked >= 1 && removeMarked < removeTotal);
+    if (removingParts)
+    {
+        const mu::notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
+        const mu::notation::IMasterNotationPtr master = notation ? notation->masterNotation() : nullptr;
+        const mu::notation::INotationPartsPtr parts = master ? master->parts() : nullptr;
+        if (parts)
+        {
+            mu::notation::INotationParts::ItemsRemoval removal;
+            for (const PartInstrumentRow& r : m_instruments->rows())
+            {
+                if (r.markedForRemoval)
+                {
+                    removal.partIds.push_back(muse::ID(r.partId));
+                }
+            }
+
+            parts->removeItems(removal);
+            LOGI() << "Reprise confirm: removed " << removal.partIds.size() << " marked part(s) of " << removeTotal;
+        }
+        else
+        {
+            LOGW() << "Reprise confirm: cannot resolve master notation parts; skipping part removal";
+        }
+    }
+
     //! 0.21.15 INSTRUMENT-NAME PREFERENCE-MEMORY (RECORD): remember the user's edited staff/short names per concrete instrument
     //! template so a future import of the same instrument auto-fills them. Edit-triggered + last-write-wins (see recordNamePrefs).
     recordNamePrefs();
@@ -1331,6 +1422,13 @@ void ImportConfirmModel::applyAndContinue()
         {
             for (const PartInstrumentRow& r : m_instruments->rows())
             {
+                //! 0.27.0 REMOVE-PARTS: never persist a per-part record for a part just deleted (when the removal ran) -- its
+                //! partId no longer resolves on reopen, so a stale record would just be dead weight in the .repr.
+                if (removingParts && r.markedForRemoval)
+                {
+                    continue;
+                }
+
                 mu::reprise::PartInstrumentConfirm pc;
                 pc.partId = r.partId.toStdString();
                 pc.chosenTemplateId = r.chosenTemplateId.toStdString();

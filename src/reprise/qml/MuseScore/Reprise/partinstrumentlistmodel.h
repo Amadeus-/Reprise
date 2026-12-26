@@ -81,11 +81,27 @@ struct PartInstrumentRow
     bool spanIsPage = false;         // true = span is in source pages (proofing map); false = global-measure fallback
     QString sectionHeader;           // the divider heading shown ABOVE this row -- set ONLY on the FIRST row of each group,
                                      // empty on every other row AND on every row of a single-section score (-> a plain list)
+
+    //! 0.27.0 REMOVE-PARTS + CONTENT FLAGS. nstaves/isEmpty/measuresWithNotes are CONTENT facts read ONCE at load() (they
+    //! never change thereafter): nstaves = Part::nstaves() (a grand staff reads as 2); isEmpty = the part has NO Chord in any
+    //! measure (a rest-only "ghost" part -- the over-split tell); measuresWithNotes = how many measures hold >=1 Chord.
+    //! markedForRemoval is the user's DEFERRED "drop this part on Save" toggle (reversible any time before Save) -- the actual
+    //! delete runs in ImportConfirmModel::applyAndContinue() as one undo step via INotationParts::removeItems, behind a
+    //! >=1-survivor guard (never remove every part). The content flags drive the row's sub-line + the over-split banner.
+    int32_t nstaves = 1;             // staff count for the part (a grand staff = 2); >1 shows "grand staff, N staves"
+    bool isEmpty = false;            // true == no Chord anywhere (rest-only ghost); shows "empty" + is removable with no confirm
+    int32_t measuresWithNotes = 0;   // count of measures containing at least one Chord; shows "notes in N measures"
+    bool markedForRemoval = false;   // the user's deferred "remove on Save" toggle (reversible until Save)
 };
 
 class PartInstrumentListModel : public QAbstractListModel
 {
     Q_OBJECT
+
+    //! 0.27.0 REMOVE-PARTS >=1-SURVIVOR GUARD (QML side): how many parts are NOT marked for removal. The Instrument Names tab
+    //! binds each per-row Remove control's enabled state to (nonRemovedCount > 1), so the LAST surviving part can never be
+    //! marked (the C++ side in applyAndContinue backstops this). Re-emitted whenever a row's markedForRemoval flag toggles.
+    Q_PROPERTY(int nonRemovedCount READ nonRemovedCount NOTIFY nonRemovedCountChanged)
 
 public:
     explicit PartInstrumentListModel(QObject* parent = nullptr);
@@ -117,7 +133,11 @@ public:
         OriginalLongNameRole,        //! 0.21.9: the scanned long staff name captured at load (read-only reference)
         OriginalShortNameRole,       //! 0.21.9: the scanned short staff name captured at load (applied as the short name)
         NameInScoreRole,             //! 0.21.9: the editable long name applied on Save (defaults to the scanned long name)
-        ShortNameInScoreRole         //! 0.21.10: the editable short name applied on Save (blank == use the long name)
+        ShortNameInScoreRole,        //! 0.21.10: the editable short name applied on Save (blank == use the long name)
+        NStavesRole,                 //! 0.27.0: the part's staff count (grand staff = 2); drives the row content sub-line
+        IsEmptyRole,                 //! 0.27.0: true when the part has no notes anywhere (a rest-only over-split ghost)
+        MeasuresWithNotesRole,       //! 0.27.0: count of measures containing >=1 Chord ("notes in N measures")
+        MarkedForRemovalRole         //! 0.27.0: the user's deferred "remove on Save" toggle (reversible until Save)
     };
 
     int rowCount(const QModelIndex& parent = QModelIndex()) const override;
@@ -149,12 +169,26 @@ public:
     //! an intentional blank). No-op on a bad index or an unchanged value.
     Q_INVOKABLE void setShortNameInScore(int row, const QString& text);
 
+    //! 0.27.0 REMOVE-PARTS: toggle the row's deferred "remove on Save" flag from QML (the trash / undo-remove control). Emits a
+    //! single-row dataChanged for MarkedForRemovalRole AND nonRemovedCountChanged (so the >=1-survivor guard re-evaluates live).
+    //! No-op on a bad index. The actual part delete is deferred to ImportConfirmModel::applyAndContinue() (one undo step on Save).
+    Q_INVOKABLE void setMarkedForRemoval(int row, bool marked);
+
+    //! 0.27.0: removal bookkeeping. markedForRemovalCount() is read by applyAndContinue() to build the removal set and enforce
+    //! the >=1-survivor guard; nonRemovedCount() is the QML-bound survivor count (count() - markedForRemovalCount()).
+    int32_t markedForRemovalCount() const;
+    int nonRemovedCount() const;
+
     //! Read-only row access for ImportConfirmModel::applyEditsToScore() (the apply pass) and chooseInstrument() (building the
     //! picker key). rowAt returns nullptr for an out-of-range index.
     const std::vector<PartInstrumentRow>& rows() const { return m_rows; }
     const PartInstrumentRow* rowAt(int32_t row) const;
 
     int32_t count() const { return static_cast<int32_t>(m_rows.size()); }
+
+signals:
+    //! 0.27.0: fired whenever a row's markedForRemoval toggles (and on setRows), so the QML >=1-survivor guard re-binds.
+    void nonRemovedCountChanged();
 
 private:
     //! The F2 badge words for a guess state (localised).

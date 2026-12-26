@@ -139,6 +139,14 @@ QVariant PartInstrumentListModel::data(const QModelIndex& index, int role) const
         return r.nameInScore;
     case ShortNameInScoreRole:
         return r.shortNameInScore;
+    case NStavesRole:
+        return r.nstaves;
+    case IsEmptyRole:
+        return r.isEmpty;
+    case MeasuresWithNotesRole:
+        return r.measuresWithNotes;
+    case MarkedForRemovalRole:
+        return r.markedForRemoval;
     default:
         return QVariant();
     }
@@ -160,7 +168,11 @@ QHash<int, QByteArray> PartInstrumentListModel::roleNames() const
         { OriginalLongNameRole, "originalLongName" },
         { OriginalShortNameRole, "originalShortName" },
         { NameInScoreRole, "nameInScore" },
-        { ShortNameInScoreRole, "shortNameInScore" }
+        { ShortNameInScoreRole, "shortNameInScore" },
+        { NStavesRole, "nstaves" },
+        { IsEmptyRole, "isEmpty" },
+        { MeasuresWithNotesRole, "measuresWithNotes" },
+        { MarkedForRemovalRole, "markedForRemoval" }
     };
 }
 
@@ -295,6 +307,9 @@ void PartInstrumentListModel::setRows(std::vector<PartInstrumentRow> rows)
     regroupRows();
     endResetModel();
 
+    //! 0.27.0: a fresh row set resets every markedForRemoval flag -> the survivor count changed; re-bind the QML guard.
+    emit nonRemovedCountChanged();
+
     return;
 }
 
@@ -384,6 +399,48 @@ void PartInstrumentListModel::setShortNameInScore(int row, const QString& text)
     emit dataChanged(idx, idx, { ShortNameInScoreRole });
 
     return;
+}
+
+void PartInstrumentListModel::setMarkedForRemoval(int row, bool marked)
+{
+    if (row < 0 || row >= static_cast<int>(m_rows.size()))
+    {
+        return;
+    }
+
+    if (m_rows[static_cast<size_t>(row)].markedForRemoval == marked)
+    {
+        return;
+    }
+
+    m_rows[static_cast<size_t>(row)].markedForRemoval = marked;
+
+    const QModelIndex idx = index(row);
+    emit dataChanged(idx, idx, { MarkedForRemovalRole });
+
+    //! The survivor count moved -> re-evaluate the >=1-survivor guard bound in the Instrument Names tab.
+    emit nonRemovedCountChanged();
+
+    return;
+}
+
+int32_t PartInstrumentListModel::markedForRemovalCount() const
+{
+    int32_t n = 0;
+    for (const PartInstrumentRow& r : m_rows)
+    {
+        if (r.markedForRemoval)
+        {
+            ++n;
+        }
+    }
+
+    return n;
+}
+
+int PartInstrumentListModel::nonRemovedCount() const
+{
+    return static_cast<int>(m_rows.size()) - static_cast<int>(markedForRemovalCount());
 }
 
 const PartInstrumentRow* PartInstrumentListModel::rowAt(int32_t row) const

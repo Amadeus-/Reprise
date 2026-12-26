@@ -73,6 +73,12 @@ class ImportConfirmModel : public QObject, public muse::Contextable, public muse
     Q_PROPERTY(bool textDropped MEMBER m_textDropped NOTIFY loaded)
     Q_PROPERTY(bool genericParts MEMBER m_genericParts NOTIFY loaded)
 
+    //! 0.27.0 OVER-SPLIT SUSPICION: true when the just-imported score has at least one rest-only (empty) part AND >=2 parts --
+    //! the signature of Audiveris reading more parts than the original has (music split across staves). Drives the Instrument
+    //! Names tab's over-split banner (gated to that tab in QML), which points the user at the per-row Remove control. Computed
+    //! once in load() off the per-part content flags. Read-only to QML.
+    Q_PROPERTY(bool overSplitSuspected MEMBER m_overSplitSuspected NOTIFY loaded)
+
     //! Editable basics -- each MEMBER-backed + two-way: the dialog binds its control's value to the property and writes the
     //! edited value straight back (the model is the single source of truth for what the user confirmed). COMMON tab:
     Q_PROPERTY(QString title MEMBER m_title NOTIFY titleChanged)
@@ -281,6 +287,9 @@ private:
     bool m_multiMovement = false;
     bool m_textDropped = false;
     bool m_genericParts = false;
+
+    //! 0.27.0: the over-split suspicion flag (>=1 empty part AND >=2 parts), computed in load() -- see the Q_PROPERTY above.
+    bool m_overSplitSuspected = false;
 
     //! The as-LOADED (detected) values, snapshotted at the end of load(). applyEditsToScore() compares the live property
     //! values against these to apply only the fields the user actually changed.
