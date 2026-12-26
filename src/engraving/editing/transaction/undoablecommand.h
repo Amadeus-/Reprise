@@ -49,6 +49,8 @@ enum class CommandType : signed char {
     AddSystemObjectStaff,
     RemoveSystemObjectStaff,
     SortStaves,
+    // Reprise §8 divergence (re-check on +Update): Reprise (0.29.0) grand-staff group/split re-parent command type.
+    ChangeStaffPart,
     ChangeStaff,
     ChangeStaffType,
     AddStaveSharingChange,

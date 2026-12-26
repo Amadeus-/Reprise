@@ -383,6 +383,16 @@ ByteArray serializeImportConfirm(const reprise::ImportConfirmState& state)
             o.set("nameInScore", pc.nameInScore);
             o.set("shortName", pc.shortName);
             o.set("guessState", pc.guessState);
+            //! 0.29.0 BRACKET GROUP/SPLIT: write the deferred-intent fields ONLY when non-default, so an import with no
+            //! grand-staff group/split stays byte-identical to a pre-0.29.0 bundle (an old reader ignores unknown keys).
+            if (pc.groupKey != 0)
+            {
+                o.set("groupKey", pc.groupKey);
+            }
+            if (pc.splitRequested)
+            {
+                o.set("splitRequested", pc.splitRequested);
+            }
             parts << o;
         }
         root.set("parts", parts);
@@ -431,6 +441,9 @@ bool parseImportConfirm(const ByteArray& bytes, reprise::ImportConfirmState& out
             if (o.value("nameInScore").isString())       { pc.nameInScore = o.value("nameInScore").toStdString(); }
             if (o.value("shortName").isString())         { pc.shortName = o.value("shortName").toStdString(); }
             if (o.value("guessState").isNumber())        { pc.guessState = o.value("guessState").toInt(); }
+            //! 0.29.0 BRACKET GROUP/SPLIT: absent on a pre-0.29.0 bundle (and on an import with no group/split) -> defaults.
+            if (o.value("groupKey").isNumber())          { pc.groupKey = o.value("groupKey").toInt(); }
+            if (o.value("splitRequested").isBool())      { pc.splitRequested = o.value("splitRequested").toBool(); }
             out.parts.push_back(std::move(pc));
         }
     }

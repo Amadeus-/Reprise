@@ -92,6 +92,27 @@ struct PartInstrumentRow
     bool isEmpty = false;            // true == no Chord anywhere (rest-only ghost); shows "empty" + is removable with no confirm
     int32_t measuresWithNotes = 0;   // count of measures containing at least one Chord; shows "notes in N measures"
     bool markedForRemoval = false;   // the user's deferred "remove on Save" toggle (reversible until Save)
+
+    //! 0.29.0 BRACKET GROUP/SPLIT. Two deferred intent flags mirroring markedForRemoval (snapshot facts at load, store only
+    //! intent on the row, apply once in applyAndContinue() AFTER the removeItems step as their own undo steps, reversible until
+    //! Save, backstop-guarded in C++). groupKey clusters the rows the user chose to fuse into one braced grand-staff part: 0 ==
+    //! not grouped, >0 == a group id shared by every member (the LOWEST-index member is the grand-staff target). splitRequested
+    //! marks a grand-staff row (nstaves > 1) the user chose to break back into single-staff parts. selectedForGroup is the
+    //! TRANSIENT pre-commit checkbox state (never persisted) used to build the next group; it is cleared the moment groupSelected()
+    //! stamps a groupKey. A row can never be BOTH a group member and a split at once (the setters clear the other).
+    int32_t groupKey = 0;            // 0 == not in a deferred group; >0 == the shared group id (lowest-index member is target)
+    bool splitRequested = false;     // the user's deferred "split this grand staff on Save" toggle (grand-staff rows only)
+    bool selectedForGroup = false;   // transient checkbox selection used to build a group (cleared on groupSelected())
+
+    //! 0.29.0 STAFF-IDENTIFYING INFO. Read ONCE at load() from the master score (never change thereafter) so a user can tell one
+    //! single-staff row from another at a glance -- "Notes in N measures" alone does not differentiate. clefLabel = the compact
+    //! clef family at tick 0, one per staff joined with " + " (e.g. "Treble", or "Treble + Bass" for a grand staff); it renders
+    //! INLINE on the row's content-flag line. firstNoteLabel = the first notated note as measure # + scientific pitch name
+    //! (e.g. "m.2, G4"); pitchRangeLabel = lowest–highest SOUNDING pitch, scientific (e.g. "G3–C5"). The last two are empty when
+    //! the part has no notes. All three, plus recognizedName (the Audiveris-detected name), fill the row's hover tooltip.
+    QString clefLabel;               // compact clef family at tick 0, one per staff ("Treble" / "Treble + Bass"); inline + tooltip
+    QString firstNoteLabel;          // first notated note as "m.N, <pitch>" (scientific); empty when the part has no notes
+    QString pitchRangeLabel;         // lowest–highest sounding pitch, scientific ("G3–C5"); empty when the part has no notes
 };
 
 class PartInstrumentListModel : public QAbstractListModel
@@ -102,6 +123,11 @@ class PartInstrumentListModel : public QAbstractListModel
     //! binds each per-row Remove control's enabled state to (nonRemovedCount > 1), so the LAST surviving part can never be
     //! marked (the C++ side in applyAndContinue backstops this). Re-emitted whenever a row's markedForRemoval flag toggles.
     Q_PROPERTY(int nonRemovedCount READ nonRemovedCount NOTIFY nonRemovedCountChanged)
+
+    //! 0.29.0 BRACKET GROUP: how many rows are currently checkbox-selected to be grouped. The Instrument Names tab binds the
+    //! "Group into grand staff" toolbar action's enabled state to canGroupSelection() (which reads this), and re-reads it on
+    //! this NOTIFY. Re-emitted whenever a row's selectedForGroup toggles (and on setRows, which clears every selection).
+    Q_PROPERTY(int selectedForGroupCount READ selectedForGroupCount NOTIFY selectionChanged)
 
 public:
     explicit PartInstrumentListModel(QObject* parent = nullptr);
@@ -137,7 +163,15 @@ public:
         NStavesRole,                 //! 0.27.0: the part's staff count (grand staff = 2); drives the row content sub-line
         IsEmptyRole,                 //! 0.27.0: true when the part has no notes anywhere (a rest-only over-split ghost)
         MeasuresWithNotesRole,       //! 0.27.0: count of measures containing >=1 Chord ("notes in N measures")
-        MarkedForRemovalRole         //! 0.27.0: the user's deferred "remove on Save" toggle (reversible until Save)
+        MarkedForRemovalRole,        //! 0.27.0: the user's deferred "remove on Save" toggle (reversible until Save)
+        GroupKeyRole,                //! 0.29.0: the deferred group id (0 == not grouped; >0 == member of that group)
+        GroupedRole,                 //! 0.29.0: convenience bool == (groupKey > 0) for the "will be grouped" row state
+        SplitRequestedRole,          //! 0.29.0: the user's deferred "split this grand staff on Save" toggle
+        SelectedForGroupRole,        //! 0.29.0: transient checkbox selection used to build the next group
+        CanSplitRole,                //! 0.29.0: true when the part has >1 staff (a grand staff that can be split)
+        ClefLabelRole,               //! 0.29.0: compact clef family at tick 0, one per staff ("Treble" / "Treble + Bass")
+        FirstNoteLabelRole,          //! 0.29.0: first notated note as "m.N, <pitch>" (scientific); empty when no notes
+        PitchRangeLabelRole          //! 0.29.0: lowest–highest sounding pitch, scientific ("G3–C5"); empty when no notes
     };
 
     int rowCount(const QModelIndex& parent = QModelIndex()) const override;
@@ -179,6 +213,27 @@ public:
     int32_t markedForRemovalCount() const;
     int nonRemovedCount() const;
 
+    //! 0.29.0 BRACKET GROUP/SPLIT (QML intent setters, mirroring setMarkedForRemoval). Each emits the row's dataChanged and
+    //! any affected list-wide NOTIFY, and is a no-op on a bad index / unchanged value.
+    //! setSelectedForGroup toggles a row's transient grouping checkbox (clears a marked/grouped row's selection is caller's job);
+    //! groupSelected stamps the NEXT unused groupKey onto every currently-selected groupable row (>=2 of them) then clears the
+    //! selection; ungroup clears the groupKey from every member of the group the given row belongs to; setSplitRequested toggles
+    //! a grand-staff row's deferred split. A row is never both grouped and split: stamping a group clears splitRequested, and
+    //! requesting a split clears the groupKey + selection. A row marked for removal is never grouped/split.
+    Q_INVOKABLE void setSelectedForGroup(int row, bool selected);
+    Q_INVOKABLE void groupSelected();
+    Q_INVOKABLE void ungroup(int row);
+    Q_INVOKABLE void setSplitRequested(int row, bool requested);
+
+    //! 0.29.0: true when the current checkbox selection is a valid grand-staff group (>=2 rows, each a single-staff, not-
+    //! marked-for-removal, not-already-grouped part). The "Group into grand staff" toolbar action binds enabled to this.
+    Q_INVOKABLE bool canGroupSelection() const;
+
+    //! 0.29.0: selection/intent bookkeeping read by applyAndContinue() + the QML guard. selectedForGroupCount drives the
+    //! Q_PROPERTY above; the others are read by the dialog model when resolving the deferred intents on Save.
+    int selectedForGroupCount() const;
+    int32_t splitRequestedCount() const;
+
     //! Read-only row access for ImportConfirmModel::applyEditsToScore() (the apply pass) and chooseInstrument() (building the
     //! picker key). rowAt returns nullptr for an out-of-range index.
     const std::vector<PartInstrumentRow>& rows() const { return m_rows; }
@@ -189,6 +244,10 @@ public:
 signals:
     //! 0.27.0: fired whenever a row's markedForRemoval toggles (and on setRows), so the QML >=1-survivor guard re-binds.
     void nonRemovedCountChanged();
+
+    //! 0.29.0: fired whenever the grouping checkbox selection changes (and on setRows / groupSelected), so the QML
+    //! "Group into grand staff" toolbar action re-evaluates canGroupSelection().
+    void selectionChanged();
 
 private:
     //! The F2 badge words for a guess state (localised).

@@ -58,6 +58,13 @@ struct PartInstrumentConfirm {
     std::string nameInScore;
     std::string shortName;
     int guessState = 0;         //! 0=Confident 1=Unmatched 2=UserPicked
+
+    //! 0.29.0 BRACKET GROUP/SPLIT: the deferred grand-staff intent the user confirmed on this row, persisted for provenance.
+    //! groupKey (0 == not grouped; >0 == a group id shared by its members) and splitRequested are ALREADY applied to the
+    //! embedded score on Save (the structure changed), so load() does NOT re-apply them -- the reopened score reflects them
+    //! directly (a grand staff reads back as nstaves > 1). Kept so the record round-trips and a future reopen can show intent.
+    int groupKey = 0;
+    bool splitRequested = false;
 };
 
 struct ImportConfirmState {

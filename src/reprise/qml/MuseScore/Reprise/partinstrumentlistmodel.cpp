@@ -147,6 +147,22 @@ QVariant PartInstrumentListModel::data(const QModelIndex& index, int role) const
         return r.measuresWithNotes;
     case MarkedForRemovalRole:
         return r.markedForRemoval;
+    case GroupKeyRole:
+        return r.groupKey;
+    case GroupedRole:
+        return r.groupKey > 0;
+    case SplitRequestedRole:
+        return r.splitRequested;
+    case SelectedForGroupRole:
+        return r.selectedForGroup;
+    case CanSplitRole:
+        return r.nstaves > 1;
+    case ClefLabelRole:
+        return r.clefLabel;
+    case FirstNoteLabelRole:
+        return r.firstNoteLabel;
+    case PitchRangeLabelRole:
+        return r.pitchRangeLabel;
     default:
         return QVariant();
     }
@@ -172,7 +188,15 @@ QHash<int, QByteArray> PartInstrumentListModel::roleNames() const
         { NStavesRole, "nstaves" },
         { IsEmptyRole, "isEmpty" },
         { MeasuresWithNotesRole, "measuresWithNotes" },
-        { MarkedForRemovalRole, "markedForRemoval" }
+        { MarkedForRemovalRole, "markedForRemoval" },
+        { GroupKeyRole, "groupKey" },
+        { GroupedRole, "grouped" },
+        { SplitRequestedRole, "splitRequested" },
+        { SelectedForGroupRole, "selectedForGroup" },
+        { CanSplitRole, "canSplit" },
+        { ClefLabelRole, "clefLabel" },
+        { FirstNoteLabelRole, "firstNoteLabel" },
+        { PitchRangeLabelRole, "pitchRangeLabel" }
     };
 }
 
@@ -309,6 +333,9 @@ void PartInstrumentListModel::setRows(std::vector<PartInstrumentRow> rows)
 
     //! 0.27.0: a fresh row set resets every markedForRemoval flag -> the survivor count changed; re-bind the QML guard.
     emit nonRemovedCountChanged();
+
+    //! 0.29.0: a fresh row set also clears every grouping selection -> re-evaluate the "Group into grand staff" guard.
+    emit selectionChanged();
 
     return;
 }
@@ -451,4 +478,188 @@ const PartInstrumentRow* PartInstrumentListModel::rowAt(int32_t row) const
     }
 
     return &m_rows[static_cast<size_t>(row)];
+}
+
+void PartInstrumentListModel::setSelectedForGroup(int row, bool selected)
+{
+    if (row < 0 || row >= static_cast<int>(m_rows.size()))
+    {
+        return;
+    }
+
+    if (m_rows[static_cast<size_t>(row)].selectedForGroup == selected)
+    {
+        return;
+    }
+
+    m_rows[static_cast<size_t>(row)].selectedForGroup = selected;
+
+    const QModelIndex idx = index(row);
+    emit dataChanged(idx, idx, { SelectedForGroupRole });
+
+    //! The selection moved -> the "Group into grand staff" toolbar action re-evaluates canGroupSelection().
+    emit selectionChanged();
+
+    return;
+}
+
+void PartInstrumentListModel::groupSelected()
+{
+    //! Only stamp a group when the current selection is a valid grand-staff group (>=2 single-staff, un-grouped,
+    //! not-marked-for-removal rows). The C++ backstop here mirrors the QML-disabled toolbar action.
+    if (!canGroupSelection())
+    {
+        return;
+    }
+
+    //! The next group id = one past the highest existing key, so a second group never collides with the first.
+    int32_t nextKey = 0;
+    for (const PartInstrumentRow& r : m_rows)
+    {
+        nextKey = std::max(nextKey, r.groupKey);
+    }
+    ++nextKey;
+
+    for (size_t i = 0; i < m_rows.size(); ++i)
+    {
+        PartInstrumentRow& r = m_rows[i];
+        if (!r.selectedForGroup)
+        {
+            continue;
+        }
+
+        r.groupKey = nextKey;
+        r.selectedForGroup = false;
+        r.splitRequested = false;   //! a grouped row is never also a split
+
+        const QModelIndex idx = index(static_cast<int>(i));
+        emit dataChanged(idx, idx, { GroupKeyRole, GroupedRole, SelectedForGroupRole, SplitRequestedRole });
+    }
+
+    emit selectionChanged();
+
+    return;
+}
+
+void PartInstrumentListModel::ungroup(int row)
+{
+    if (row < 0 || row >= static_cast<int>(m_rows.size()))
+    {
+        return;
+    }
+
+    const int32_t key = m_rows[static_cast<size_t>(row)].groupKey;
+    if (key == 0)
+    {
+        return;
+    }
+
+    //! Clear the key from every member of this group so the whole cluster reverts to independent single-staff parts.
+    for (size_t i = 0; i < m_rows.size(); ++i)
+    {
+        if (m_rows[i].groupKey != key)
+        {
+            continue;
+        }
+
+        m_rows[i].groupKey = 0;
+
+        const QModelIndex idx = index(static_cast<int>(i));
+        emit dataChanged(idx, idx, { GroupKeyRole, GroupedRole });
+    }
+
+    return;
+}
+
+void PartInstrumentListModel::setSplitRequested(int row, bool requested)
+{
+    if (row < 0 || row >= static_cast<int>(m_rows.size()))
+    {
+        return;
+    }
+
+    PartInstrumentRow& r = m_rows[static_cast<size_t>(row)];
+
+    //! Only a grand-staff row (nstaves > 1) can be split; silently ignore the request on a single-staff part.
+    if (requested && r.nstaves <= 1)
+    {
+        return;
+    }
+
+    if (r.splitRequested == requested)
+    {
+        return;
+    }
+
+    r.splitRequested = requested;
+
+    QVector<int> roles = { SplitRequestedRole };
+
+    //! A split row is never also a group member or selected for grouping.
+    if (requested && (r.groupKey != 0 || r.selectedForGroup))
+    {
+        r.groupKey = 0;
+        r.selectedForGroup = false;
+        roles << GroupKeyRole << GroupedRole << SelectedForGroupRole;
+    }
+
+    const QModelIndex idx = index(row);
+    emit dataChanged(idx, idx, roles);
+
+    if (roles.contains(SelectedForGroupRole))
+    {
+        emit selectionChanged();
+    }
+
+    return;
+}
+
+bool PartInstrumentListModel::canGroupSelection() const
+{
+    int32_t selected = 0;
+    for (const PartInstrumentRow& r : m_rows)
+    {
+        if (!r.selectedForGroup)
+        {
+            continue;
+        }
+
+        //! Every selected row must be a clean, single-staff, un-grouped, surviving part -- otherwise the group is invalid.
+        if (r.nstaves != 1 || r.markedForRemoval || r.groupKey != 0)
+        {
+            return false;
+        }
+
+        ++selected;
+    }
+
+    return selected >= 2;
+}
+
+int PartInstrumentListModel::selectedForGroupCount() const
+{
+    int n = 0;
+    for (const PartInstrumentRow& r : m_rows)
+    {
+        if (r.selectedForGroup)
+        {
+            ++n;
+        }
+    }
+
+    return n;
+}
+
+int32_t PartInstrumentListModel::splitRequestedCount() const
+{
+    int32_t n = 0;
+    for (const PartInstrumentRow& r : m_rows)
+    {
+        if (r.splitRequested)
+        {
+            ++n;
+        }
+    }
+
+    return n;
 }
