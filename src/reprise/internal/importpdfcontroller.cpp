@@ -23,7 +23,10 @@
 #include "importpdfcontroller.h"
 
 #include <cstdint>
+#include <cmath>
+#include <algorithm>
 #include <set>
+#include <vector>
 
 #include <QAbstractItemModel>
 #include <QByteArray>
@@ -37,6 +40,7 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QImageReader>
+#include <QPainter>
 #include <QScreen>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -52,6 +56,9 @@
 #include <QVariant>
 #include <QVariantMap>
 #include <QWindow>
+
+#include <QtPdf/QPdfDocument>
+#include <QtPdf/QPdfDocumentRenderOptions>
 
 #include "global/translation.h"
 #include "global/log.h"
@@ -620,6 +627,357 @@ static int readImageDpi(const QByteArray& d, const std::string& suffix)
 
     return 0;
 }
+
+//! ============================================================================================================
+//! [edgecrop] pre-flight edge-crop CALIBRATION (0.31.0 STEP 1 -- DEV / LOG-ONLY). The forthcoming "scan looks cropped at
+//! the margin" pre-flight warning needs per-edge metrics that cleanly separate a scan whose systems were sliced at the
+//! page edge from a clean scan with whitespace margins. This pass computes those metrics on the NATIVE source (before
+//! AudiverisRunner's 100px pad adds a white border that would mask the crop) and LOGS them -- NO banner, NO UriQuery, NO
+//! behaviour change. The thresholds are tuned from the logged numbers before any banner is wired in STEP 2.
+//! ============================================================================================================
+
+//! Same ink threshold the deskew pass binarizes at (kInkThreshold in audiverisrunner.cpp): on a white-paper scan
+//! background is ~255 and ink ~0, so gray < 140 is "ink". Kept in sync so the crop metrics see the same ink the engine does.
+static constexpr uint8_t kEdgeCropInkThreshold = 140;
+
+//! Outer STRIP width (px) for borderStripInk -- the very edge, where a sliced system leaves a near-solid line of ink.
+static constexpr int32_t kEdgeCropStripPx = 3;
+
+//! Outer BAND depth as a FRACTION of the relevant page dimension (2% of width for L/R, 2% of height for T/B), so the band
+//! scales with resolution instead of being a fixed pixel count.
+static constexpr double kEdgeCropBandFrac = 0.02;
+
+//! Low probe DPI for the PDF raster -- a letter page is ~1275x1650 at 150 dpi, cheap to render yet ample for an edge measure.
+static constexpr int32_t kEdgeCropProbeDpi = 150;
+
+//! Long-side cap for an image raster, so a huge scan is downscaled before the (cheap) edge scan.
+static constexpr int32_t kEdgeCropMaxLongSide = 1500;
+
+//! Per-edge metrics for one sampled page. Edge index: 0=left, 1=right, 2=top, 3=bottom.
+struct EdgeCropMetrics
+{
+    double borderStripInk[4] = { 0.0, 0.0, 0.0, 0.0 };   //!< ink fraction in the outer ~3px strip of the edge
+    double bandDensity[4] = { 0.0, 0.0, 0.0, 0.0 };      //!< ink fraction in the outer ~2%-of-dim band of the edge
+    double distributedExtent[4] = { 0.0, 0.0, 0.0, 0.0 };//!< fraction of the edge length the band ink is spread across
+    double pageInk = 0.0;                                //!< whole-page ink fraction (dark-scan guard)
+    double interiorInk = 0.0;                            //!< ink fraction in the interior (all bands excluded)
+    bool valid = false;
+};
+
+//! Binarize a grayscale page at kEdgeCropInkThreshold and compute the per-edge crop metrics in one pass. The input may be
+//! any format; it is converted to Format_Grayscale8 first (callers pass a white-flattened raster so ink reads dark).
+static EdgeCropMetrics computeEdgeCropMetrics(const QImage& grayIn)
+{
+    EdgeCropMetrics m;
+
+    QImage gray = grayIn;
+    if (gray.isNull())
+    {
+        return m;
+    }
+    if (gray.format() != QImage::Format_Grayscale8)
+    {
+        gray = gray.convertToFormat(QImage::Format_Grayscale8);
+    }
+
+    const int32_t w = gray.width();
+    const int32_t h = gray.height();
+    if (w < 8 || h < 8)
+    {
+        return m;
+    }
+
+    const uint8_t thr = kEdgeCropInkThreshold;
+
+    //! Band depths (>=1 px) as a fraction of the relevant dimension; strip never exceeds the smaller dimension.
+    const int32_t bandLR = std::max<int32_t>(1, static_cast<int32_t>(std::lround(kEdgeCropBandFrac * w)));
+    const int32_t bandTB = std::max<int32_t>(1, static_cast<int32_t>(std::lround(kEdgeCropBandFrac * h)));
+    const int32_t strip = std::max<int32_t>(1, std::min<int32_t>(kEdgeCropStripPx, std::min(w, h)));
+
+    //! Interior rectangle = everything with ALL four bands removed; its ink is the baseline the band densities compare to.
+    const int32_t inRowLo = bandTB;
+    const int32_t inRowHi = h - bandTB;
+    const int32_t inColLo = bandLR;
+    const int32_t inColHi = w - bandLR;
+
+    int64_t pageInk = 0;
+    int64_t interiorInk = 0;
+    int64_t stripInk[4] = { 0, 0, 0, 0 };
+    int64_t bandInk[4] = { 0, 0, 0, 0 };
+
+    //! Occupancy of the band along the edge: for L/R the edge axis is the HEIGHT (count rows that hold any band ink); for
+    //! T/B it is the WIDTH (count columns). distributedExtent = occupied / edge-length tells a line of sliced systems
+    //! (spread over most of the edge) from a single corner blob (a tiny fraction).
+    std::vector<uint8_t> leftRow(static_cast<size_t>(h), 0);
+    std::vector<uint8_t> rightRow(static_cast<size_t>(h), 0);
+    std::vector<uint8_t> topCol(static_cast<size_t>(w), 0);
+    std::vector<uint8_t> botCol(static_cast<size_t>(w), 0);
+
+    for (int32_t y = 0; y < h; ++y)
+    {
+        const uint8_t* line = gray.constScanLine(y);
+        const bool topBand = y < bandTB;
+        const bool botBand = y >= h - bandTB;
+        const bool topStrip = y < strip;
+        const bool botStrip = y >= h - strip;
+        const bool interiorRow = (y >= inRowLo && y < inRowHi);
+        for (int32_t x = 0; x < w; ++x)
+        {
+            if (line[x] >= thr)
+            {
+                continue;
+            }
+
+            ++pageInk;
+
+            if (x < bandLR)
+            {
+                ++bandInk[0];
+                leftRow[static_cast<size_t>(y)] = 1;
+                if (x < strip)
+                {
+                    ++stripInk[0];
+                }
+            }
+            if (x >= w - bandLR)
+            {
+                ++bandInk[1];
+                rightRow[static_cast<size_t>(y)] = 1;
+                if (x >= w - strip)
+                {
+                    ++stripInk[1];
+                }
+            }
+            if (topBand)
+            {
+                ++bandInk[2];
+                topCol[static_cast<size_t>(x)] = 1;
+                if (topStrip)
+                {
+                    ++stripInk[2];
+                }
+            }
+            if (botBand)
+            {
+                ++bandInk[3];
+                botCol[static_cast<size_t>(x)] = 1;
+                if (botStrip)
+                {
+                    ++stripInk[3];
+                }
+            }
+
+            if (interiorRow && x >= inColLo && x < inColHi)
+            {
+                ++interiorInk;
+            }
+        }
+    }
+
+    const double stripAreaLR = static_cast<double>(strip) * static_cast<double>(h);
+    const double stripAreaTB = static_cast<double>(strip) * static_cast<double>(w);
+    const double bandAreaLR = static_cast<double>(bandLR) * static_cast<double>(h);
+    const double bandAreaTB = static_cast<double>(bandTB) * static_cast<double>(w);
+
+    m.borderStripInk[0] = stripAreaLR > 0.0 ? static_cast<double>(stripInk[0]) / stripAreaLR : 0.0;
+    m.borderStripInk[1] = stripAreaLR > 0.0 ? static_cast<double>(stripInk[1]) / stripAreaLR : 0.0;
+    m.borderStripInk[2] = stripAreaTB > 0.0 ? static_cast<double>(stripInk[2]) / stripAreaTB : 0.0;
+    m.borderStripInk[3] = stripAreaTB > 0.0 ? static_cast<double>(stripInk[3]) / stripAreaTB : 0.0;
+
+    m.bandDensity[0] = bandAreaLR > 0.0 ? static_cast<double>(bandInk[0]) / bandAreaLR : 0.0;
+    m.bandDensity[1] = bandAreaLR > 0.0 ? static_cast<double>(bandInk[1]) / bandAreaLR : 0.0;
+    m.bandDensity[2] = bandAreaTB > 0.0 ? static_cast<double>(bandInk[2]) / bandAreaTB : 0.0;
+    m.bandDensity[3] = bandAreaTB > 0.0 ? static_cast<double>(bandInk[3]) / bandAreaTB : 0.0;
+
+    int64_t leftRows = 0;
+    int64_t rightRows = 0;
+    for (int32_t y = 0; y < h; ++y)
+    {
+        leftRows += leftRow[static_cast<size_t>(y)];
+        rightRows += rightRow[static_cast<size_t>(y)];
+    }
+    int64_t topCols = 0;
+    int64_t botCols = 0;
+    for (int32_t x = 0; x < w; ++x)
+    {
+        topCols += topCol[static_cast<size_t>(x)];
+        botCols += botCol[static_cast<size_t>(x)];
+    }
+
+    m.distributedExtent[0] = static_cast<double>(leftRows) / static_cast<double>(h);
+    m.distributedExtent[1] = static_cast<double>(rightRows) / static_cast<double>(h);
+    m.distributedExtent[2] = static_cast<double>(topCols) / static_cast<double>(w);
+    m.distributedExtent[3] = static_cast<double>(botCols) / static_cast<double>(w);
+
+    m.pageInk = static_cast<double>(pageInk) / (static_cast<double>(w) * static_cast<double>(h));
+
+    const double interiorArea = static_cast<double>(std::max(0, inColHi - inColLo))
+                                * static_cast<double>(std::max(0, inRowHi - inRowLo));
+    m.interiorInk = interiorArea > 0.0 ? static_cast<double>(interiorInk) / interiorArea : 0.0;
+
+    m.valid = true;
+
+    return m;
+}
+
+//! Flatten a (possibly ARGB, possibly transparent-black) raster onto an opaque WHITE canvas and return Grayscale8 -- the
+//! exact pattern detectSkewAngle uses, so a QtPdf page render (content in the alpha channel, RGB 0) reads as black ink on
+//! white instead of collapsing to black. A plain image source (no alpha) is unaffected.
+static QImage flattenToGrayWhite(const QImage& src)
+{
+    if (src.isNull())
+    {
+        return QImage();
+    }
+
+    QImage flat(src.size(), QImage::Format_RGB32);
+    flat.fill(Qt::white);
+    QPainter painter(&flat);
+    painter.drawImage(0, 0, src);
+    painter.end();
+
+    return flat.convertToFormat(QImage::Format_Grayscale8);
+}
+
+//! Pick the {first, middle, last} sampled indices for a count, unique and in order, capped at 3.
+static std::vector<int32_t> sampleIndices(int32_t count)
+{
+    std::vector<int32_t> out;
+    if (count < 1)
+    {
+        return out;
+    }
+
+    out.push_back(0);
+    if (count >= 3)
+    {
+        out.push_back(count / 2);
+    }
+    if (count >= 2)
+    {
+        out.push_back(count - 1);
+    }
+
+    return out;
+}
+
+//! Format + emit one [edgecrop] line for a sampled page's metrics (or a skip note when the raster was unavailable).
+static void logEdgeCropLine(const QString& baseName, int32_t pageNum, const QImage& gray)
+{
+    if (gray.isNull() || gray.width() < 8 || gray.height() < 8)
+    {
+        LOGI() << "[edgecrop] " << baseName << " p" << pageNum << " (raster unavailable -- skipped)";
+
+        return;
+    }
+
+    const EdgeCropMetrics m = computeEdgeCropMetrics(gray);
+    const QString line = QString::asprintf(
+        "p%d %dx%d L:border=%.4f band=%.4f ext=%.3f | R:border=%.4f band=%.4f ext=%.3f | "
+        "T:border=%.4f band=%.4f ext=%.3f | B:border=%.4f band=%.4f ext=%.3f pageInk=%.4f interiorInk=%.4f",
+        pageNum, gray.width(), gray.height(),
+        m.borderStripInk[0], m.bandDensity[0], m.distributedExtent[0],
+        m.borderStripInk[1], m.bandDensity[1], m.distributedExtent[1],
+        m.borderStripInk[2], m.bandDensity[2], m.distributedExtent[2],
+        m.borderStripInk[3], m.bandDensity[3], m.distributedExtent[3],
+        m.pageInk, m.interiorInk);
+
+    LOGI() << "[edgecrop] " << baseName << " " << line;
+}
+
+//! Entry point: obtain a cheap grayscale raster for the {first, middle, last} sampled pages of the NATIVE source and LOG
+//! the per-edge crop metrics. PDF via QPdfDocument::render at kEdgeCropProbeDpi; image via QImageReader with the long side
+//! capped at kEdgeCropMaxLongSide. LOG-ONLY -- it never alters the import.
+static void logEdgeCropMetrics(const muse::io::path_t& path, bool isImage)
+{
+    const QString file = path.toQString();
+    const QString baseName = QFileInfo(file).fileName();
+
+    if (!isImage)
+    {
+        QPdfDocument doc;
+        if (doc.load(file) != QPdfDocument::Error::None || doc.status() != QPdfDocument::Status::Ready)
+        {
+            LOGI() << "[edgecrop] " << baseName << " (PDF load failed -- skipped)";
+
+            return;
+        }
+
+        const int32_t pageCount = doc.pageCount();
+        if (pageCount < 1)
+        {
+            LOGI() << "[edgecrop] " << baseName << " (PDF reports no pages -- skipped)";
+
+            return;
+        }
+
+        QPdfDocumentRenderOptions options;
+        options.setRenderFlags(QPdfDocumentRenderOptions::RenderFlag::Grayscale
+                               | QPdfDocumentRenderOptions::RenderFlag::TextAliased
+                               | QPdfDocumentRenderOptions::RenderFlag::ImageAliased
+                               | QPdfDocumentRenderOptions::RenderFlag::PathAliased);
+
+        for (int32_t page : sampleIndices(pageCount))
+        {
+            const QSizeF pts = doc.pagePointSize(page);
+            const QSize px(static_cast<int32_t>(std::lround(pts.width() * static_cast<double>(kEdgeCropProbeDpi) / 72.0)),
+                           static_cast<int32_t>(std::lround(pts.height() * static_cast<double>(kEdgeCropProbeDpi) / 72.0)));
+            const QImage rendered = doc.render(page, px, options);
+            logEdgeCropLine(baseName, page, flattenToGrayWhite(rendered));
+        }
+
+        return;
+    }   // end PDF branch
+
+    //! Image: count frames (QImageReader), sample {first, middle, last}. A fresh reader per frame (setScaledSize must be
+    //! set before read, and a reader is single-shot once read). Long side capped to kEdgeCropMaxLongSide via setScaledSize.
+    int32_t frames = 0;
+    {
+        QImageReader counter(file);
+        frames = counter.imageCount();
+    }
+    if (frames < 1)
+    {
+        frames = 1;
+    }
+
+    for (int32_t fi : sampleIndices(frames))
+    {
+        QImageReader reader(file);
+        if (fi > 0)
+        {
+            //! Multi-frame: position to the frame (jumpToImage is unreliable for frame 0 in Qt6, hence the fi>0 guard --
+            //! frame 0 is read directly by read() below).
+            reader.jumpToImage(fi);
+        }
+
+        const QSize sz = reader.size();
+        if (sz.isValid())
+        {
+            const int32_t longSide = std::max(sz.width(), sz.height());
+            if (longSide > kEdgeCropMaxLongSide)
+            {
+                if (sz.width() >= sz.height())
+                {
+                    const int32_t sh = std::max<int32_t>(1, static_cast<int32_t>(std::lround(
+                        static_cast<double>(sz.height()) * static_cast<double>(kEdgeCropMaxLongSide) / static_cast<double>(sz.width()))));
+                    reader.setScaledSize(QSize(kEdgeCropMaxLongSide, sh));
+                }
+                else
+                {
+                    const int32_t sw = std::max<int32_t>(1, static_cast<int32_t>(std::lround(
+                        static_cast<double>(sz.width()) * static_cast<double>(kEdgeCropMaxLongSide) / static_cast<double>(sz.height()))));
+                    reader.setScaledSize(QSize(sw, kEdgeCropMaxLongSide));
+                }
+            }
+        }
+
+        const QImage img = reader.read();
+        logEdgeCropLine(baseName, fi, flattenToGrayWhite(img));
+    }
+
+    return;
+}
 }
 
 void ImportPdfController::init()
@@ -849,6 +1207,10 @@ muse::Ret ImportPdfController::importPdf(const muse::rcommand::Params& params)
         //! for an image, or pdfPageCount / confident / willShowPageRange for a PDF. The return value is unused here.
         inspectImage(pdfPath, io::suffix(pdfPath) != "pdf");
 
+        //! [edgecrop] STEP 1 (DEV / LOG-ONLY): compute + log the per-edge crop metrics on the native source (before the
+        //! Audiveris pad). No banner / behaviour change -- calibration only. Fires on the headless/MCP path too.
+        logEdgeCropMetrics(pdfPath, io::suffix(pdfPath) != "pdf");
+
         std::string pages = params.at("pages").toString();
         if (pages.empty())
         {
@@ -974,6 +1336,10 @@ muse::Ret ImportPdfController::importPdf(const muse::rcommand::Params& params)
     //! multi-page PDF needs the page range, but a single image and a confidently-single-page PDF do not. inspectImage
     //! returns the final showPageRange decision plus the image's native resolution for the single-image info line.
     const ImageInfo imageInfo = inspectImage(pdfPath, isImage);
+
+    //! [edgecrop] STEP 1 (DEV / LOG-ONLY): compute + log the per-edge crop metrics on the native source (before the
+    //! Audiveris pad). No banner / behaviour change -- calibration only. Fires on the interactive path as well.
+    logEdgeCropMetrics(pdfPath, isImage);
 
     //! Intake dialog: page range (free-form) + a Faster/Standard/Best quality tier. Cancel discards the import. The
     //! controller passes the already-decided showPageRange (single source of truth) plus the image resolution so the
