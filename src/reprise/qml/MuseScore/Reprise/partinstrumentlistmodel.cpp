@@ -337,6 +337,9 @@ void PartInstrumentListModel::setRows(std::vector<PartInstrumentRow> rows)
     //! 0.29.0: a fresh row set also clears every grouping selection -> re-evaluate the "Group into grand staff" guard.
     emit selectionChanged();
 
+    //! 0.30.2: a fresh row set changes the single-staff candidate tally -> re-bind the group hint + checkbox visibility.
+    emit groupableSingleStaffCountChanged();
+
     return;
 }
 
@@ -448,6 +451,9 @@ void PartInstrumentListModel::setMarkedForRemoval(int row, bool marked)
     //! The survivor count moved -> re-evaluate the >=1-survivor guard bound in the Instrument Names tab.
     emit nonRemovedCountChanged();
 
+    //! 0.30.2: marking/unmarking a part changes the single-staff candidate tally -> re-bind the group hint + checkboxes.
+    emit groupableSingleStaffCountChanged();
+
     return;
 }
 
@@ -538,6 +544,9 @@ void PartInstrumentListModel::groupSelected()
 
     emit selectionChanged();
 
+    //! 0.30.2: the grouped rows left the single-staff candidate pool (groupKey > 0 now) -> re-bind the hint + checkboxes.
+    emit groupableSingleStaffCountChanged();
+
     return;
 }
 
@@ -567,6 +576,9 @@ void PartInstrumentListModel::ungroup(int row)
         const QModelIndex idx = index(static_cast<int>(i));
         emit dataChanged(idx, idx, { GroupKeyRole, GroupedRole });
     }
+
+    //! 0.30.2: ungrouped rows return to the single-staff candidate pool (groupKey == 0 again) -> re-bind the hint + checkboxes.
+    emit groupableSingleStaffCountChanged();
 
     return;
 }
@@ -610,6 +622,9 @@ void PartInstrumentListModel::setSplitRequested(int row, bool requested)
     {
         emit selectionChanged();
     }
+
+    //! 0.30.2: toggling split (and the groupKey clear it may trigger) changes the single-staff candidate tally -> re-bind.
+    emit groupableSingleStaffCountChanged();
 
     return;
 }
@@ -656,6 +671,28 @@ int32_t PartInstrumentListModel::splitRequestedCount() const
     for (const PartInstrumentRow& r : m_rows)
     {
         if (r.splitRequested)
+        {
+            ++n;
+        }
+    }
+
+    return n;
+}
+
+bool PartInstrumentListModel::isGroupCandidate(const PartInstrumentRow& r)
+{
+    //! A single-staff part that is not marked for removal, not already grouped and not set to split -- i.e. a row that shows
+    //! its group checkbox. MUST match the checkbox `visible:` in ImportConfirmDialog.qml.
+
+    return r.nstaves == 1 && !r.markedForRemoval && r.groupKey == 0 && !r.splitRequested;
+}
+
+int PartInstrumentListModel::groupableSingleStaffCount() const
+{
+    int n = 0;
+    for (const PartInstrumentRow& r : m_rows)
+    {
+        if (isGroupCandidate(r))
         {
             ++n;
         }

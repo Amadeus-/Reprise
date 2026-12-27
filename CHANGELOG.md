@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.30.2] — 2026-12-27
+
+### Fixed
+- **The "group into grand staff" hint and the per-part group checkboxes on the Instrument Names tab are now hidden when fewer than two single-staff parts are available to group.** Previously, a scan with only one single-staff part (for example a keyboard grand staff plus a single pedal line) still showed the "tick two or more single-staff parts" hint and a group checkbox on the lone part, even though there was nothing to group it with. The hint and checkboxes now appear only when at least two single-staff parts can actually be joined.
+
 ## [0.30.1] — 2026-12-27
 
 ### Added
