@@ -21,6 +21,8 @@
  */
 #include "notationparts.h"
 
+#include <unordered_set>
+
 #include "types/translatablestring.h"
 
 #include "engraving/dom/instrument.h"
@@ -530,6 +532,66 @@ void NotationParts::reorderStaves(const IDList& staffIds)
     transaction(TranslatableString("undoableAction", "Move staves"), [&](engraving::Transaction& tx) {
         EditPart::reorderStaves(tx, score(), orderedStaves);
     });
+}
+
+// Reprise §8 divergence (re-check on +Update): whole-feature addition, no upstream counterpart.
+// Reprise (0.29.0): group the given single-staff parts (adjacent or not) into one braced grand-staff part, one undo step.
+void NotationParts::groupPartsIntoGrandStaff(const IDList& partIds)
+{
+    TRACEFUNC;
+
+    // Resolve in the given order (the first becomes the grand staff). The engine brings them globally adjacent itself.
+    const std::vector<Part*> partsToGroup = parts(partIds);
+    if (partsToGroup.size() < 2) {
+        return;
+    }
+
+    endInteractionWithScore();
+    transaction(TranslatableString("undoableAction", "Group into grand staff"), [&](engraving::Transaction& tx) {
+        EditPart::groupStavesIntoGrandStaff(tx, score(), partsToGroup);
+    });
+
+    // The source parts are gone and the target's staff set grew; refresh the live part/staff lists.
+    m_partChangedNotifier.changed();
+}
+
+// Reprise §8 divergence (re-check on +Update): whole-feature addition, no upstream counterpart.
+// Reprise (0.29.0): split a grand-staff part back into single-staff parts (one per staff), one undo step.
+void NotationParts::splitGrandStaffPart(const ID& partId)
+{
+    TRACEFUNC;
+
+    Part* part = score()->partById(partId);
+    if (!part || part->nstaves() < 2) {
+        return;
+    }
+
+    endInteractionWithScore();
+    transaction(TranslatableString("undoableAction", "Split grand staff"), [&](engraving::Transaction& tx) {
+        EditPart::splitGrandStaffPart(tx, score(), part);
+    });
+
+    m_partChangedNotifier.changed();
+}
+
+bool NotationParts::canGroupParts(const IDList& partIds) const
+{
+    std::unordered_set<const Part*> seen;
+    size_t resolvable = 0;
+    for (const ID& partId : partIds) {
+        const Part* part = score() ? score()->partById(partId) : nullptr;
+        if (part && seen.insert(part).second) {
+            ++resolvable;
+        }
+    }
+
+    return resolvable >= 2;
+}
+
+bool NotationParts::canSplitPart(const ID& partId) const
+{
+    const Part* part = score() ? score()->partById(partId) : nullptr;
+    return part && part->nstaves() > 1;
 }
 
 bool NotationParts::appendStaff(Staff* staff, const ID& destinationPartId)

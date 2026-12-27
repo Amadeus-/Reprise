@@ -79,6 +79,12 @@ public:
     bool setPartsLayout(const PartsLayout& layout) override;
     void reorderStaves(const muse::IDList& staffIds) override;
 
+    // Reprise §8 divergence (re-check on +Update): Reprise (0.29.0) grand-staff group/split exposure.
+    void groupPartsIntoGrandStaff(const muse::IDList& partIds) override;
+    void splitGrandStaffPart(const muse::ID& partId) override;
+    bool canGroupParts(const muse::IDList& partIds) const override;
+    bool canSplitPart(const muse::ID& partId) const override;
+
     bool appendStaff(Staff* staff, const muse::ID& destinationPartId) override;
     bool appendLinkedStaff(Staff* staff, const muse::ID& sourceStaffId, const muse::ID& destinationPartId) override;
 

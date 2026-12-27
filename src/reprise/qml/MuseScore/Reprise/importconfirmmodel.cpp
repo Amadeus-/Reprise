@@ -24,12 +24,14 @@
 
 #include <algorithm>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QSet>
+#include <QStringList>
 
 #include "global/translation.h"
 #include "global/types/translatablestring.h"
@@ -75,6 +77,9 @@
 #include "engraving/dom/staff.h"
 #include "engraving/dom/factory.h"
 #include "engraving/dom/property.h"
+#include "engraving/dom/chord.h"
+#include "engraving/dom/note.h"
+#include "engraving/dom/pitchspelling.h"
 
 #include "engraving/editing/editkeysig.h"
 #include "engraving/editing/edittimesig.h"
@@ -211,6 +216,174 @@ static std::pair<int32_t, int32_t> partNoteMeasureSpan(mu::engraving::Score* sco
     }
 
     return { first, last };
+}
+
+//! 0.29.0 STAFF-IDENTIFYING INFO. Map a ClefType to a COMPACT, single-word clef family (what the user reads on the row), folding
+//! every octave/historical variant into its base family so the inline label stays tight ("Treble" rather than "Treble clef 8va
+//! bassa"). Returns empty for an invalid/unknown clef (the caller then just omits it). Reprise-side, deliberately terse -- muse's
+//! TConv::translatedUserName gives the verbose per-variant names, which are too long for the row.
+static QString compactClefName(mu::engraving::ClefType t)
+{
+    using CT = mu::engraving::ClefType;
+    switch (t)
+    {
+    case CT::G: case CT::G15_MB: case CT::G8_VB: case CT::G8_VA: case CT::G15_MA:
+    case CT::G8_VB_O: case CT::G8_VB_P: case CT::G_1: case CT::G8_VB_C:
+        //: Compact clef name shown on an import-confirm instrument row (treble / G clef family).
+        return muse::qtrc("reprise", "Treble");
+    case CT::F: case CT::F15_MB: case CT::F8_VB: case CT::F_8VA: case CT::F_15MA:
+    case CT::F_F18C: case CT::F_19C:
+        //: Compact clef name shown on an import-confirm instrument row (bass / F clef family).
+        return muse::qtrc("reprise", "Bass");
+    case CT::F_B: case CT::C5:
+        //: Compact clef name shown on an import-confirm instrument row (baritone clef).
+        return muse::qtrc("reprise", "Baritone");
+    case CT::F_C:
+        //: Compact clef name shown on an import-confirm instrument row (subbass clef).
+        return muse::qtrc("reprise", "Subbass");
+    case CT::C1: case CT::C1_F18C: case CT::C1_F20C:
+        //: Compact clef name shown on an import-confirm instrument row (soprano C clef).
+        return muse::qtrc("reprise", "Soprano");
+    case CT::C2:
+        //: Compact clef name shown on an import-confirm instrument row (mezzo-soprano C clef).
+        return muse::qtrc("reprise", "Mezzo-soprano");
+    case CT::C3: case CT::C3_F18C: case CT::C3_F20C: case CT::C_19C:
+        //: Compact clef name shown on an import-confirm instrument row (alto C clef).
+        return muse::qtrc("reprise", "Alto");
+    case CT::C4: case CT::C4_F18C: case CT::C4_F20C: case CT::C4_8VB:
+        //: Compact clef name shown on an import-confirm instrument row (tenor C clef).
+        return muse::qtrc("reprise", "Tenor");
+    case CT::PERC: case CT::PERC2:
+        //: Compact clef name shown on an import-confirm instrument row (percussion clef).
+        return muse::qtrc("reprise", "Percussion");
+    case CT::TAB: case CT::TAB4: case CT::TAB_SERIF: case CT::TAB4_SERIF:
+        //: Compact clef name shown on an import-confirm instrument row (guitar tablature clef).
+        return muse::qtrc("reprise", "Tab");
+    default:
+        break;
+    }
+
+    return QString();
+}
+
+//! 0.29.0 STAFF-IDENTIFYING INFO. One extra read pass per part (alongside partNoteMeasureSpan) that fills the three
+//! staff-identifying strings the Instrument Names tab shows: the clef(s) at tick 0 (one per staff, " + "-joined for a grand
+//! staff), the first notated note (score-order first Chord -> measure # + its TOP note's scientific pitch), and the sounding
+//! pitch range (lowest–highest across every note). Pitch names use tpc1 (concert tpc) + pitch (sounding MIDI), so letter and
+//! octave stay consistent; octave is scientific (middle C = C4). firstNote/range are left empty when the part has no notes.
+struct PartStaffInfo
+{
+    QString clefLabel;
+    QString firstNoteLabel;
+    QString pitchRangeLabel;
+};
+
+static PartStaffInfo scanPartStaffInfo(mu::engraving::Score* score, const mu::engraving::Part* part)
+{
+    PartStaffInfo info;
+    if (!score || !part)
+    {
+        return info;
+    }
+
+    //! Clef family per staff at the start of the piece (tick 0). A grand staff yields two (e.g. "Treble + Bass").
+    QStringList clefs;
+    for (const mu::engraving::Staff* st : part->staves())
+    {
+        if (!st)
+        {
+            continue;
+        }
+
+        const QString name = compactClefName(st->clef(mu::engraving::Fraction(0, 1)));
+        if (!name.isEmpty())
+        {
+            clefs << name;
+        }
+    }
+    info.clefLabel = clefs.join(QString::fromUtf8(" + "));
+
+    //! First note + range: walk the part's chords in score order. The first Chord found supplies the "first note" (its highest
+    //! note, by sounding pitch); every note feeds the min/max range.
+    bool haveFirst = false;
+    int32_t minPitch = 128;
+    int32_t maxPitch = -1;
+    int32_t minTpc = mu::engraving::Tpc::TPC_INVALID;
+    int32_t maxTpc = mu::engraving::Tpc::TPC_INVALID;
+
+    for (const mu::engraving::Measure* m = score->firstMeasure(); m; m = m->nextMeasure())
+    {
+        for (const mu::engraving::Segment* seg = m->first(mu::engraving::SegmentType::ChordRest); seg;
+             seg = seg->next(mu::engraving::SegmentType::ChordRest))
+        {
+            for (const mu::engraving::Staff* st : part->staves())
+            {
+                if (!st)
+                {
+                    continue;
+                }
+
+                const mu::engraving::staff_idx_t si = st->idx();
+                for (mu::engraving::voice_idx_t v = 0; v < mu::engraving::VOICES; ++v)
+                {
+                    const mu::engraving::track_idx_t track = mu::engraving::staff2track(si, v);
+                    const mu::engraving::EngravingItem* e = seg->element(track);
+                    if (!e || !e->isChord())
+                    {
+                        continue;
+                    }
+
+                    const mu::engraving::Chord* ch = static_cast<const mu::engraving::Chord*>(e);
+
+                    const mu::engraving::Note* top = nullptr;
+                    for (const mu::engraving::Note* n : ch->notes())
+                    {
+                        if (!n)
+                        {
+                            continue;
+                        }
+
+                        const int32_t p = static_cast<int32_t>(n->pitch());
+                        if (p < minPitch)
+                        {
+                            minPitch = p;
+                            minTpc = n->tpc1();
+                        }
+                        if (p > maxPitch)
+                        {
+                            maxPitch = p;
+                            maxTpc = n->tpc1();
+                        }
+
+                        if (!top || n->pitch() > top->pitch())
+                        {
+                            top = n;
+                        }
+                    }
+
+                    //! The earliest chord (first segment, top staff/voice) is the "first note".
+                    if (!haveFirst && top)
+                    {
+                        const QString pitchName = mu::engraving::tpcUserName(top->tpc1(), top->pitch()).toQString();
+
+                        //: Import-confirm tooltip: the part's first notated note, as a 1-based measure number + a pitch name.
+                        info.firstNoteLabel = muse::qtrc("reprise", "m.%1, %2")
+                                              .arg(m->measureIndex() + 1).arg(pitchName);
+                        haveFirst = true;
+                    }
+                }
+            }
+        }
+    }
+
+    if (maxPitch >= 0 && minTpc != mu::engraving::Tpc::TPC_INVALID && maxTpc != mu::engraving::Tpc::TPC_INVALID)
+    {
+        const QString lo = mu::engraving::tpcUserName(minTpc, minPitch).toQString();
+        const QString hi = mu::engraving::tpcUserName(maxTpc, maxPitch).toQString();
+        info.pitchRangeLabel = (minPitch == maxPitch) ? lo : (lo + QString::fromUtf8("–") + hi);
+    }
+
+    return info;
 }
 
 ImportConfirmModel::ImportConfirmModel(QObject* parent)
@@ -652,6 +825,13 @@ void ImportConfirmModel::load()
             row.isEmpty = (span.first < 0);
             row.measuresWithNotes = measuresWithNotes;
 
+            //! 0.29.0 STAFF-IDENTIFYING INFO: the clef(s), first note and pitch range shown inline + in the row's hover tooltip,
+            //! read once here from the master score (one extra read pass; never changes thereafter).
+            const PartStaffInfo staffInfo = scanPartStaffInfo(score, part);
+            row.clefLabel = staffInfo.clefLabel;
+            row.firstNoteLabel = staffInfo.firstNoteLabel;
+            row.pitchRangeLabel = staffInfo.pitchRangeLabel;
+
             rows.push_back(std::move(row));
         }
 
@@ -1038,7 +1218,13 @@ bool ImportConfirmModel::applyEditsToScore()
                 continue;   //! skip a part about to be deleted on Save -- never assign/name a doomed part
             }
 
-            const bool assignThis = !r.chosenTemplateId.isEmpty() && r.chosenTemplateId != r.detectedInstrumentId;
+            //! 0.29.0 BRACKET GROUP/SPLIT: a row about to be grand-staff grouped or split must NOT have its instrument
+            //! REASSIGNED here (reassigning swaps clefs/staff structure, which would fight the restructure that runs as its
+            //! own step after this). Its displayed NAME still applies (so the grand-staff target / the split's staff-0 part
+            //! keep the confirmed label); only the instrument-swap is suppressed. A restructure row therefore counts as a
+            //! name change, never an instrument change.
+            const bool restructureThis = (r.groupKey != 0) || r.splitRequested;
+            const bool assignThis = !restructureThis && !r.chosenTemplateId.isEmpty() && r.chosenTemplateId != r.detectedInstrumentId;
             if (assignThis)
             {
                 instrChanged = true;
@@ -1252,7 +1438,10 @@ bool ImportConfirmModel::applyEditsToScore()
                 continue;
             }
 
-            const bool assignThis = !r.chosenTemplateId.isEmpty() && r.chosenTemplateId != r.detectedInstrumentId;
+            //! 0.29.0 BRACKET GROUP/SPLIT: suppress the instrument REASSIGN for a row to be grouped/split (see the matching
+            //! note in the change-detection loop above); its displayed names still apply through the name-only path below.
+            const bool restructureThis = (r.groupKey != 0) || r.splitRequested;
+            const bool assignThis = !restructureThis && !r.chosenTemplateId.isEmpty() && r.chosenTemplateId != r.detectedInstrumentId;
 
             //! 0.22.5 FIX: a BLANK short name is now HONORED as a TRULY EMPTY short. It is applied as an empty (non-null)
             //! string, so muse renders the LONG (staff) name on system 1 and NO instrument label on subsequent systems
@@ -1381,6 +1570,79 @@ void ImportConfirmModel::applyAndContinue()
         }
     }
 
+    //! 0.29.0 BRACKET GROUP/SPLIT: resolve the deferred grand-staff intents the user set on the Instrument Names tab. Runs
+    //! as its OWN step(s) -- AFTER applyEditsToScore()'s metadata/assign/name transactions AND the removeItems step, NEVER
+    //! nested in them: each INotationParts::group/split opens its own undo transaction (notationparts.cpp). On the now-
+    //! UNLOCKED undo stack (setScoreEditLocked(false) ran at the top of this method). Groups first, then splits (the two
+    //! intent sets are disjoint -- a row is never both). A marked-for-removal row (when the removal runs) is skipped, as is
+    //! any row whose part no longer resolves; a group that would have fewer than two surviving members is skipped. The
+    //! subsequent project->save() re-writes the .repr, so the restructure persists with no extra wiring.
+    if (m_instruments)
+    {
+        const mu::notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
+        const mu::notation::IMasterNotationPtr master = notation ? notation->masterNotation() : nullptr;
+        const mu::notation::INotationPartsPtr parts = master ? master->parts() : nullptr;
+        if (parts)
+        {
+            //! GROUPS: cluster surviving rows by groupKey, preserving first-seen (display) order within each group so the
+            //! grand staff presents its staves top-to-bottom as shown. The first member of each group is the grand-staff target.
+            std::vector<int32_t> groupOrder;
+            std::unordered_map<int32_t, muse::IDList> groupMembers;
+            for (const PartInstrumentRow& r : m_instruments->rows())
+            {
+                if (r.groupKey == 0 || (removingParts && r.markedForRemoval))
+                {
+                    continue;
+                }
+
+                if (groupMembers.find(r.groupKey) == groupMembers.end())
+                {
+                    groupOrder.push_back(r.groupKey);
+                }
+
+                groupMembers[r.groupKey].push_back(muse::ID(r.partId));
+            }
+
+            for (int32_t key : groupOrder)
+            {
+                const muse::IDList& members = groupMembers[key];
+                if (members.size() >= 2 && parts->canGroupParts(members))
+                {
+                    parts->groupPartsIntoGrandStaff(members);
+                    LOGI() << "Reprise confirm: grouped " << members.size() << " parts into a grand staff (group " << key << ")";
+                }
+                else
+                {
+                    LOGW() << "Reprise confirm: skipping grand-staff group " << key << " (fewer than two surviving members)";
+                }
+            }
+
+            //! SPLITS: break each requested grand-staff part back into single-staff parts (one undo step each).
+            for (const PartInstrumentRow& r : m_instruments->rows())
+            {
+                if (!r.splitRequested || (removingParts && r.markedForRemoval))
+                {
+                    continue;
+                }
+
+                const muse::ID partId(r.partId);
+                if (parts->canSplitPart(partId))
+                {
+                    parts->splitGrandStaffPart(partId);
+                    LOGI() << "Reprise confirm: split grand-staff part " << r.partId << " into single-staff parts";
+                }
+                else
+                {
+                    LOGW() << "Reprise confirm: skipping split of part " << r.partId << " (not a multi-staff part)";
+                }
+            }
+        }
+        else
+        {
+            LOGW() << "Reprise confirm: cannot resolve master notation parts; skipping grand-staff group/split";
+        }
+    }
+
     //! 0.21.15 INSTRUMENT-NAME PREFERENCE-MEMORY (RECORD): remember the user's edited staff/short names per concrete instrument
     //! template so a future import of the same instrument auto-fills them. Edit-triggered + last-write-wins (see recordNamePrefs).
     recordNamePrefs();
@@ -1420,6 +1682,11 @@ void ImportConfirmModel::applyAndContinue()
         //! badge state. load() overlays these by partId on the next open.
         if (m_instruments)
         {
+            //! 0.29.0 BRACKET GROUP: a grouped part's NON-FIRST members are re-parented into the first member (the grand-staff
+            //! target) and then removed, so their partIds no longer resolve on reopen -- persisting them would be dead weight.
+            //! Track which groupKeys have already contributed their target (the first row seen for that key) and skip the rest.
+            std::unordered_set<int32_t> groupTargetSeen;
+
             for (const PartInstrumentRow& r : m_instruments->rows())
             {
                 //! 0.27.0 REMOVE-PARTS: never persist a per-part record for a part just deleted (when the removal ran) -- its
@@ -1429,12 +1696,25 @@ void ImportConfirmModel::applyAndContinue()
                     continue;
                 }
 
+                //! 0.29.0: skip a grouped non-target member (its part is consumed by the grand staff on Save).
+                if (r.groupKey != 0)
+                {
+                    if (groupTargetSeen.find(r.groupKey) != groupTargetSeen.end())
+                    {
+                        continue;
+                    }
+
+                    groupTargetSeen.insert(r.groupKey);
+                }
+
                 mu::reprise::PartInstrumentConfirm pc;
                 pc.partId = r.partId.toStdString();
                 pc.chosenTemplateId = r.chosenTemplateId.toStdString();
                 pc.nameInScore = r.nameInScore.toStdString();
                 pc.shortName = r.shortNameInScore.toStdString();
                 pc.guessState = r.guessState;
+                pc.groupKey = r.groupKey;
+                pc.splitRequested = r.splitRequested;
                 state.parts.push_back(std::move(pc));
             }
         }

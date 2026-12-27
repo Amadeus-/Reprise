@@ -34,11 +34,13 @@
 #include "editpagelocks.h"
 #include "editscoreproperties.h"
 #include "editstaff.h"
+#include "editstaffbrackets.h"
 #include "editstavesharing.h"
 #include "editsystemlocks.h"
 #include "transaction/transaction.h"
 #include "transpose.h"
 
+#include "../dom/bracketitem.h"
 #include "../dom/excerpt.h"
 #include "../dom/factory.h"
 #include "../dom/instrchange.h"
@@ -116,6 +118,34 @@ void RemovePart::cleanup(bool wasDone)
         delete m_part;
         m_part = nullptr;
     }
+}
+
+//---------------------------------------------------------
+//   ChangeStaffPart
+//   Reprise §8 divergence (re-check on +Update): whole-command addition, no upstream counterpart.
+//   Reprise (0.29.0): re-parent one live Staff between parts for grand-staff group/split (content preserved).
+//---------------------------------------------------------
+
+ChangeStaffPart::ChangeStaffPart(Staff* staff, Part* newPart, staff_idx_t newLocalIndex)
+{
+    m_staff = staff;
+    m_oldPart = staff->part();
+    m_newPart = newPart;
+    m_newLocalIndex = newLocalIndex;
+    m_oldLocalIndex = muse::indexOf(m_oldPart->staves(), staff);
+}
+
+void ChangeStaffPart::flip()
+{
+    // Re-parent the live Staff object from the part it is currently in into the other part.
+    // No content is cloned: the staff keeps all its elements and its global index, only its
+    // owning Part changes. Part::insertStaff() updates the staff's part pointer for us.
+    m_oldPart->removeStaff(m_staff);
+    m_newPart->insertStaff(m_staff, m_newLocalIndex);
+
+    // Swap so the next flip() (the undo, or a subsequent redo) moves the staff back.
+    std::swap(m_oldPart, m_newPart);
+    std::swap(m_oldLocalIndex, m_newLocalIndex);
 }
 
 //---------------------------------------------------------
@@ -821,6 +851,147 @@ void EditPart::reorderStaves(Transaction& tx, Score* score, const std::vector<St
 
     pushSortStaves(tx, score, staffMapping);
     score->setBracketsAndBarlines();
+}
+
+// Reprise §8 divergence (re-check on +Update): whole-feature addition, no upstream counterpart.
+// Reprise (0.29.0): group N single-staff parts (ADJACENT OR NOT) into one braced grand-staff part.
+void EditPart::groupStavesIntoGrandStaff(Transaction& tx, Score* score, const std::vector<Part*>& parts)
+{
+    if (!score || parts.size() < 2) {
+        return;
+    }
+
+    Part* target = parts.front();
+    IF_ASSERT_FAILED(target && target->nstaves() >= 1) {
+        return;
+    }
+
+    // All selected parts must be distinct and present in the score.
+    std::unordered_set<const Part*> selected;
+    for (const Part* part : parts) {
+        IF_ASSERT_FAILED(part && muse::contains(score->parts(), const_cast<Part*>(part)) && selected.insert(part).second) {
+            return;
+        }
+    }
+
+    // STEP 1 (0.29.0 non-adjacent): bring the selected parts globally adjacent, in the given order, at the position of
+    // the first selected part in the current global order. This is a PURE whole-part reorder: each part keeps its own
+    // staves and its part pointer, so SortStaves only rebuilds the global staff list + m_parts grouping from the
+    // (unchanged) staff->part() pointers. Pushing it as its OWN SortStaves BEFORE any ChangeStaffPart is what makes the
+    // whole operation undo-safe: on undo the re-parents (step 2) reverse FIRST and this reorder reverses LAST, so
+    // SortStaves::undo never reads a staff whose part pointer was moved out from under it (the hazard that forbids a
+    // SortStaves pushed AFTER the re-parents). Skipped entirely when the selection is already adjacent + in order, so
+    // the adjacent case stays byte-identical to the Stage-1 behaviour (no spurious identity sort on the undo stack).
+    std::vector<Part*> newOrder;
+    newOrder.reserve(score->parts().size());
+    bool emittedBlock = false;
+    for (Part* part : score->parts()) {
+        if (muse::contains(selected, static_cast<const Part*>(part))) {
+            if (!emittedBlock) {
+                for (Part* sel : parts) {
+                    newOrder.push_back(sel);
+                }
+                emittedBlock = true;
+            }
+            // other selected parts are emitted together in the block above; skip them here
+        } else {
+            newOrder.push_back(part);
+        }
+    }
+
+    const std::vector<Part*> currentOrder(score->parts().begin(), score->parts().end());
+    if (newOrder != currentOrder) {
+        std::vector<staff_idx_t> staffMapping;
+        staffMapping.reserve(score->nstaves());
+        for (const Part* part : newOrder) {
+            for (const Staff* staff : part->staves()) {
+                staffMapping.push_back(muse::indexOf(score->staves(), staff));
+            }
+        }
+
+        pushSortStaves(tx, score, staffMapping);
+        score->setBracketsAndBarlines();
+    }
+
+    // STEP 2: the selected parts are now globally adjacent. Move every other part's staves into the target part, then
+    // remove the now-empty parts. Each ChangeStaffPart is performed as it is pushed, so target->nstaves() grows and the
+    // next staff is appended after it; because the parts are contiguous, the target's staves stay contiguous in the
+    // global staff list with no further reorder.
+    for (size_t i = 1; i < parts.size(); ++i) {
+        Part* source = parts.at(i);
+        const std::vector<Staff*> sourceStaves = source->staves();
+        for (Staff* staff : sourceStaves) {
+            tx.push(new ChangeStaffPart(staff, target, target->nstaves()));
+        }
+        tx.push(new RemovePart(source, muse::nidx));
+    }
+
+    // STEP 3: add the grand-staff brace across all of the target's staves, and make the barline span across them.
+    const size_t staffCount = target->nstaves();
+    EditStaffBrackets::undoAddBracket(score, target->staff(0), 0, BracketType::BRACE, staffCount);
+    for (size_t i = 0; i + 1 < staffCount; ++i) {
+        target->staff(i)->undoChangeProperty(Pid::STAFF_BARLINE_SPAN, true);
+    }
+
+    score->setLayoutAll();
+}
+
+// Reprise §8 divergence (re-check on +Update): whole-feature addition, no upstream counterpart.
+// Reprise (0.29.0): split a grand-staff part back into single-staff parts, each with its own instrument/name/number.
+Part* EditPart::splitGrandStaffPart(Transaction& tx, Score* score, Part* part)
+{
+    if (!score || !part || part->nstaves() < 2) {
+        return nullptr;
+    }
+
+    // Remove the grand-staff brace(s) on the top staff and stop the barline spanning down.
+    Staff* topStaff = part->staff(0);
+    const std::vector<BracketItem*> topBrackets = score->brackets(topStaff->idx());
+    for (BracketItem* bi : topBrackets) {
+        if (bi->bracketType() != BracketType::NO_BRACKET) {
+            score->undo(new RemoveBracket(topStaff, bi->column(), bi->bracketType(), bi->bracketSpan()));
+        }
+    }
+    for (size_t i = 0; i + 1 < part->nstaves(); ++i) {
+        part->staff(i)->undoChangeProperty(Pid::STAFF_BARLINE_SPAN, false);
+    }
+
+    // The instrument's display names seed every split-off part's part/instrument names below. The grand-staff instrument
+    // may carry a numbered label; the split parts each take the same base label (the caller renames them if it wants to
+    // distinguish them). Captured once from the source before any staff moves.
+    const String baseLong = part->longName();
+    const String baseShort = part->shortName();
+    const int baseNumber = part->number();
+
+    Part* firstNewPart = nullptr;
+
+    // Every staff except the first moves to its own new single-staff part, inserted right after `part`.
+    // Iterating from the bottom staff upwards keeps each new part next to `part` in the right order.
+    const size_t staffCount = part->nstaves();
+    for (size_t i = staffCount - 1; i >= 1; --i) {
+        Staff* staff = part->staff(i);
+
+        // 0.29.0: give the split-off part a proper instrument AND part/instrument names + number (not a bare clone), so
+        // it reads as a real single-staff instrument instead of an unnamed fragment. Set directly on the new (not-yet-
+        // inserted) Part object: InsertPart owns it and deletes it on undo, so this needs no separate undo command.
+        Part* newPart = new Part(score);
+        newPart->setInstrument(new Instrument(*part->instrument()));
+        newPart->setLongNameAll(baseLong);
+        newPart->setShortNameAll(baseShort);
+        if (baseNumber > 0) {
+            newPart->setNumber(baseNumber);
+        }
+
+        const size_t partIdx = muse::indexOf(score->parts(), part) + 1;
+        tx.push(new InsertPart(newPart, partIdx));
+        tx.push(new ChangeStaffPart(staff, newPart, 0));
+
+        firstNewPart = newPart;
+    }
+
+    score->setLayoutAll();
+
+    return firstNewPart;
 }
 
 void EditPart::moveParts(Transaction& tx, Score* score, const std::vector<Part*>& sourceParts, Part* destinationPart, bool insertAfter)

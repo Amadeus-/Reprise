@@ -250,6 +250,28 @@ class Staff;
 class StaffType;
 class Transaction;
 
+// Reprise §8 divergence (re-check on +Update): whole-command addition, no upstream counterpart.
+// Reprise (0.29.0): re-parent one live Staff between parts (grand-staff group/split), content preserved.
+class ChangeStaffPart : public UndoableCommand
+{
+    OBJECT_ALLOCATOR(engraving, ChangeStaffPart)
+
+    Staff* m_staff = nullptr;
+    Part* m_oldPart = nullptr;
+    Part* m_newPart = nullptr;
+    staff_idx_t m_oldLocalIndex = muse::nidx;
+    staff_idx_t m_newLocalIndex = muse::nidx;
+
+    void flip() override;
+
+public:
+    ChangeStaffPart(Staff* staff, Part* newPart, staff_idx_t newLocalIndex);
+
+    UNDO_TYPE(CommandType::ChangeStaffPart)
+    UNDO_NAME("ChangeStaffPart")
+    UNDO_CHANGED_OBJECTS({ m_oldPart, m_newPart })
+};
+
 class EditPart
 {
 public:
@@ -309,6 +331,16 @@ public:
 
     static bool reorderStavesChangesScore(const std::vector<Staff*>& staves);
     static void reorderStaves(Transaction& tx, Score* score, const std::vector<Staff*>& staves);
+
+    // Reprise §8 divergence (re-check on +Update): whole-feature addition, no upstream counterpart.
+    // Reprise (0.29.0): re-parent whole Staff objects between parts to form/dissolve a braced grand staff. Content stays
+    //! on its original staves (no clone); the brace + barline span are updated to match. The selected `parts` need NOT be
+    //! globally adjacent: group first brings them adjacent (in the given order) via a whole-part reorder pushed BEFORE any
+    //! re-parent, then merges every other part's staves into the first. All as one undoable unit (one open transaction).
+    static void groupStavesIntoGrandStaff(Transaction& tx, Score* score, const std::vector<Part*>& parts);
+    //! Splits a multi-staff part so staff 0 stays and every other staff moves to its own new single-staff part, each with
+    //! its own instrument clone + part/instrument long/short names + number. Returns the first new part created (or nullptr).
+    static Part* splitGrandStaffPart(Transaction& tx, Score* score, Part* part);
 
     static void moveParts(Transaction& tx, Score* score, const std::vector<Part*>& sourceParts, Part* destinationPart, bool insertAfter);
 

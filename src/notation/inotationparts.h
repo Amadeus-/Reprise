@@ -125,6 +125,20 @@ public:
     //! Puts the part's staves in the given order, as one undo step
     virtual void reorderStaves(const muse::IDList& staffIds) = 0;
 
+    // Reprise §8 divergence (re-check on +Update): whole-feature addition, no upstream counterpart.
+    //! Reprise (0.29.0): group the given single-staff parts (ADJACENT OR NOT) into one braced grand-staff part, as one
+    //! undo step. The staves keep their content (pure re-parent, never a note merge); the first part in `partIds` becomes
+    //! the grand staff. A no-op with fewer than two resolvable parts.
+    virtual void groupPartsIntoGrandStaff(const muse::IDList& partIds) = 0;
+    //! Reprise (0.29.0): split a grand-staff part back into single-staff parts (one per staff), as one undo step. Notes
+    //! stay on their original staves; cross-staff display is dropped (a cross-staff beam can't span two parts). A no-op
+    //! when the part is absent or has a single staff.
+    virtual void splitGrandStaffPart(const muse::ID& partId) = 0;
+    //! Reprise (0.29.0): true when `partIds` resolves to >=2 distinct single-staff parts (the group precondition).
+    virtual bool canGroupParts(const muse::IDList& partIds) const = 0;
+    //! Reprise (0.29.0): true when `partId` resolves to a part with more than one staff (the split precondition).
+    virtual bool canSplitPart(const muse::ID& partId) const = 0;
+
     virtual bool appendStaff(Staff* staff, const muse::ID& destinationPartId) = 0;
     virtual bool appendLinkedStaff(Staff* staff, const muse::ID& sourceStaffId, const muse::ID& destinationPartId) = 0;
 

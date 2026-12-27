@@ -1315,6 +1315,55 @@ StyledDialogView {
                                 }
                             }
 
+                            //! 0.29.0 BRACKET GROUP toolbar: tick the checkbox on two or more single-staff parts, then this
+                            //! fuses them into one braced grand-staff part on Save (the notes stay on their own staves -- a
+                            //! pure re-parent, never a note merge). The parts need NOT be adjacent in the list. Enabled only
+                            //! for a valid multi-selection (canGroupSelection: >=2 single-staff, un-grouped, surviving parts);
+                            //! the C++ model backstops the same guard. Shown whenever the list has more than one part.
+                            RowLayout {
+                                width: parent.width
+                                visible: instrRepeater.count > 1
+                                spacing: 10
+
+                                FlatButton {
+                                    id: groupButton
+                                    text: qsTrc("reprise", "Group into grand staff")
+
+                                    //! 0.29.0 FIX: the button is PRESENT only when the selection is actionable (>=2 single-staff,
+                                    //! un-grouped, surviving parts ticked) -- never a disabled gray placeholder. visible:false on a
+                                    //! RowLayout child collapses it (QtQuick.Layouts ignores invisible items -> zero reserved
+                                    //! width), so in every other state the hint StyledTextLabel beside it simply fills the row.
+                                    //! Read selectedForGroupCount FIRST so this binding re-evaluates on every selection toggle
+                                    //! (its NOTIFY is selectionChanged); canGroupSelection() then does the full single-staff guard.
+                                    visible: confirmModel.instrumentRows.selectedForGroupCount >= 2 && confirmModel.instrumentRows.canGroupSelection()
+
+                                    normalColor: root.brandNavy
+                                    hoverHitColor: root.brandNavyDeep
+
+                                    contentItem: Component {
+                                        StyledTextLabel {
+                                            text: qsTrc("reprise", "Group into grand staff")
+                                            color: "#FFFFFF"
+                                            font: ui.theme.bodyFont
+                                        }
+                                    }
+
+                                    onClicked: confirmModel.instrumentRows.groupSelected()
+                                }
+
+                                StyledTextLabel {
+                                    Layout.fillWidth: true
+                                    text: confirmModel.instrumentRows.selectedForGroupCount > 0
+                                          ? qsTrc("reprise", "%1 selected — tick two or more single-staff parts, then group them.")
+                                            .arg(confirmModel.instrumentRows.selectedForGroupCount)
+                                          : qsTrc("reprise", "Tick two or more single-staff parts to join them into one braced grand staff.")
+                                    color: root.inkMuted
+                                    font: ui.theme.bodyFont
+                                    horizontalAlignment: Text.AlignLeft
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+
                             //! Empty state (no parts resolved from the score).
                             StyledTextLabel {
                                 width: parent.width
@@ -1414,6 +1463,90 @@ StyledDialogView {
                                     border.width: 1
                                     border.color: root.cardStroke
 
+                                    //! 0.29.0 STAFF-IDENTIFYING INFO: a hover-only overlay (acceptedButtons NoButton, so every
+                                    //! button/field inside the row still gets its clicks) that surfaces the rich tooltip. Sits
+                                    //! below the ColumnLayout in paint order but tracks hover across the whole row.
+                                    MouseArea {
+                                        id: rowHover
+                                        anchors.fill: parent
+                                        acceptedButtons: Qt.NoButton
+                                        hoverEnabled: true
+                                    }
+
+                                    //! Rich, legibly-stacked tooltip: the detected (Audiveris) name, clef(s), first note
+                                    //! (measure # + pitch), pitch range, and measures-with-notes -- each on its own labeled line.
+                                    //! Navy card with light text to match the dialog chrome. Shown after a short hover anywhere
+                                    //! on the row; needs at least a clef or a first note to be worth showing.
+                                    ToolTip {
+                                        id: rowTip
+                                        parent: rowHover
+                                        visible: rowHover.containsMouse
+                                                 && ((model.clefLabel && model.clefLabel.length > 0)
+                                                     || (model.firstNoteLabel && model.firstNoteLabel.length > 0))
+                                        delay: 400
+                                        x: 12
+                                        y: parent ? parent.height + 4 : 0
+
+                                        contentItem: ColumnLayout {
+                                            spacing: 3
+
+                                            StyledTextLabel {
+                                                Layout.fillWidth: true
+                                                visible: model.recognizedName && model.recognizedName.length > 0
+                                                text: qsTrc("reprise", "Detected: %1").arg(model.recognizedName)
+                                                color: "#FFFFFF"
+                                                font.bold: true
+                                                horizontalAlignment: Text.AlignLeft
+                                            }
+
+                                            StyledTextLabel {
+                                                Layout.fillWidth: true
+                                                visible: model.clefLabel && model.clefLabel.length > 0
+                                                text: qsTrc("reprise", "Clef: %1").arg(model.clefLabel)
+                                                color: "#E8E6DF"
+                                                font: ui.theme.bodyFont
+                                                horizontalAlignment: Text.AlignLeft
+                                            }
+
+                                            StyledTextLabel {
+                                                Layout.fillWidth: true
+                                                visible: model.firstNoteLabel && model.firstNoteLabel.length > 0
+                                                text: qsTrc("reprise", "First note: %1").arg(model.firstNoteLabel)
+                                                color: "#E8E6DF"
+                                                font: ui.theme.bodyFont
+                                                horizontalAlignment: Text.AlignLeft
+                                            }
+
+                                            StyledTextLabel {
+                                                Layout.fillWidth: true
+                                                visible: model.pitchRangeLabel && model.pitchRangeLabel.length > 0
+                                                text: qsTrc("reprise", "Range: %1").arg(model.pitchRangeLabel)
+                                                color: "#E8E6DF"
+                                                font: ui.theme.bodyFont
+                                                horizontalAlignment: Text.AlignLeft
+                                            }
+
+                                            StyledTextLabel {
+                                                Layout.fillWidth: true
+                                                text: model.isEmpty
+                                                      ? qsTrc("reprise", "Empty (no notes)")
+                                                      : (model.measuresWithNotes === 1
+                                                         ? qsTrc("reprise", "Notes in 1 measure")
+                                                         : qsTrc("reprise", "Notes in %1 measures").arg(model.measuresWithNotes))
+                                                color: "#E8E6DF"
+                                                font: ui.theme.bodyFont
+                                                horizontalAlignment: Text.AlignLeft
+                                            }
+                                        }
+
+                                        background: Rectangle {
+                                            color: root.brandNavyDeep
+                                            radius: 4
+                                            border.width: 1
+                                            border.color: root.brandNavy
+                                        }
+                                    }
+
                                     ColumnLayout {
                                         id: rowContent
                                         anchors.left: parent.left
@@ -1427,6 +1560,18 @@ StyledDialogView {
                                             id: instrRow
                                             Layout.fillWidth: true
                                             spacing: 10
+
+                                            //! 0.29.0 BRACKET GROUP checkbox (MOUSE-ONLY -- deliberately NO NavigationPanel, so the
+                                            //! per-row 100+3*index Choose/Name/Short Tab stride is untouched). Shown only on a clean
+                                            //! grouping CANDIDATE: a single-staff part that is not already grouped, not split, and not
+                                            //! marked for removal. Ticking it feeds canGroupSelection() + the toolbar's "Group into
+                                            //! grand staff" action; the model clears it the moment the group is stamped.
+                                            CheckBox {
+                                                Layout.alignment: Qt.AlignVCenter
+                                                visible: model.nstaves === 1 && !model.markedForRemoval && model.groupKey === 0 && !model.splitRequested
+                                                checked: model.selectedForGroup
+                                                onClicked: confirmModel.instrumentRows.setSelectedForGroup(index, !model.selectedForGroup)
+                                            }
 
                                             //! Recognized part name (top) + current instrument & transposition (sub-line) + the
                                             //! 0.27.0 content-flag sub-line. 0.27.0: dimmed + struck when the row is marked for
@@ -1462,6 +1607,10 @@ StyledDialogView {
                                                 //! ghost, in amber to flag it) or "notes in N measures", plus a grand-staff /
                                                 //! multi-staff note. Helps tell a real part from an over-split ghost before
                                                 //! deciding to remove it. Static (read once at load); never edited here.
+                                                //! 0.29.0 STAFF-IDENTIFYING INFO: the clef family (e.g. "Treble", or "Treble +
+                                                //! Bass" for a grand staff) is PREFIXED inline so two otherwise-identical
+                                                //! "Notes in N measures" rows are distinguishable at a glance. The fuller detail
+                                                //! (first note, pitch range, detected name) lives in the row hover tooltip below.
                                                 StyledTextLabel {
                                                     Layout.fillWidth: true
                                                     text: {
@@ -1474,6 +1623,9 @@ StyledDialogView {
                                                             base += "  ·  " + (model.nstaves === 2
                                                                 ? qsTrc("reprise", "Grand staff, 2 staves")
                                                                 : qsTrc("reprise", "%1 staves").arg(model.nstaves))
+                                                        }
+                                                        if (model.clefLabel && model.clefLabel.length > 0) {
+                                                            base = model.clefLabel + "  ·  " + base
                                                         }
                                                         return base
                                                     }
@@ -1533,6 +1685,32 @@ StyledDialogView {
                                                 }
 
                                                 onClicked: confirmModel.chooseInstrument(index)
+                                            }
+
+                                            //! 0.29.0 SPLIT control (MOUSE-ONLY -- no NavigationPanel, like Remove, so the per-row
+                                            //! Tab stride is untouched). Shown only on a grand-staff part (canSplit == nstaves > 1)
+                                            //! that is not marked for removal and not already set to split. Breaks the grand staff
+                                            //! back into single-staff parts on Save (notes stay on their staves; cross-staff display
+                                            //! is dropped until re-grouped -- the warning below says so).
+                                            FlatButton {
+                                                id: splitBtn
+                                                Layout.alignment: Qt.AlignVCenter
+                                                text: qsTrc("reprise", "Split")
+
+                                                visible: model.canSplit && !model.markedForRemoval && !model.splitRequested && model.groupKey === 0
+
+                                                normalColor: root.tabInactive
+                                                hoverHitColor: root.cardStroke
+
+                                                contentItem: Component {
+                                                    StyledTextLabel {
+                                                        text: qsTrc("reprise", "Split")
+                                                        color: root.inkStep
+                                                        font: ui.theme.bodyFont
+                                                    }
+                                                }
+
+                                                onClicked: confirmModel.instrumentRows.setSplitRequested(index, true)
                                             }
 
                                             //! 0.27.0 REMOVE control (MOUSE-ONLY -- deliberately NO NavigationPanel, so the per-row
@@ -1650,6 +1828,86 @@ StyledDialogView {
                                                 }
 
                                                 onClicked: confirmModel.instrumentRows.setMarkedForRemoval(index, false)
+                                            }
+                                        }
+
+                                        //! 0.29.0 GROUPED bar: this part will be fused into a braced grand staff on Save. A note +
+                                        //! a reversible Ungroup (clears the whole group, any time before Save). Shown when grouped.
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+                                            visible: model.grouped
+
+                                            StyledTextLabel {
+                                                Layout.fillWidth: true
+                                                text: qsTrc("reprise", "Will be grouped into a grand staff on Save")
+                                                color: root.brandNavyDeep
+                                                font.bold: true
+                                                horizontalAlignment: Text.AlignLeft
+                                            }
+
+                                            FlatButton {
+                                                text: qsTrc("reprise", "Ungroup")
+
+                                                normalColor: root.tabInactive
+                                                hoverHitColor: root.cardStroke
+
+                                                contentItem: Component {
+                                                    StyledTextLabel {
+                                                        text: qsTrc("reprise", "Ungroup")
+                                                        color: root.inkStep
+                                                        font: ui.theme.bodyFont
+                                                    }
+                                                }
+
+                                                onClicked: confirmModel.instrumentRows.ungroup(index)
+                                            }
+                                        }
+
+                                        //! 0.29.0 SPLIT bar: this grand staff will be split into single-staff parts on Save. Carries
+                                        //! the cross-staff caveat + a reversible Cancel (clears the split, any time before Save).
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 4
+                                            visible: model.splitRequested
+
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 8
+
+                                                StyledTextLabel {
+                                                    Layout.fillWidth: true
+                                                    text: qsTrc("reprise", "Will be split into single-staff parts on Save")
+                                                    color: root.brandNavyDeep
+                                                    font.bold: true
+                                                    horizontalAlignment: Text.AlignLeft
+                                                }
+
+                                                FlatButton {
+                                                    text: qsTrc("global", "Cancel")
+
+                                                    normalColor: root.tabInactive
+                                                    hoverHitColor: root.cardStroke
+
+                                                    contentItem: Component {
+                                                        StyledTextLabel {
+                                                            text: qsTrc("global", "Cancel")
+                                                            color: root.inkStep
+                                                            font: ui.theme.bodyFont
+                                                        }
+                                                    }
+
+                                                    onClicked: confirmModel.instrumentRows.setSplitRequested(index, false)
+                                                }
+                                            }
+
+                                            StyledTextLabel {
+                                                Layout.fillWidth: true
+                                                text: qsTrc("reprise", "Splitting a grand staff drops any cross-staff note display until the staves are re-grouped.")
+                                                color: root.inkMuted
+                                                font: ui.theme.bodyFont
+                                                horizontalAlignment: Text.AlignLeft
+                                                wrapMode: Text.Wrap
                                             }
                                         }
 
