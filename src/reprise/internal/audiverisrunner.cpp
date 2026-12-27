@@ -1326,6 +1326,11 @@ bool AudiverisRunner::start(const muse::io::path_t& pdfPath, const QString& page
         //! detection makes Audiveris emit one combined export. ALWAYS applied -- every PDF and image import, independent of the
         //! text/OCR options (so it sits here beside pdfResolution, not in buildTextConstants()).
         "-constant", "org.audiveris.omr.sheet.ProcessingSwitches.indentations=false",
+        //! Fuse an organ/piano brace that is BOTH internally connected AND connected to the staff below into a single
+        //! multi-staff part (grand staff), instead of letting Audiveris over-split it into per-system/per-measure parts.
+        //! Inert unless a brace is internally connected AND connected below, so it only ever helps grand-staff/organ
+        //! scores and never regresses ordinary single-staff scores -> applied unconditionally to every import.
+        "-constant", "org.audiveris.omr.sheet.ProcessingSwitches.bracedToConnectedPartBelow=true",
         "-output", m_outDir.toStdString()
     };
 
