@@ -8,6 +8,21 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.30.1] — 2026-12-27
+
+### Added
+- **The "Confirm import details" dialog now remembers the long (staff) and short instrument names you set independently, per field, and only re-applies a remembered name to the same instrument.** Renaming a part on the Instrument Names tab remembers its staff name and its short name separately — so setting just the short name on a part whose long name is still a generic default (like "Piano") is now remembered too, instead of being discarded. A remembered name is only ever auto-filled back onto a part that is genuinely the same instrument, so a name you set on one instrument can never carry over onto a different part on a later import.
+
+## [0.29.0] — 2026-12-26
+
+### Added
+- **The Instrument Names tab can now group single-staff parts into one braced grand staff, and split a grand-staff part back into separate single-staff parts.** Tick two or more single-staff parts and use "Group into grand staff" to join them under one brace; use a grand-staff part's "Split" button to separate it again. Your notes stay on their own staves — only the part and brace structure changes — and every group or split can be undone any time before you Save. Each row now also shows its clef inline, with a hover tooltip giving the clef(s), first note, pitch range, measures with notes, and detected instrument, to help you tell the staves apart.
+
+## [0.28.0] — 2026-12-26
+
+### Changed
+- **Scans of organ and keyboard music whose braces connect down to the staff below now import as a single grand-staff part instead of being split into fragments.** Reprise passes Audiveris a switch that fuses a brace that is both internally connected and connected to the staff below, so an organ's manuals arrive as one braced part rather than several per-system pieces. It only affects such braces, so ordinary scores are unchanged.
+
 ## [0.27.0] — 2026-12-26
 
 ### Added

@@ -785,11 +785,22 @@ void ImportConfirmModel::load()
             //! user has a remembered preference, seed the auto-fill defaults from that preference INSTEAD of the generic
             //! heuristic -- the short gets the remembered stem + this part's own re-derived scan number ("Sop." + "II" = "Sop.
             //! II"), the long gets the remembered long for a non-numbered part (a numbered part keeps its scanned numbered long).
-            //! The effective template is the chosen/guessed one, else the importer-detected instrument (so a kept-detected Piano
-            //! still seeds from the "piano" pref). Precedence: a persisted manual edit (the reopen overlay below) > this pref >
-            //! the generic default. Only for concrete templates; a reopen with a saved record is untouched by this.
+            //! The effective template is the chosen/guessed one, else the importer-detected instrument. Precedence: a persisted
+            //! manual edit (the reopen overlay below) > this pref > the generic default. A reopen with a saved record is untouched.
+            //!
+            //! 0.30.0 CROSS-TEMPLATE LEAK FIX: an Unmatched part has NO confident guess / user pick, so chosenTemplateId is empty
+            //! and effectiveTemplateId falls back to the IMPORTER-DETECTED id. But engraving's Instrument::recognizeId() blindly
+            //! defaults ANY unrecognized non-drum part to "piano" (instrument.cpp), so a part that is really a DIFFERENT instrument
+            //! -- e.g. an organ PEDAL staff Audiveris labels with the GM synth-voice placeholder "Voice Oohs" -- also reports
+            //! detectedInstrumentId == "piano" and would wrongly inherit a "piano" pref the user set on a GENUINE piano (the
+            //! Saint-Saens Tollite Hostia leak: Pedal picking up the Piano's Keys./Organ). GUARD: when relying on the detected-id
+            //! fallback (no concrete template match), seed ONLY if the part's OWN detected instrument is a REAL instrument name,
+            //! not a generic / GM-synth placeholder ("Voice Oohs" / "Voice" / "Choir Aahs" / empty ...). A confident guess or a
+            //! user pick (chosenTemplateId non-empty) IS a genuine template match and always seeds, keyed by that template.
             const QString effectiveTemplateId = row.chosenTemplateId.isEmpty() ? row.detectedInstrumentId : row.chosenTemplateId;
-            if (!prefsPath.isEmpty() && !effectiveTemplateId.isEmpty())
+            const bool matchedConcreteTemplate = !row.chosenTemplateId.isEmpty();
+            const bool detectedIsRealInstrument = !isScannedNamePlaceholder(row.detectedInstrumentName);
+            if (!prefsPath.isEmpty() && !effectiveTemplateId.isEmpty() && (matchedConcreteTemplate || detectedIsRealInstrument))
             {
                 //! Concreteness via the resolved template's trackName, else the displayed detected/chosen name (see recordNamePrefs).
                 const mu::engraving::InstrumentTemplate* et = findInstrumentTemplateById(effectiveTemplateId);
@@ -1819,20 +1830,29 @@ void ImportConfirmModel::recordNamePrefs()
         const QString longPref = stripInstrumentNumber(r.nameInScore);
         const QString shortStem = stripInstrumentNumber(r.shortNameInScore);
 
-        //! 0.26.2 Never remember a non-rememberable LABEL: a generic placeholder ("Voice", "Piano", ...) or a bare number /
-        //! "No. N" / lone Roman-numeral instance marker ("No. 4", "4", "IV"). Checked on BOTH stored fields; a BLANK field is
-        //! "no preference" (not a bad label), so only a non-empty field can veto the upsert. Belt-and-suspenders behind the
-        //! guessState gate above, and the primary defense for a confident part whose edited name is still just a number.
-        const bool longBad = !longPref.isEmpty()
-                             && (isScannedNamePlaceholder(longPref) || isGenericOrNumberLabel(longPref));
-        const bool shortBad = !shortStem.isEmpty()
-                             && (isScannedNamePlaceholder(shortStem) || isGenericOrNumberLabel(shortStem));
-        if (longBad || shortBad)
+        //! 0.30.0 PER-FIELD GATING (supersedes the 0.26.2 all-or-nothing-per-row veto): the long and short name fields are now
+        //! judged INDEPENDENTLY, so a non-generic field IS remembered even when the OTHER field was left at a generic/default/
+        //! blank value. A field is rememberable only when it is non-empty AND not a placeholder ("Voice", "Piano", ...) AND not a
+        //! bare number / "No. N" / lone Roman-numeral label ("No. 4", "4", "IV") -- the same 0.26.2 don't-poison test, applied per
+        //! field rather than to the whole row. This closes the 0.26.2 gap where a good user-edited SHORT (e.g. "Keys." on a
+        //! defaulted-Piano part whose long stayed "Piano") was dropped because the generic LONG vetoed the entire upsert. A BLANK
+        //! field is "no preference", never a bad label. The confident/UserPicked guessState guardrail above still gates the row.
+        const bool longOk = !longPref.isEmpty() && !isScannedNamePlaceholder(longPref) && !isGenericOrNumberLabel(longPref);
+        const bool shortOk = !shortStem.isEmpty() && !isScannedNamePlaceholder(shortStem) && !isGenericOrNumberLabel(shortStem);
+        if (!longOk && !shortOk)
         {
-            continue;
+            continue;   //! neither field carries a rememberable value -- nothing worth storing for this template
         }
 
-        prefs.upsert(templateId, longPref, shortStem);
+        //! Per-field MERGE against the store's CURRENT entry: upsert overwrites BOTH fields (last-write-wins), so a field we are
+        //! NOT recording this time (left generic/blank) must carry forward its PREVIOUSLY remembered value rather than blank it --
+        //! otherwise recording a good short would wipe a good remembered long, and vice versa (the symmetric asymmetry). A field
+        //! with no prior value simply stays empty, which the seed reads as "no preference".
+        const InstrumentNamePref existing = prefs.get(templateId);
+        const QString longToStore = longOk ? longPref : existing.longName;
+        const QString shortToStore = shortOk ? shortStem : existing.shortStem;
+
+        prefs.upsert(templateId, longToStore, shortToStore);
     }
 
     return;
