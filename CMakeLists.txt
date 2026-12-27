@@ -184,6 +184,9 @@ option(MUE_BUILD_IMPEXP_LYRICS_MODULE "Build importexport lyrics module" ON)
 
 option(MUE_BUILD_IMPORTEXPORT_TESTS "Build importexport tests" ON)
 
+# Reprise fork module unit tests (gated additionally by MUSE_ENABLE_UNIT_TESTS in SetupConfigure.cmake)
+option(MUE_BUILD_REPRISE_TESTS "Build reprise tests" ON)
+
 option(MUE_BUILD_PROPERTIESPANEL_MODULE "Build propertiespanel module" ON)
 option(MUE_BUILD_PROPERTIESPANEL_QML "Build propertiespanel QML" ${MUE_BUILD_PROPERTIESPANEL_MODULE})
 

@@ -120,3 +120,7 @@ target_link_libraries(reprise PRIVATE Qt::Pdf)
 if (MUE_BUILD_PROJECT_QML)
     add_subdirectory(qml/MuseScore/Reprise)
 endif()
+
+if (MUE_BUILD_REPRISE_TESTS)
+    add_subdirectory(tests)
+endif()

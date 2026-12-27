@@ -194,11 +194,23 @@ static bool hasLetter(const QString& s)
     return false;
 }
 
+//! ================================================================================================================
+//! CREDIT APPARATUS -- FALLBACK for stock / pre-X2 Audiveris output ONLY (everything from here to applyCreators).
+//! The PRIMARY fix for the doubled / overlapping / footer-clutter scan credits now lives UPSTREAM in the Audiveris
+//! FORK: its X2 patch drops positioned and boilerplate <credit> at the SOURCE, so FORK output carries ZERO <credit>.
+//! For that output every helper below is a runtime NO-OP -- the credit loop in stripBytes finds no <credit>, so
+//! `anyCredit` stays false and the entire classify / merge / rebuild path (the `if (anyCredit)` block) is skipped and
+//! the input title / creator metadata passes through untouched. This apparatus only does real work when a user points
+//! Reprise at a STOCK or pre-X2 Audiveris that still emits positioned credits; it is KEPT as that fallback so such
+//! output still yields one clean title frame. (The geometry strip and the tempo / dynamic-lyric / leading-meter passes
+//! are the stripper's always-on work and are independent of this credit apparatus.)
+//! ================================================================================================================
+
 //! Reprise 0.19.6 (A2): typesetter / engraving / rights BOILERPLATE that is never score metadata -- e.g. the Mutopia /
 //! LilyPond page footer ("Typeset using LilyPond ... Placed in the public domain ..."). A credit whose text contains any
 //! of these terms (case-insensitive) is dropped like the lone-artifact credits, so it never reflows into the title frame.
 //! Kept DELIBERATELY SHORT and unambiguous so a real title / composer / subtitle is never caught; this also subsumes the
-//! backlog "corner editorial / typesetter strip" item.
+//! backlog "corner editorial / typesetter strip" item. (Fallback credit apparatus -- see the banner above.)
 static bool isBoilerplateCredit(const QString& text)
 {
     static const QString kBoilerplate[] = {
@@ -243,7 +255,8 @@ struct CreditSlot
     QString mergedText;
 };
 
-//! Gather one credit's text, largest font size, first position, and explicit credit-type.
+//! Gather one credit's text, largest font size, first position, and explicit credit-type. (Fallback credit
+//! apparatus -- see the banner above; never reached for fork output, which carries no <credit>.)
 static void collectCredit(const XmlNode* n, CreditData& out, bool& haveX)
 {
     for (const std::unique_ptr<XmlNode>& k : n->kids)
@@ -311,6 +324,7 @@ static void collectCredit(const XmlNode* n, CreditData& out, bool& haveX)
 //! 1619-wide page, chord-leadsheet's at 449 on 1374), so the column heuristic below would mis-file it as a lyricist;
 //! font size is the reliable title signal -- it is exactly what MuseScore's own middle-column guess falls back to.
 //! Returns nullptr when no candidate carries a font size, so classifyCredit falls back to the pure column heuristic.
+//! (Fallback credit apparatus -- see the banner above.)
 static const CreditData* fontTitleCredit(const std::vector<CreditData>& all)
 {
     double maxFont = 0.0;
@@ -335,7 +349,8 @@ static const CreditData* fontTitleCredit(const std::vector<CreditData>& all)
 //! Classify a credit into a title-frame slot, mirroring MuseScore's own creditWordTypeGuess (importmusicxmlpass1):
 //! an explicit credit-type wins; otherwise the LARGEST-font credit is the title wherever it sits (fontTitleCredit),
 //! the right column is the composer, the left column the lyricist, and a remaining middle credit is a subtitle. This
-//! lets the frame be built deterministically from credit-type, independent of exact position.
+//! lets the frame be built deterministically from credit-type, independent of exact position. (Fallback credit
+//! apparatus -- see the banner above; only exercised on stock / pre-X2 output that still carries positioned credits.)
 static QString classifyCredit(const CreditData& c, const std::vector<CreditData>& all, double pageWidth)
 {
     if (c.explicitType == "title" || c.explicitType == "subtitle"
@@ -414,6 +429,7 @@ static std::unique_ptr<XmlNode> makeText(const QString& text)
 //! builds the TITLE text of the style-aligned title frame from workTitle (movementTitle else workTitle). Placed as the
 //! first child of score-partwise. The title text is the TITLE slot's first line only (see stripBytes), so the importer's
 //! inferFromTitle -- which only splits a MULTI-line title -- never jumps a "Words by X" line to composer or subtitle.
+//! (Fallback credit apparatus -- see the banner above; only called from the `if (anyCredit)` rebuild block.)
 static std::unique_ptr<XmlNode> makeWork(const QString& title)
 {
     std::unique_ptr<XmlNode> work = makeElement("work");
@@ -429,7 +445,8 @@ static std::unique_ptr<XmlNode> makeWork(const QString& title)
 
 //! Build <movement-number>text</movement-number>. createDefaultHeader reads the frame's SUBTITLE from movementNumber
 //! (else workNumber), so this feeds the subtitle slot. The merged subtitle text may carry embedded newlines (several
-//! same-slot scan credits folded into one), which addText renders as a multi-line subtitle.
+//! same-slot scan credits folded into one), which addText renders as a multi-line subtitle. (Fallback credit
+//! apparatus -- see the banner above; only called from the `if (anyCredit)` rebuild block.)
 static std::unique_ptr<XmlNode> makeMovementNumber(const QString& text)
 {
     std::unique_ptr<XmlNode> mn = makeElement("movement-number");
@@ -442,6 +459,7 @@ static std::unique_ptr<XmlNode> makeMovementNumber(const QString& text)
 //! same-named creator metaTags. The merged text may carry embedded newlines -- for the composer this is how the
 //! right-column "arr. X" arranger line rides along inside the composer slot ("Composer\narr. X"), with no separate
 //! arranger creator (parity with the prior credit emission, and no doubled "arr." when the Confirm dialog re-applies).
+//! (Fallback credit apparatus -- see the banner above; only called from the `if (anyCredit)` rebuild block.)
 static std::unique_ptr<XmlNode> makeCreator(const QString& type, const QString& text)
 {
     std::unique_ptr<XmlNode> creator = makeElement("creator");
@@ -454,7 +472,8 @@ static std::unique_ptr<XmlNode> makeCreator(const QString& type, const QString& 
 //! Rewrite an <identification>'s creators from the classified slots: DROP every existing <creator> (otherwise the
 //! importer's last-creator-wins would keep a stale Audiveris value) and PREPEND the composer then lyricist creators,
 //! preserving every other child -- the <encoding><software> that drives exporter-software detection above all. Creators
-//! come before encoding in the schema, so prepending keeps the element well-ordered.
+//! come before encoding in the schema, so prepending keeps the element well-ordered. (Fallback credit apparatus --
+//! see the banner above; only called from the `if (anyCredit)` rebuild block, so fork output's creators are untouched.)
 static void applyCreators(XmlNode* ident, const QString& composerText, const QString& lyricistText)
 {
     std::vector<std::unique_ptr<XmlNode> > rebuilt;
@@ -1673,7 +1692,11 @@ QByteArray ScanGeometryStripper::stripBytes(const QByteArray& xml)
     }
 
     //! Collect every scan credit (in document order), dropping scan artifacts (a lone quote, "*", a page number -- any
-    //! text with no letter) and the organ "Great"-manual "Gt" registration marks (behind the toggle).
+    //! text with no letter) and the organ "Great"-manual "Gt" registration marks (behind the toggle). This is the entry
+    //! to the FALLBACK credit apparatus (see the banner above the credit helpers): for Audiveris FORK output there are no
+    //! <credit> elements, so this loop collects nothing and `anyCredit` stays false -- the classify / merge / rebuild
+    //! below is then skipped entirely and the input title / creator metadata is left exactly as it arrived. It engages
+    //! only for stock / pre-X2 Audiveris output that still carries positioned credits.
     std::vector<CreditData> kept;
     bool anyCredit = false;
     for (const std::unique_ptr<XmlNode>& k : scoreRoot->kids)
@@ -1793,6 +1816,9 @@ QByteArray ScanGeometryStripper::stripBytes(const QByteArray& xml)
     }
 
     //! Rebuild the score-root children (only when the scan carried credits, i.e. there is a classification to apply).
+    //! This is the FALLBACK rebuild (see the banner above the credit helpers): it runs ONLY when `anyCredit` is true, so
+    //! for Audiveris FORK output -- which carries no <credit> -- it is skipped and the input metadata passes through
+    //! untouched; it fires only on stock / pre-X2 output that still emits positioned credits.
     //! Emit ZERO positioned <credit>s -- createDefaultHeader fires only when the importer's credit list is empty, so one
     //! surviving credit with letters would suppress it. Overwrite stale input metadata rather than merge with it: drop
     //! every existing <work> / <movement-title> / <movement-number> and re-inject <work><work-title> (title slot) +
