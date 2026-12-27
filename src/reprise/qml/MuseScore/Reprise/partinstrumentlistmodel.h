@@ -129,6 +129,13 @@ class PartInstrumentListModel : public QAbstractListModel
     //! this NOTIFY. Re-emitted whenever a row's selectedForGroup toggles (and on setRows, which clears every selection).
     Q_PROPERTY(int selectedForGroupCount READ selectedForGroupCount NOTIFY selectionChanged)
 
+    //! 0.30.2 GROUP-AFFORDANCE GATE: how many rows are single-staff grouping CANDIDATES right now -- the same predicate that
+    //! decides a row shows its group checkbox (see isGroupCandidate): a single-staff part, not marked for removal, not already
+    //! grouped, not set to split. The Instrument Names tab hides BOTH the "tick two or more..." hint AND every per-row group
+    //! checkbox when this is < 2 (grouping is impossible with 0 or 1 candidate), so the affordance never shows where it cannot
+    //! act. Re-emitted whenever a predicate input moves: setRows, setMarkedForRemoval, groupSelected, ungroup, setSplitRequested.
+    Q_PROPERTY(int groupableSingleStaffCount READ groupableSingleStaffCount NOTIFY groupableSingleStaffCountChanged)
+
 public:
     explicit PartInstrumentListModel(QObject* parent = nullptr);
 
@@ -234,6 +241,10 @@ public:
     int selectedForGroupCount() const;
     int32_t splitRequestedCount() const;
 
+    //! 0.30.2: count of single-staff grouping candidates (see isGroupCandidate). Drives the groupableSingleStaffCount
+    //! Q_PROPERTY so the hint + per-row group checkboxes hide when fewer than two parts can actually be grouped.
+    int groupableSingleStaffCount() const;
+
     //! Read-only row access for ImportConfirmModel::applyEditsToScore() (the apply pass) and chooseInstrument() (building the
     //! picker key). rowAt returns nullptr for an out-of-range index.
     const std::vector<PartInstrumentRow>& rows() const { return m_rows; }
@@ -249,9 +260,19 @@ signals:
     //! "Group into grand staff" toolbar action re-evaluates canGroupSelection().
     void selectionChanged();
 
+    //! 0.30.2: fired whenever the number of single-staff grouping candidates changes (setRows, setMarkedForRemoval,
+    //! groupSelected, ungroup, setSplitRequested), so the QML group hint + per-row checkboxes re-bind their visibility.
+    void groupableSingleStaffCountChanged();
+
 private:
     //! The F2 badge words for a guess state (localised).
     static QString badgeTextFor(GuessState s);
+
+    //! 0.30.2: the single-staff grouping-candidate predicate, kept in ONE place so the groupableSingleStaffCount tally and the
+    //! QML per-row group-checkbox visibility always agree. A candidate is a single-staff part (nstaves == 1) that is not marked
+    //! for removal, not already in a group (groupKey == 0) and not set to split. MIRRORED by the checkbox `visible:` in
+    //! ImportConfirmDialog.qml -- keep the two in step if either changes.
+    static bool isGroupCandidate(const PartInstrumentRow& r);
 
     //! 0.21.6 SECTION GROUPING. Partition m_rows into groups and set each group's leading row's sectionHeader:
     //! - The MAIN group = every part whose spanStart equals the minimum spanStart (present from the opening). One group.

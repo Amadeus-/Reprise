@@ -1319,10 +1319,15 @@ StyledDialogView {
                             //! fuses them into one braced grand-staff part on Save (the notes stay on their own staves -- a
                             //! pure re-parent, never a note merge). The parts need NOT be adjacent in the list. Enabled only
                             //! for a valid multi-selection (canGroupSelection: >=2 single-staff, un-grouped, surviving parts);
-                            //! the C++ model backstops the same guard. Shown whenever the list has more than one part.
+                            //! the C++ model backstops the same guard.
+                            //! 0.30.2 GROUP-AFFORDANCE GATE: the whole toolbar (hint + button) shows ONLY when at least two
+                            //! single-staff grouping CANDIDATES exist (groupableSingleStaffCount >= 2) -- with 0 or 1 grouping
+                            //! is impossible (e.g. one single-staff part beside a grand staff), so the hint would mislead. The
+                            //! button already self-hides until >=2 are ticked (0.29.0); this collapses the row entirely so no
+                            //! empty gap is left. The hint below carries the same gate explicitly for clarity.
                             RowLayout {
                                 width: parent.width
-                                visible: instrRepeater.count > 1
+                                visible: instrRepeater.count > 1 && confirmModel.instrumentRows.groupableSingleStaffCount >= 2
                                 spacing: 10
 
                                 FlatButton {
@@ -1353,6 +1358,9 @@ StyledDialogView {
 
                                 StyledTextLabel {
                                     Layout.fillWidth: true
+                                    //! 0.30.2: hidden when fewer than two single-staff parts can be grouped (the parent RowLayout
+                                    //! already collapses in that case; this keeps the hint's own gate explicit per the fix spec).
+                                    visible: confirmModel.instrumentRows.groupableSingleStaffCount >= 2
                                     text: confirmModel.instrumentRows.selectedForGroupCount > 0
                                           ? qsTrc("reprise", "%1 selected — tick two or more single-staff parts, then group them.")
                                             .arg(confirmModel.instrumentRows.selectedForGroupCount)
@@ -1566,9 +1574,14 @@ StyledDialogView {
                                             //! grouping CANDIDATE: a single-staff part that is not already grouped, not split, and not
                                             //! marked for removal. Ticking it feeds canGroupSelection() + the toolbar's "Group into
                                             //! grand staff" action; the model clears it the moment the group is stamped.
+                                            //! 0.30.2 GROUP-AFFORDANCE GATE: ALSO requires at least two such candidates to exist
+                                            //! (groupableSingleStaffCount >= 2) -- with a lone candidate there is nothing to group it
+                                            //! with, so the checkbox would mislead. The single-staff-candidate predicate here mirrors
+                                            //! PartInstrumentListModel::isGroupCandidate, which the count tallies (keep them in step).
                                             CheckBox {
                                                 Layout.alignment: Qt.AlignVCenter
                                                 visible: model.nstaves === 1 && !model.markedForRemoval && model.groupKey === 0 && !model.splitRequested
+                                                         && confirmModel.instrumentRows.groupableSingleStaffCount >= 2
                                                 checked: model.selectedForGroup
                                                 onClicked: confirmModel.instrumentRows.setSelectedForGroup(index, !model.selectedForGroup)
                                             }
