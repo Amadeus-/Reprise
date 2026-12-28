@@ -430,6 +430,37 @@ DockPage {
             }
         },
 
+        //! Reprise (0.31.0): CORRECTION KEYPAD. A Sibelius/PhotoScore-style on-screen pad that CORRECTS the current score
+        //! selection against the original scan -- it dispatches muse's EXISTING note-entry commands (duration / dot / rest /
+        //! tie / accidental / tuplet / voice) onto the live selection the bad-timing navigator produces, one undo step per
+        //! click, never entering note-input mode. Its own floatable+dockable DockPanel in the right proofing column, a sibling
+        //! directly beneath the "Full detail view" magnifier/navigator so the whole correction workflow reads top-to-bottom in
+        //! one column (band -> scan -> worklist -> keypad). Mirrors proofingMagnifierPanel's dock setup. REPRISE DIVERGENCE.
+        DockPanel {
+            id: correctionKeypadPanel
+
+            objectName: "correctionKeypadPanel"
+            title: qsTrc("reprise", "Correction keypad")
+
+            navigationSection: root.navigationPanelSec(correctionKeypadPanel.location)
+
+            width: 257
+            minimumWidth: 220
+            maximumWidth: 900
+
+            minimumHeight: root.panelMinDimension
+            maximumHeight: root.panelMaxDimension
+
+            groupName: root.verticalPanelsGroup
+            location: Location.Right
+
+            dropDestinations: root.verticalPanelDropDestinations
+
+            CorrectionKeypad {
+                navigationSection: correctionKeypadPanel.navigationSection
+            }
+        },
+
         // =============================================
         // Horizontal Panels
         // =============================================

@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.31.0] — 2026-12-27
+
+### Added
+- **A Sibelius-style on-screen correction keypad for fixing a scanned measure against the original.** A new "Correction keypad" panel in the right-hand proofing column (beneath the Full detail view and Timing problems list) gives a clickable pad of note durations (whole through 32nd), augmentation dot, rest, tie, accidentals (flat/natural/sharp, plus double-flat and double-sharp), triplet (with an "Other…" button for any other ratio), and voices 1–4. Select a wrong note or rest in the score — the Timing problems list already jumps you to the bad measure — then click the correct value on the keypad to fix it in place, one undo step per click. The buttons light up to show the selected note's current duration, dot, rest, accidental and voice, and the whole pad is greyed out until a note or rest is selected, so clicking it never switches the score into note-entry mode. The keypad only exposes the same per-note edits you could already make by keyboard — it never auto-fixes or re-bars a measure — so corrections stay faithful to the scan.
+
 ## [0.30.2] — 2026-12-27
 
 ### Fixed

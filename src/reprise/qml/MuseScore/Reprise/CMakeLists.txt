@@ -50,6 +50,8 @@ qt_add_qml_module(reprise_qml
         repriseexportmodel.h
         reprisestatusbarexportmodel.cpp
         reprisestatusbarexportmodel.h
+        correctionkeypadmodel.cpp
+        correctionkeypadmodel.h
         reprisetestmode.cpp
         reprisetestmode.h
     QML_FILES
@@ -66,6 +68,7 @@ qt_add_qml_module(reprise_qml
         ProofingMagnifier.qml
         ProofingZoomReadout.qml
         BadTimingNavigator.qml
+        CorrectionKeypad.qml
     RESOURCES
         resources/titlebar-mark.svg
     IMPORTS
