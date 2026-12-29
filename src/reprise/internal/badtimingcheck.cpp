@@ -31,6 +31,52 @@
 #include "engraving/dom/segment.h"
 
 namespace mu::reprise {
+//! Does this measure BEGIN with a RESTATED (non-initial) time signature? A SegmentType::TimeSig segment at the measure's
+//! very start (rtick 0) marks a time-signature statement there; the SCORE'S OPENING time signature also sits at the first
+//! measure's start, so we exclude the first measure -- any later measure carrying an opening TimeSig segment is a genuine
+//! mid-score restatement (the signature that a fresh section re-announces). This is the primary signal that the measure
+//! starts a new section.
+static bool startsWithRestatedTimeSig(const mu::engraving::Measure* measure)
+{
+    if (!measure || measure == measure->score()->firstMeasure())
+    {
+        return false;
+    }
+
+    return measure->findSegmentR(mu::engraving::SegmentType::TimeSig, mu::engraving::Fraction(0, 1)) != nullptr;
+}
+
+//! Does the measure IMMEDIATELY AFTER `measure` begin a new section? True when a next measure exists and it opens with a
+//! restated (non-initial) time signature -- the signature a new section re-announces. The exclusion's extra conservatism
+//! (a section-ending barline / section break on `measure` itself) is applied by the caller, not here. Public (declared in
+//! the header) so the reprise.timing-problems dump can report nextRestatesTimeSig from the SAME test the exclusion uses.
+bool nextMeasureStartsNewSection(const mu::engraving::Measure* measure)
+{
+    return measure && measure->nextMeasure() && startsWithRestatedTimeSig(measure->nextMeasure());
+}
+
+//! The FIRST measure of the section that `measure` belongs to. Walk backwards via prevMeasure() until a section boundary is
+//! crossed: a boundary sits immediately before a measure that opens a new section (restated time signature) and immediately
+//! after a measure carrying a section break. Stop at the measure right after that boundary (the section's opening bar). If no
+//! boundary is crossed, the section opens at the score's first measure. Never returns null for a measure belonging to a score.
+static const mu::engraving::Measure* sectionFirstMeasure(const mu::engraving::Measure* measure)
+{
+    const mu::engraving::Measure* cur = measure;
+    while (const mu::engraving::Measure* prev = cur->prevMeasure())
+    {
+        //! `cur` opens a new section (its own start restates the time signature), or `prev` ends one (a section break): either
+        //! way the boundary is between prev and cur, so `cur` is the section's first measure.
+        if (startsWithRestatedTimeSig(cur) || prev->sectionBreak())
+        {
+            break;
+        }
+
+        cur = prev;
+    }
+
+    return cur;
+}
+
 //! Why is this irregular (ticks != timesig) measure a LEGIT short bar that must NOT be flagged as "wrong length" -- or
 //! None if it IS a genuine wrong-length error? Three cases, all using MuseScore's own semantics so a real pickup is never
 //! surfaced. Branches are tested IN ORDER, and the FIRST that matches wins, so the reported reason is stable:
@@ -65,6 +111,25 @@ IrregularExclusion irregularExclusionReason(const mu::engraving::Measure* measur
         }
     }
 
+    //! 2b. SectionFinalBar -- the FinalBar bet (branch 2) scoped to a SECTION that ends mid-piece. An under-full bar M whose
+    //! NEXT measure re-announces the time signature (a new section opens there) and whose short length exactly completes ITS
+    //! section's opening anacrusis (sectionFirst->ticks() + M->ticks() == one full nominal bar) is the classic
+    //! section-close-then-restart completion, not a dropped-beat error. EXACT PARITY with branch 2 (which excludes the
+    //! whole-score final bar on position + anacrusis-completion, with NO barline check) -- merely scoped to an internal section
+    //! boundary signalled by the time-signature restatement, not the end of the score. SAFETY preserved: gated on ticks() <
+    //! timesig() so an OVER-full bar is never excluded; the next-measure restatement + the exact anacrusis-completion arithmetic
+    //! together keep a lone short bar (no following section marker) and a short bar that does NOT complete its own section's
+    //! opening anacrusis still flagged.
+    if (measure->ticks() < measure->timesig() && nextMeasureStartsNewSection(measure))
+    {
+        const mu::engraving::Measure* sectionFirst = sectionFirstMeasure(measure);
+        if (sectionFirst && sectionFirst != measure && sectionFirst->isAnacrusis()
+            && (measure->ticks() + sectionFirst->ticks() == measure->timesig()))
+        {
+            return IrregularExclusion::SectionFinalBar;
+        }
+    }
+
     //! 3. Mid-piece completion+pickup pair. Only an UNDER-full bar can be half of such a pair (an over-full bar is a real
     //! error), so gate on that first -- this is the safety property that keeps m.37's 138/128 overflow flagged.
     if (measure->ticks() < measure->timesig())
@@ -91,6 +156,40 @@ static bool isExcludedIrregularMeasure(const mu::engraving::Measure* measure)
     return irregularExclusionReason(measure) != IrregularExclusion::None;
 }
 
+int32_t editorDisplayNumber(const mu::engraving::Measure* measure)
+{
+    if (!measure)
+    {
+        return 0;
+    }
+
+    //! A measure excluded from numbering (the leading pickup) returns 0 -- a non-colliding label, so it never duplicates the
+    //! "1" the first real bar shows. Every other bar uses MuseScore's layout-assigned 0-based measureNumber() + 1, which already
+    //! excludes a leading pickup from the count (so the editor and these Reprise surfaces agree).
+    if (measure->excludeFromNumbering())
+    {
+        return 0;
+    }
+
+    return static_cast<int32_t>(measure->measureNumber()) + 1;
+}
+
+int32_t editorDisplayNumberForIndex(const mu::engraving::Score* score, int32_t measureIndex0)
+{
+    if (!score || measureIndex0 < 0)
+    {
+        return 0;
+    }
+
+    const mu::engraving::Measure* measure = score->firstMeasure();
+    for (int32_t i = 0; i < measureIndex0 && measure; ++i)
+    {
+        measure = measure->nextMeasure();
+    }
+
+    return editorDisplayNumber(measure);
+}
+
 //! Append the problem rows for one measure (replicates the sanityCheckLocal per-staff branches, NO mutation, PLUS a
 //! Reprise-only measure-level WRONG-LENGTH check).
 //!
@@ -110,7 +209,10 @@ static void scanMeasure(const mu::engraving::Measure* measure, int32_t measureIn
 {
     const mu::engraving::Fraction mLen = measure->ticks();
     const mu::engraving::Fraction mSig = measure->timesig();
-    const int32_t measureNumber1 = measureIndex0 + 1;
+    //! Reprise (0.32.2): the DISPLAYED number is the editor's layout-assigned number (excludes a leading pickup from the
+    //! count), so a navigator row reads the same bar number the user sees in the open editor -- NOT the positional index
+    //! (measureIndex0), which counts the pickup as m.1. measureIndex0 stays the stable navigation/geometry key below.
+    const int32_t measureNumber1 = editorDisplayNumber(measure);
 
     //! Measure-level WRONG LENGTH: actual length != time-signature nominal. One per-measure entry (staff "—"), and it
     //! absorbs the per-staff voice rows for this bar (dedupe) so a single coherent row stands for the whole measure.

@@ -27,6 +27,7 @@
 
 #include <QAbstractItemModel>
 #include <QByteArray>
+#include <QCursor>
 #include <QHash>
 #include <QtGlobal>
 #include <QDir>
@@ -35,6 +36,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QPoint>
 #include <QImage>
 #include <QImageReader>
 #include <QScreen>
@@ -73,6 +75,7 @@
 #include "engraving/dom/note.h"
 #include "engraving/dom/pitchspelling.h"
 #include "engraving/types/constants.h"
+#include "engraving/types/types.h"
 
 #include "reprise/reprisecommands.h"
 
@@ -2482,6 +2485,38 @@ muse::RetVal<ProofingDebugRegularizeCommand::Output> ImportPdfController::proofi
         out.after = out.before;
     }
 
+    //! Reprise (0.32.2) FlashOnly cursor-jump coverage: drive the navigator's FlashOnly warp onto this measure (the EXACT
+    //! post-Fix cue) and report whether the OS pointer stayed put + the flash fired, so a tester asserts the no-pointer-warp
+    //! behavior with no screenshot. QCursor::pos() is captured AROUND the warp; reached/flashRequested/flashRect come from the
+    //! model's own telemetry (lastWarpJson). When the navigator panel is not open, or the editor view's geometry cannot be
+    //! resolved (a hidden --test window -> warpReached false), the pointer still cannot move, so before == after holds.
+    QObject* navModel = proofingViewControl() ? proofingViewControl()->navigatorModel() : nullptr;
+    if (navModel)
+    {
+        const QPoint before = QCursor::pos();
+        QMetaObject::invokeMethod(navModel, "testPerformWarp", Qt::DirectConnection,
+                                  Q_ARG(int, cmd.measure), Q_ARG(QString, QStringLiteral("flashOnly")));
+        const QPoint after = QCursor::pos();
+
+        out.pointerGlobalBefore = std::to_string(before.x()) + "," + std::to_string(before.y());
+        out.pointerGlobalAfter = std::to_string(after.x()) + "," + std::to_string(after.y());
+
+        QString warpJson;
+        QMetaObject::invokeMethod(navModel, "lastWarpJson", Qt::DirectConnection, Q_RETURN_ARG(QString, warpJson));
+        const QJsonObject w = QJsonDocument::fromJson(warpJson.toUtf8()).object();
+        out.warpReached = w.value("reached").toBool();
+        out.flashRequested = w.value("flashRequested").toBool();
+        if (out.warpReached)
+        {
+            const QString rect = QString("%1,%2,%3,%4")
+                                 .arg(w.value("flashRectX").toDouble())
+                                 .arg(w.value("flashRectY").toDouble())
+                                 .arg(w.value("flashRectW").toDouble())
+                                 .arg(w.value("flashRectH").toDouble());
+            out.flashRect = rect.toStdString();
+        }
+    }
+
     return RV::make_ok(out);
 }
 
@@ -2490,13 +2525,36 @@ static const char* exclusionReasonName(IrregularExclusion reason)
 {
     switch (reason)
     {
-    case IrregularExclusion::None:           return "none";
-    case IrregularExclusion::LeadingPickup:  return "leading-pickup";
-    case IrregularExclusion::CompletionPair: return "completion-pair";
-    case IrregularExclusion::FinalBar:       return "final-bar";
+    case IrregularExclusion::None:            return "none";
+    case IrregularExclusion::LeadingPickup:   return "leading-pickup";
+    case IrregularExclusion::CompletionPair:  return "completion-pair";
+    case IrregularExclusion::FinalBar:        return "final-bar";
+    case IrregularExclusion::SectionFinalBar: return "section-final";
     }
 
     return "none";
+}
+
+//! Map a measure's end-barline type to a short stable wire string for the timing-problems dump (0.32.2). Only the distinct
+//! numeric BarLineType values are switched (SINGLE==NORMAL and FINAL==END are aliases, so they are not listed separately).
+static const char* barLineTypeName(mu::engraving::BarLineType type)
+{
+    switch (type)
+    {
+    case mu::engraving::BarLineType::NORMAL:           return "normal";
+    case mu::engraving::BarLineType::DOUBLE:           return "double";
+    case mu::engraving::BarLineType::START_REPEAT:     return "start-repeat";
+    case mu::engraving::BarLineType::END_REPEAT:       return "end-repeat";
+    case mu::engraving::BarLineType::BROKEN:           return "broken";
+    case mu::engraving::BarLineType::END:              return "end";
+    case mu::engraving::BarLineType::END_START_REPEAT: return "end-start-repeat";
+    case mu::engraving::BarLineType::DOTTED:           return "dotted";
+    case mu::engraving::BarLineType::REVERSE_END:      return "reverse-end";
+    case mu::engraving::BarLineType::HEAVY:            return "heavy";
+    case mu::engraving::BarLineType::DOUBLE_HEAVY:     return "double-heavy";
+    }
+
+    return "normal";
 }
 
 muse::RetVal<TimingProblemsCommand::Output> ImportPdfController::timingProblems()
@@ -2526,8 +2584,8 @@ muse::RetVal<TimingProblemsCommand::Output> ImportPdfController::timingProblems(
     //! One row per IRREGULAR measure (actual length != nominal time signature). flagged + exclusionReason come from the SAME
     //! irregularExclusionReason() the navigator walk uses, so this dump can never disagree with the live Timing-problems list.
     QJsonArray rows;
-    int32_t number1 = 1;
-    for (const engraving::Measure* m = score->firstMeasure(); m; m = m->nextMeasure(), ++number1)
+    int32_t index0 = 0;
+    for (const engraving::Measure* m = score->firstMeasure(); m; m = m->nextMeasure(), ++index0)
     {
         const auto mLen = m->ticks();
         const auto mSig = m->timesig();
@@ -2544,7 +2602,12 @@ muse::RetVal<TimingProblemsCommand::Output> ImportPdfController::timingProblems(
         const QString sigStr = QString::fromStdString(mSig.toString().toStdString());
 
         QJsonObject e;
-        e["measureNumber"] = number1;
+        //! measureNumber stays the POSITIONAL 1-based number (pickup = 1) for back-compat; measureIndex0 is the stable
+        //! positional key (pickup = 0); displayedMeasureNumber is the EDITOR's number (excludes the pickup; pickup = 0) -- the
+        //! 0.32.2 FIX-3 field a tester asserts equals the editor's and is one less than measureNumber for post-pickup bars.
+        e["measureNumber"] = index0 + 1;
+        e["measureIndex0"] = index0;
+        e["displayedMeasureNumber"] = editorDisplayNumber(m);
         e["ticks"] = ticksStr;
         e["timesig"] = sigStr;
         e["flagged"] = flagged;
@@ -2552,6 +2615,10 @@ muse::RetVal<TimingProblemsCommand::Output> ImportPdfController::timingProblems(
         e["kind"] = "WrongLength";
         e["found"] = ticksStr;
         e["expected"] = sigStr;
+        //! 0.32.2 FIX-1 observability: the two signals the SectionFinalBar exclusion keys on -- this bar's end barline and
+        //! whether the next measure re-announces the time signature (from the SAME nextMeasureStartsNewSection the exclusion uses).
+        e["endBarlineType"] = QString::fromUtf8(barLineTypeName(m->endBarLineType()));
+        e["nextRestatesTimeSig"] = nextMeasureStartsNewSection(m);
         e["exclusionReason"] = exclusionReasonName(reason);
         rows.push_back(e);
     }

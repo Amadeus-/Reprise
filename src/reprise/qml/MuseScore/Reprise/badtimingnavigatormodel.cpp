@@ -26,6 +26,8 @@
 
 #include <QCursor>
 #include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPointF>
 #include <QQuickItem>
 #include <QRectF>
@@ -369,9 +371,10 @@ void BadTimingNavigatorModel::regularize(int row)
 
     //! Warp the cursor onto the just-regularized measure in the editor (deferred so it lands on the settled scroll from the
     //! showItem above), the same courtesy as a navigator double-click. Scheduled by the captured measure index, not the row.
-    //! FLASH cue: the measure is no longer a problem (its red overlay has cleared), so the warp lands with a transient
-    //! accent-blue flash box marking the just-fixed bar rather than pulsing a (now-absent) red overlay.
-    scheduleWarp(targetMeasureIndex0, WarpCue::Flash);
+    //! FLASH-ONLY cue (Reprise 0.32.2): the measure is no longer a problem (its red overlay has cleared), so mark the just-fixed
+    //! bar with the transient accent-blue flash box -- but do NOT warp the OS pointer. A one-click Fix must not yank the cursor
+    //! across the screen to the editor; the flash (which uses the selection, not the pointer) already shows where the fix landed.
+    scheduleWarp(targetMeasureIndex0, WarpCue::FlashOnly);
 
     return;
 }
@@ -493,23 +496,79 @@ void BadTimingNavigatorModel::trimToTimeSignature(int row)
         notation->interaction()->showItem(trimmed);
     }
 
-    scheduleWarp(targetMeasureIndex0, WarpCue::Flash);
+    //! FLASH-ONLY (Reprise 0.32.2), mirroring regularize(): flash the just-trimmed bar without warping the OS pointer.
+    scheduleWarp(targetMeasureIndex0, WarpCue::FlashOnly);
 
     return;
 }
 
-int BadTimingNavigatorModel::rowForOverfullMeasure(int measureNumber1) const
+int BadTimingNavigatorModel::rowForOverfullMeasureIndex(int measureIndex0) const
 {
-    //! First over-full (canTrim) row whose 1-based measure number matches. -1 when none (the --test driver then no-ops).
+    //! First over-full (canTrim) row whose POSITIONAL measure index matches. -1 when none (the --test driver then no-ops).
+    //! Keyed on measureIndex0 (not the displayed number) so a pickup and bar 1 -- which can share a displayed number -- never
+    //! collide: the positional index addresses exactly one bar.
     for (size_t i = 0; i < m_entries.size(); ++i)
     {
-        if (m_entries[i].measureNumber1 == measureNumber1 && i < m_canTrim.size() && m_canTrim[i])
+        if (m_entries[i].measureIndex0 == measureIndex0 && i < m_canTrim.size() && m_canTrim[i])
         {
             return static_cast<int>(i);
         }
     }
 
     return -1;
+}
+
+QString BadTimingNavigatorModel::lastWarpJson() const
+{
+    const char* cueName = "none";
+    switch (m_lastWarpCue)
+    {
+    case WarpCue::None:      cueName = "none"; break;
+    case WarpCue::Pulse:     cueName = "pulse"; break;
+    case WarpCue::Flash:     cueName = "flash"; break;
+    case WarpCue::FlashOnly: cueName = "flashOnly"; break;
+    }
+
+    QJsonObject o;
+    o["cue"] = QString::fromUtf8(cueName);
+    o["reached"] = m_lastWarpReached;
+    o["flashRequested"] = m_lastWarpFlashRequested;
+    o["pointerBeforeX"] = m_lastWarpPointerBefore.x();
+    o["pointerBeforeY"] = m_lastWarpPointerBefore.y();
+    o["pointerAfterX"] = m_lastWarpPointerAfter.x();
+    o["pointerAfterY"] = m_lastWarpPointerAfter.y();
+    o["moved"] = (m_lastWarpPointerBefore != m_lastWarpPointerAfter);
+    o["flashRectX"] = m_lastWarpFlashRect.x();
+    o["flashRectY"] = m_lastWarpFlashRect.y();
+    o["flashRectW"] = m_lastWarpFlashRect.width();
+    o["flashRectH"] = m_lastWarpFlashRect.height();
+
+    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+void BadTimingNavigatorModel::testPerformWarp(int measureIndex0, const QString& cueName)
+{
+    WarpCue cue = WarpCue::FlashOnly;
+    if (cueName == "flash")
+    {
+        cue = WarpCue::Flash;
+    }
+    else if (cueName == "pulse")
+    {
+        cue = WarpCue::Pulse;
+    }
+    else if (cueName == "none")
+    {
+        cue = WarpCue::None;
+    }
+
+    //! Set the pending target + cue and run performWarp SYNCHRONOUSLY (no settle timer), so the telemetry is ready to read in
+    //! the same call. Exactly the state scheduleWarp sets, minus the deferral -- the behavior under test is performWarp itself.
+    m_pendingWarpMeasureIndex0 = static_cast<int32_t>(measureIndex0);
+    m_pendingWarpCue = cue;
+    performWarp();
+
+    return;
 }
 
 void BadTimingNavigatorModel::warpCursorToMeasure(int row)
@@ -568,6 +627,15 @@ void BadTimingNavigatorModel::performWarp()
     const WarpCue cue = m_pendingWarpCue;
     m_pendingWarpMeasureIndex0 = -1;
     m_pendingWarpCue = WarpCue::None;
+
+    //! Reprise (0.32.2) --test telemetry: record this warp so lastWarpJson() can report it. Seed before/after to the current
+    //! pointer so a warp that bails early (no view / no geometry) correctly reads "pointer unchanged"; reached/flash stay false.
+    m_lastWarpCue = cue;
+    m_lastWarpReached = false;
+    m_lastWarpFlashRequested = false;
+    m_lastWarpPointerBefore = QCursor::pos();
+    m_lastWarpPointerAfter = m_lastWarpPointerBefore;
+    m_lastWarpFlashRect = QRectF();
 
     if (measureIndex0 < 0)
     {
@@ -637,8 +705,17 @@ void BadTimingNavigatorModel::performWarp()
 
     //! View px -> GLOBAL screen coords (QQuickItem::mapToGlobal is multi-monitor aware), then warp the OS cursor. The real
     //! cursor landing over the bar fires the editor's hover-follow, which re-syncs the band + magnifier to the measure.
+    //! Reprise (0.32.2) FLASH-ONLY: a post-Fix/Trim warp (WarpCue::FlashOnly) SKIPS the pointer move -- the flash cue below
+    //! (which uses the selection, not the pointer) still fires, so the fixed bar is marked without yanking the OS cursor.
     const QPointF globalPos = view->mapToGlobal(centerViewPx);
-    QCursor::setPos(globalPos.toPoint());
+    m_lastWarpReached = true;
+    m_lastWarpFlashRect = viewRect;
+    m_lastWarpPointerBefore = QCursor::pos();
+    if (cue != WarpCue::FlashOnly)
+    {
+        QCursor::setPos(globalPos.toPoint());
+    }
+    m_lastWarpPointerAfter = QCursor::pos();
 
     //! FOCUS CUE: now that the pointer has landed on the measure, ask the editor-side cue sink (ProblemMeasureHighlightModel,
     //! which owns the editor overlays) to draw the cue -- synchronously here, before the warp's own hover-move event is
@@ -653,10 +730,14 @@ void BadTimingNavigatorModel::performWarp()
             if (cue == WarpCue::Pulse)
             {
                 QMetaObject::invokeMethod(cueSink, "requestPulse", Qt::DirectConnection);
+                m_lastWarpFlashRequested = true;
             }
-            else if (cue == WarpCue::Flash)
+            else if (cue == WarpCue::Flash || cue == WarpCue::FlashOnly)
             {
+                //! FlashOnly fires the SAME flash as Flash (the just-fixed bar's accent-blue box) -- only the pointer warp
+                //! above is skipped for FlashOnly.
                 QMetaObject::invokeMethod(cueSink, "requestFlashForSelection", Qt::DirectConnection);
+                m_lastWarpFlashRequested = true;
             }
         }
     }

@@ -718,6 +718,15 @@ struct ProofingDebugRegularizeCommand {
         std::string after;
         std::string timesig;
         std::string error;
+        //! Reprise (0.32.2) FlashOnly cursor-jump coverage: after regularizing, the handler drives the navigator's FlashOnly
+        //! warp onto this measure (the exact post-Fix cue) and reports whether the OS pointer stayed put and the flash fired,
+        //! so a tester asserts the no-pointer-warp behavior WITHOUT a screenshot. All empty/false when the navigator panel
+        //! is not open or the editor view's geometry could not be resolved (e.g. a hidden --test window -> warpReached false).
+        bool warpReached = false;
+        std::string pointerGlobalBefore;   // "x,y" global screen px just before the (skipped) pointer warp
+        std::string pointerGlobalAfter;    // "x,y" just after -- equals pointerGlobalBefore for the FlashOnly cue
+        bool flashRequested = false;       // whether the flash cue fired (the fixed-bar accent-blue box)
+        std::string flashRect;             // "x,y,w,h" the flash target rect in editor view px (empty when not resolved)
     };
 
     using O = ProofingDebugRegularizeCommand::Output;
@@ -729,6 +738,11 @@ struct ProofingDebugRegularizeCommand {
         muse::rcommand::Field{ "after", &O::after, "The measure's actual length after (== timesig when regularized)" },
         muse::rcommand::Field{ "timesig", &O::timesig, "The measure's nominal time signature, as a fraction" },
         muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
+        muse::rcommand::Field{ "warpReached", &O::warpReached, "Whether the FlashOnly warp resolved the editor-view geometry (false on a hidden --test window)" },
+        muse::rcommand::Field{ "pointerGlobalBefore", &O::pointerGlobalBefore, "Global pointer px 'x,y' before the warp" },
+        muse::rcommand::Field{ "pointerGlobalAfter", &O::pointerGlobalAfter, "Global pointer px 'x,y' after the warp (== before for FlashOnly: the pointer must not move)" },
+        muse::rcommand::Field{ "flashRequested", &O::flashRequested, "Whether the just-fixed-bar flash cue fired" },
+        muse::rcommand::Field{ "flashRect", &O::flashRect, "The flash target rect 'x,y,w,h' in editor view px (empty when geometry unresolved)" },
     };
 };
 
@@ -822,8 +836,13 @@ struct TimingProblemsCommand {
                                "Number of irregular measures (actual length != nominal time signature) -- the row count" },
         muse::rcommand::Field{ "rowsJson", &O::rowsJson,
                                "JSON array, one object per irregular measure: "
-                               "[{measureNumber,ticks,timesig,flagged,kind,found,expected,exclusionReason}] where "
-                               "exclusionReason is one of none|leading-pickup|completion-pair|final-bar (none ⇒ flagged)" },
+                               "[{measureNumber,measureIndex0,displayedMeasureNumber,ticks,timesig,flagged,kind,found,expected,"
+                               "endBarlineType,nextRestatesTimeSig,exclusionReason}] where exclusionReason is one of "
+                               "none|leading-pickup|completion-pair|final-bar|section-final (none ⇒ flagged). measureNumber is the "
+                               "POSITIONAL 1-based number (pickup = 1); measureIndex0 is the 0-based positional key (pickup = 0); "
+                               "displayedMeasureNumber is the EDITOR's number (excludes the pickup; pickup = 0). endBarlineType is "
+                               "the measure's end barline (e.g. normal|double|end) and nextRestatesTimeSig whether the next measure "
+                               "opens with a restated time signature -- the two signals that drive the section-final exclusion" },
     };
 };
 

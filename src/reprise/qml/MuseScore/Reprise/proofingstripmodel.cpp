@@ -862,6 +862,21 @@ void ProofingStripModel::updateCurrentProblemFlag()
     return;
 }
 
+int ProofingStripModel::currentMeasureDisplay() const
+{
+    //! Reprise (0.32.2): map the followed POSITIONAL index to the editor's displayed number (pickup excluded; pickup = 0), so
+    //! the band header reads the same bar number the editor + navigator show. -1 passes through unchanged (nothing followed).
+    if (m_currentMeasure < 0)
+    {
+        return -1;
+    }
+
+    const mu::notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
+    const mu::engraving::Score* score = (notation && notation->elements()) ? notation->elements()->msScore() : nullptr;
+
+    return editorDisplayNumberForIndex(score, m_currentMeasure);
+}
+
 void ProofingStripModel::rebuildProblemSet()
 {
     m_problemMeasures.clear();

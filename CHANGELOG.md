@@ -8,6 +8,16 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.32.2] — 2026-12-29
+
+### Fixed
+- **A short bar that ends a section — the bar whose length completes that section's own opening pickup, right before a new section restates its time signature — is no longer wrongly flagged as a timing problem.** Scores that are built in sections (for example a verse that ends and an "Alternate Refrain" that restates the time signature) often shorten the last bar of a section so it completes the pickup that opened that section. Reprise used to list that bar as "too few beats." Now, when a short bar ends a section (the next bar re-announces the time signature and the bar carries a section-ending barline or break) and its length exactly completes its section's opening pickup, Reprise recognises it as a deliberate section close and leaves it alone. A bar with too many beats is still flagged, a lone short bar with no following section marker is still flagged, and a short bar that does not complete its own section's opening pickup is still flagged.
+- **Clicking Fix or Trim on a Timing problems row no longer yanks the mouse pointer across the screen.** The one-click **Fix** and **Trim to time signature** buttons used to move the OS cursor into the editor onto the bar they changed. They now mark the fixed bar with the same brief blue flash but leave the pointer where it was — a button click no longer steals the cursor. Double-clicking a problem row still moves the pointer onto that bar, as before.
+- **The Timing problems list and the proofing view now show the same bar number the editor shows.** When a score opens with a pickup (anacrusis) bar, the navigator and the proofing follow band / magnifier used to count the pickup as measure 1, so every number was one higher than the editor's. They now show the editor's measure number (which does not count the pickup), so the bar number you read while proofing matches the open score. Navigation and fixes still key off the stable internal position, so nothing jumps to the wrong bar.
+
+### Added
+- **The `reprise.timing-problems` automation tool now reports, per measure, the editor's displayed number, the end-barline type, and whether the next measure restates the time signature**, so an agent-tester can confirm the displayed number matches the editor and can see the section boundary that drives the new section-final exclusion. The `reprise.proofing-debug-regularize` tool now also reports the before/after pointer position and whether the fixed-bar flash fired, so the no-pointer-warp behaviour can be checked without a screenshot. These are part of the developer/test automation surface only and are absent from normal release builds.
+
 ## [0.32.1] — 2026-12-29
 
 ### Fixed

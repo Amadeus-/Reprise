@@ -87,8 +87,13 @@ class ProofingMagnifierModel : public QObject, public muse::Contextable, public 
     Q_PROPERTY(int boxW READ boxW NOTIFY followChanged)
     Q_PROPERTY(int boxH READ boxH NOTIFY followChanged)
 
-    //! The followed global measure index (0-based, pickup = 0), or -1 when nothing is followed. Shown in the header.
+    //! The followed global measure index (0-based, pickup = 0), or -1 when nothing is followed. The STABLE positional key
+    //! (problem-set matching + geometry), NOT the user-facing label.
     Q_PROPERTY(int currentMeasure READ currentMeasure NOTIFY followChanged)
+    //! Reprise (0.32.2): the EDITOR's displayed number for the followed measure (excludes a leading pickup from the count;
+    //! pickup = 0), so the magnifier header reads the SAME bar number the open editor + the navigator show -- not the
+    //! positional index (which counts the pickup as m.1). -1 when nothing is followed. Derived from currentMeasure.
+    Q_PROPERTY(int currentMeasureDisplay READ currentMeasureDisplay NOTIFY followChanged)
     //! A short human-readable pitch label for the followed note (e.g. "C4"), empty on a measure-level fallback. Header.
     Q_PROPERTY(QString currentNoteName READ currentNoteName NOTIFY followChanged)
 
@@ -124,6 +129,7 @@ public:
     int boxW() const { return m_boxW; }
     int boxH() const { return m_boxH; }
     int currentMeasure() const { return m_currentMeasure; }
+    int currentMeasureDisplay() const;
     QString currentNoteName() const { return m_currentNoteName; }
     bool currentMeasureIsProblem() const { return m_currentMeasureIsProblem; }
     double userZoom() const { return m_userZoom; }

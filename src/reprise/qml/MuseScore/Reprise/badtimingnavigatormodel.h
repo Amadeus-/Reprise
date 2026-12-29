@@ -29,6 +29,8 @@
 #include <vector>
 
 #include <QAbstractListModel>
+#include <QPoint>
+#include <QRectF>
 #include <QString>
 #include <qqmlintegration.h>
 
@@ -149,9 +151,25 @@ public:
     Q_INVOKABLE void trimToTimeSignature(int row);
 
     //! Reprise (0.32.0): read-only lookup used by the --test driver (BadTimingNavigator.testTrim): the FIRST over-full
-    //! (canTrim) row whose 1-based measure number matches, or -1 if none. Harmless (a pure query of the live walk); it is
+    //! (canTrim) row whose POSITIONAL measure index matches, or -1 if none. Harmless (a pure query of the live walk); it is
     //! the measure-keyed way an automated test addresses a specific over-full bar without first resolving its list row.
-    Q_INVOKABLE int rowForOverfullMeasure(int measureNumber1) const;
+    //! Reprise (0.32.2): keyed on the POSITIONAL measureIndex0 (pickup = 0), NOT the displayed number -- the displayed number
+    //! can collide (a pickup and bar 1 both show "1"), so only the stable positional index addresses a bar unambiguously.
+    Q_INVOKABLE int rowForOverfullMeasureIndex(int measureIndex0) const;
+
+    //! Reprise (0.32.2) --test telemetry: the last cursor warp as a JSON string, so an automated test can assert the
+    //! FlashOnly cue (post-Fix / post-Trim) left the OS pointer WHERE IT WAS (pointerBefore == pointerAfter) and that the
+    //! flash cue still fired, without a screenshot. Fields: cue, reached (got past the editor-view visibility guard),
+    //! pointerBeforeX/Y, pointerAfterX/Y (global screen px), moved (pointer actually changed), flashRequested, flashRect
+    //! x/y/w/h (view px). Populated by performWarp on every warp; all-zero/false until the first warp.
+    Q_INVOKABLE QString lastWarpJson() const;
+
+    //! Reprise (0.32.2) --test driver: schedule a warp onto the Nth measure (positional, pickup = 0) with the given cue and
+    //! run performWarp SYNCHRONOUSLY (bypassing the 60 ms settle timer), so a test observes the result in the same call via
+    //! lastWarpJson(). cueName is "flashOnly" | "flash" | "pulse" | "none" -- "flashOnly" is the post-Fix/Trim cue under test
+    //! (no pointer warp). A pure drive hook; it only ever reads geometry + (for pulse/flash) moves the OS cursor like the real
+    //! Fix/Trim do, so it is safe to leave un-gated (it is reached only through the --test-gated proofing-debug MCP tool).
+    Q_INVOKABLE void testPerformWarp(int measureIndex0, const QString& cueName);
 
     //! WARP the OS mouse cursor onto row's measure in the EDITOR (lower score pane), centred on the measure, AFTER the
     //! editor has scrolled it into view. Landing the real cursor over the bar triggers the editor's existing hover-follow,
@@ -243,7 +261,13 @@ private:
     {
         None,
         Pulse,
-        Flash
+        Flash,
+        //! Reprise (0.32.2): like Flash (the measure was just FIXED -> fire the transient accent-blue flash box), but WITHOUT
+        //! warping the OS pointer. Used by the one-click Fix (regularize) and Trim (trimToTimeSignature): the flash marks the
+        //! fixed bar while the pointer stays put, so a button click never yanks the cursor across the screen. performWarp skips
+        //! only its QCursor::setPos for this cue -- the geometry resolve + the flash cue still run (the flash uses the
+        //! selection, not the pointer). Double-click still uses Pulse (it DOES warp onto the still-problem bar).
+        FlashOnly
     };
 
     //! Shared core of the cursor warp: remember the TARGET MEASURE (positional index, pickup = 0) + the cue to fire, and
@@ -293,5 +317,14 @@ private:
 
     //! The focus cue the pending warp will fire on the editor measure once it lands (set alongside m_pendingWarpMeasureIndex0).
     WarpCue m_pendingWarpCue = WarpCue::None;
+
+    //! Reprise (0.32.2) --test telemetry of the LAST warp performWarp ran, read back via lastWarpJson() so an automated test
+    //! can assert the FlashOnly behavior (pointer unchanged + flash still fired) with no screenshot. Not used by the app logic.
+    WarpCue m_lastWarpCue = WarpCue::None;
+    bool m_lastWarpReached = false;             //! got past the editor-view visibility / geometry guard to the warp point
+    bool m_lastWarpFlashRequested = false;      //! a flash/pulse cue was actually invoked on the editor cue sink
+    QPoint m_lastWarpPointerBefore;             //! global screen px just before the (cue-gated) QCursor::setPos
+    QPoint m_lastWarpPointerAfter;              //! global screen px just after it
+    QRectF m_lastWarpFlashRect;                 //! the resolved measure rect in editor view px (the flash target)
 };
 }
