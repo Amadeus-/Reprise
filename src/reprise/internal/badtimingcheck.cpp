@@ -111,27 +111,22 @@ IrregularExclusion irregularExclusionReason(const mu::engraving::Measure* measur
         }
     }
 
-    //! 2b. SectionFinalBar -- the FinalBar bet, scoped to a SECTION that ends mid-piece. An under-full bar M that ENDS a
-    //! section (the next measure re-announces the time signature AND M itself carries a section-ending barline or break) and
-    //! whose short length exactly completes ITS section's opening anacrusis (sectionFirst->ticks() + M->ticks() == one full
-    //! nominal bar) is the classic section-close-then-restart completion, not a dropped-beat error. SAFETY preserved: gated on
-    //! ticks() < timesig() so an OVER-full bar is never excluded; the next-measure restatement + the barline/break + the exact
-    //! anacrusis-completion arithmetic together keep a lone short bar (no following section marker) and a short bar that does
-    //! NOT complete its own section's opening anacrusis still flagged.
+    //! 2b. SectionFinalBar -- the FinalBar bet (branch 2) scoped to a SECTION that ends mid-piece. An under-full bar M whose
+    //! NEXT measure re-announces the time signature (a new section opens there) and whose short length exactly completes ITS
+    //! section's opening anacrusis (sectionFirst->ticks() + M->ticks() == one full nominal bar) is the classic
+    //! section-close-then-restart completion, not a dropped-beat error. EXACT PARITY with branch 2 (which excludes the
+    //! whole-score final bar on position + anacrusis-completion, with NO barline check) -- merely scoped to an internal section
+    //! boundary signalled by the time-signature restatement, not the end of the score. SAFETY preserved: gated on ticks() <
+    //! timesig() so an OVER-full bar is never excluded; the next-measure restatement + the exact anacrusis-completion arithmetic
+    //! together keep a lone short bar (no following section marker) and a short bar that does NOT complete its own section's
+    //! opening anacrusis still flagged.
     if (measure->ticks() < measure->timesig() && nextMeasureStartsNewSection(measure))
     {
-        const mu::engraving::BarLineType blt = measure->endBarLineType();
-        const bool sectionEndMark = (blt == mu::engraving::BarLineType::DOUBLE)
-                                    || (blt == mu::engraving::BarLineType::END)
-                                    || measure->sectionBreak();
-        if (sectionEndMark)
+        const mu::engraving::Measure* sectionFirst = sectionFirstMeasure(measure);
+        if (sectionFirst && sectionFirst != measure && sectionFirst->isAnacrusis()
+            && (measure->ticks() + sectionFirst->ticks() == measure->timesig()))
         {
-            const mu::engraving::Measure* sectionFirst = sectionFirstMeasure(measure);
-            if (sectionFirst && sectionFirst != measure && sectionFirst->isAnacrusis()
-                && (measure->ticks() + sectionFirst->ticks() == measure->timesig()))
-            {
-                return IrregularExclusion::SectionFinalBar;
-            }
+            return IrregularExclusion::SectionFinalBar;
         }
     }
 
