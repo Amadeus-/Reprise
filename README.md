@@ -153,6 +153,23 @@ retained in full.
   engine ships as part of Audiveris, and Reprise provides the training data it needs, so
   text and lyric recognition works out of the box.
 
+## Audiveris engine (our fork)
+
+Reprise's optical music recognition runs on **our fork of Audiveris** —
+[github.com/Amadeus-/audiveris](https://github.com/Amadeus-/audiveris). Audiveris is licensed
+**AGPL-3.0**, and that fork is the complete **corresponding source** for the Audiveris engine
+Reprise uses. Our fork carries engine improvements not yet in upstream Audiveris (neither its
+release nor its development branch). This is a **living list**, extended as we add fork patches:
+
+- **Image-bounds crash guard** — clamps `AreaUtil.verticalCore` pixel reads to the image
+  bounds, preventing an out-of-bounds crash in staff-grid detection on certain scans.
+- **Cleaner credit/title import** — omits absolutely-positioned `<credit>` elements (page
+  footers, duplicate titles) from the MusicXML export, so they stop piling into the imported
+  title frame.
+- **Organ grand-staff braces** — adds a `bracedToConnectedPartBelow` recognition switch so a
+  detected manual brace is honored even when it is bar-connected to the staff below, fusing
+  organ manuals into a single grand staff instead of splitting them.
+
 ## Building & running
 
 > **Status: WIP / TBD.** Full, platform-general build instructions are still being
