@@ -169,6 +169,9 @@ release nor its development branch). This is a **living list**, extended as we a
 - **Organ grand-staff braces** — adds a `bracedToConnectedPartBelow` recognition switch so a
   detected manual brace is honored even when it is bar-connected to the staff below, fusing
   organ manuals into a single grand staff instead of splitting them.
+- **Octave (8va/8vb) lines** — reads the full dashed extent of an octave-shift line so it imports as a
+  complete start-and-stop spanner instead of an orphan start that MuseScore silently drops, and attaches
+  it to the correct staff of a grand staff.
 
 ## Building & running
 
