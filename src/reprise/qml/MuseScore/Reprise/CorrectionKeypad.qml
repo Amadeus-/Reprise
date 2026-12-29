@@ -43,6 +43,9 @@ import MuseScore.Reprise
 Item {
     id: root
 
+    //! Reprise (0.31.1): addressable for the --test MCP (invoke-method by objectName), so testDispatch() below can be reached.
+    objectName: "correctionKeypad"
+
     //! Supplied by the host DockPanel (NotationPage.qml), mirroring BadTimingNavigator/ProofingMagnifier. The pad is reached
     //! by mouse, not keyboard navigation, so it just holds the section; declared so the host binds it without a missing-property
     //! error.
@@ -54,6 +57,16 @@ Item {
 
     Component.onCompleted: {
         keypadModel.init()
+    }
+
+    //! Reprise (0.31.1) --test hook ONLY: fire a pad command (e.g. "command://notation/toggle-dots/1") through the EXACT path a
+    //! pad-button click takes (keypadModel.dispatch -> ICommandDispatcher). The offscreen --test harness does not deliver
+    //! synthetic mouse clicks into KDDock-nested dock QML, and a non-visual model is not reachable by objectName, so this
+    //! thin invokable forwarder on the (visual, findable) root is how an automated test exercises a keypad button. Harmless in
+    //! production: it only forwards a command the pad already dispatches on click.
+    function testDispatch(commandId: string) {
+        keypadModel.dispatch(commandId)
+        return
     }
 
     //! NON-CREAM, theme-aware surface (same rationale as BadTimingNavigator): cream == a READ-ONLY reference surface; this
@@ -176,10 +189,16 @@ Item {
                 Layout.fillWidth: true
                 spacing: 4
 
+                //! AUGMENTATION DOT (single). command://notation/toggle-dots/1 toggles ONE dot on whatever note OR rest is
+                //! selected, of ANY duration (half, eighth, etc.) -- it is NOT quarter-only. The NOTE_DOTTED glyph is a quarter
+                //! drawn with a dot, which is muse's OWN icon for this exact action (the note-input toolbar's dot button uses the
+                //! same IconCode + the same command), so it is kept; the tooltip spells out "any duration" to dispel the
+                //! quarter-only misread. Single dot only in v1 (no double-dot button).
                 PadButton {
                     icon: IconCode.NOTE_DOTTED
                     accentButton: keypadModel.currentDotCount > 0
                     toolTipTitle: qsTrc("reprise", "Augmentation dot")
+                    toolTipDescription: qsTrc("reprise", "Toggle a single dot on the selected note or rest (works on any duration)")
                     onClicked: keypadModel.dispatch("command://notation/toggle-dots/1")
                 }
                 PadButton {

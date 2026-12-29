@@ -8,6 +8,15 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.31.1] — 2026-12-28
+
+### Changed
+- **The right-hand proofing column is now one panel: a "Full detail view / Correction keypad" toggle on top, with the "Timing problems" list pinned below both.** Previously the Full detail view (magnified scan) and the Correction keypad were two separate tabs, and the Timing problems list lived only inside the Full detail view tab. Now a toggle at the top switches just the upper area between the magnified scan and the keypad, while the Timing problems list stays visible underneath whichever one you pick — so you can read a problem and reach for either the scan or the keypad without losing the list.
+- **Clicking a row in the Timing problems list now also switches the top area to the Correction keypad.** Picking a problem measure (which already jumps the view to it) now brings the correction tools up in front of you, ready to fix it.
+
+### Fixed
+- **The Correction keypad's augmentation-dot button now makes clear it dots a note of any duration, not just a dotted quarter.** The button already added or removed a single dot on whatever note or rest is selected — a half note became a dotted half, an eighth a dotted eighth, and so on — but its icon (a dotted quarter, the standard dot icon) made it look quarter-only. Its tooltip now spells out that it toggles a single dot on the selection of any duration.
+
 ## [0.31.0] — 2026-12-27
 
 ### Added

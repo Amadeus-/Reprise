@@ -66,6 +66,7 @@ qt_add_qml_module(reprise_qml
         MultiLineConfirmField.qml
         ProofingStrip.qml
         ProofingMagnifier.qml
+        ProofingCorrectionPanel.qml
         ProofingZoomReadout.qml
         BadTimingNavigator.qml
         CorrectionKeypad.qml
