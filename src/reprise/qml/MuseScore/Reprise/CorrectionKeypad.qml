@@ -106,13 +106,26 @@ Item {
         return
     }
 
-    //! Reprise (0.33.0) --test hook ONLY: drive the Insert-mode rest insert through its EXACT path
-    //! (keypadModel.insertRest -> noteInput()->insertRest -> NoteInput::insertTime, one undo step). GATED on REPRISE_TEST_MODE.
-    function testInsertRest() {
+    //! Reprise (0.34.0) --test hook ONLY: arm/disarm the pen's rest-mode through its EXACT path
+    //! (keypadModel.togglePenRest -> noteInput()->setRestMode). Lets an automated test arm a rest pen (then observe penIsRest
+    //! via reprise.keypad-state) without synthetic mouse input into KDDock-nested dock QML. GATED on REPRISE_TEST_MODE.
+    function testTogglePenRest() {
         if (!repriseTest.active) {
             return
         }
-        keypadModel.insertRest()
+        keypadModel.togglePenRest()
+        return
+    }
+
+    //! Reprise (0.34.0) --test hook ONLY: drive a native note PLACEMENT through its EXACT path
+    //! (keypadModel.placeAtInputCursorForTest -> noteInput()->putNote at the input cursor, insert-and-shift, one undo step).
+    //! A --test window cannot receive a synthetic ScoreView click, so this is how an automated test exercises placement of the
+    //! armed pen (pitched / rest / dotted) and confirms the measure grows + one undo step. GATED on REPRISE_TEST_MODE.
+    function testPlaceAtInputCursor(insert: bool) {
+        if (!repriseTest.active) {
+            return
+        }
+        keypadModel.placeAtInputCursorForTest(insert)
         return
     }
 
@@ -190,32 +203,85 @@ Item {
             visible: !keypadModel.canEdit && !keypadModel.insertMode
         }
 
-        //! Reprise (0.33.0): MODIFY / INSERT mode toggle. MODIFY (default) -- the duration/rest buttons CORRECT the selection
-        //! (today's behaviour). INSERT -- the keypad enters muse's TIMEWISE note input: a duration button sets the note value
-        //! to place (click the staff to drop a pitched note via muse's native mouse ghost; the measure grows + shifts rather
-        //! than overwrites) and the rest button inserts a rest of that duration. Entering Insert needs a note/rest selected
-        //! (canEdit); the Modify button is always live so the user (and the leak guards) can always get back out. Kept OUTSIDE
-        //! the canEdit gate below so the exit path is never greyed with the rest of the pad.
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 4
+        //! Reprise (0.34.0): MODIFY / INSERT segmented control -- a joined binary pill (one rounded track, the selected half
+        //! filled with the accent colour, bold label), deliberately styled apart from the action-button grid below so the mode
+        //! switch reads as one either/or choice, not another command button. MODIFY (default) corrects the selection
+        //! immediately (unchanged). INSERT arms the pen -- the duration/rest/dot buttons light together and a staff-click drops
+        //! the armed note/rest/dotted value (muse's native mouse ghost + putNote). Both halves are ALWAYS enabled: Insert is
+        //! now enterable with NO selection (item C -- startNoteInput resolves a start position on its own), and Modify is always
+        //! live so the user (and the leak guards) can always get back out. Kept OUTSIDE the canEdit gate below so the mode
+        //! switch is never greyed with the rest of the pad.
+        Rectangle {
+            id: modeSwitch
 
-            PadButton {
-                text: qsTrc("reprise", "Modify")
-                orientation: Qt.Horizontal
-                accentButton: !keypadModel.insertMode
-                toolTipTitle: qsTrc("reprise", "Modify mode")
-                toolTipDescription: qsTrc("reprise", "Duration and rest buttons change the selected note or rest")
-                onClicked: keypadModel.setInsertMode(false)
-            }
-            PadButton {
-                text: qsTrc("reprise", "Insert")
-                orientation: Qt.Horizontal
-                accentButton: keypadModel.insertMode
-                enabled: keypadModel.canEdit || keypadModel.insertMode
-                toolTipTitle: qsTrc("reprise", "Insert mode")
-                toolTipDescription: qsTrc("reprise", "A duration button sets the note to place — click the staff to drop it (the measure grows to fit). The rest button inserts a rest of that duration.")
-                onClicked: keypadModel.setInsertMode(true)
+            Layout.fillWidth: true
+            Layout.preferredHeight: 30
+            radius: 4
+            color: ui.theme.backgroundPrimaryColor
+            border.width: 1
+            border.color: Qt.rgba(ui.theme.fontPrimaryColor.r, ui.theme.fontPrimaryColor.g,
+                                  ui.theme.fontPrimaryColor.b, 0.3)
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: 2
+                spacing: 2
+
+                Rectangle {
+                    id: modifySegment
+
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    radius: 3
+                    color: !keypadModel.insertMode
+                           ? ui.theme.accentColor
+                           : (modifyArea.containsMouse
+                              ? Qt.rgba(ui.theme.fontPrimaryColor.r, ui.theme.fontPrimaryColor.g, ui.theme.fontPrimaryColor.b, 0.1)
+                              : "transparent")
+
+                    StyledTextLabel {
+                        anchors.centerIn: parent
+                        text: qsTrc("reprise", "Modify")
+                        color: ui.theme.fontPrimaryColor
+                        font: !keypadModel.insertMode ? ui.theme.bodyBoldFont : ui.theme.bodyFont
+                    }
+
+                    MouseArea {
+                        id: modifyArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: keypadModel.setInsertMode(false)
+                    }
+                }
+
+                Rectangle {
+                    id: insertSegment
+
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    radius: 3
+                    color: keypadModel.insertMode
+                           ? ui.theme.accentColor
+                           : (insertArea.containsMouse
+                              ? Qt.rgba(ui.theme.fontPrimaryColor.r, ui.theme.fontPrimaryColor.g, ui.theme.fontPrimaryColor.b, 0.1)
+                              : "transparent")
+
+                    StyledTextLabel {
+                        anchors.centerIn: parent
+                        text: qsTrc("reprise", "Insert")
+                        color: ui.theme.fontPrimaryColor
+                        font: keypadModel.insertMode ? ui.theme.bodyBoldFont : ui.theme.bodyFont
+                    }
+
+                    MouseArea {
+                        id: insertArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: keypadModel.setInsertMode(true)
+                    }
+                }
             }
         }
 
@@ -238,37 +304,37 @@ Item {
 
                 PadButton {
                     icon: IconCode.NOTE_WHOLE
-                    accentButton: keypadModel.currentDuration === 1
+                    accentButton: (keypadModel.insertMode ? keypadModel.penDuration : keypadModel.currentDuration) === 1
                     toolTipTitle: qsTrc("reprise", "Whole note")
                     onClicked: keypadModel.dispatch("command://notation/set-duration/whole")
                 }
                 PadButton {
                     icon: IconCode.NOTE_HALF
-                    accentButton: keypadModel.currentDuration === 2
+                    accentButton: (keypadModel.insertMode ? keypadModel.penDuration : keypadModel.currentDuration) === 2
                     toolTipTitle: qsTrc("reprise", "Half note")
                     onClicked: keypadModel.dispatch("command://notation/set-duration/half")
                 }
                 PadButton {
                     icon: IconCode.NOTE_QUARTER
-                    accentButton: keypadModel.currentDuration === 4
+                    accentButton: (keypadModel.insertMode ? keypadModel.penDuration : keypadModel.currentDuration) === 4
                     toolTipTitle: qsTrc("reprise", "Quarter note")
                     onClicked: keypadModel.dispatch("command://notation/set-duration/quarter")
                 }
                 PadButton {
                     icon: IconCode.NOTE_8TH
-                    accentButton: keypadModel.currentDuration === 8
+                    accentButton: (keypadModel.insertMode ? keypadModel.penDuration : keypadModel.currentDuration) === 8
                     toolTipTitle: qsTrc("reprise", "Eighth note")
                     onClicked: keypadModel.dispatch("command://notation/set-duration/eighth")
                 }
                 PadButton {
                     icon: IconCode.NOTE_16TH
-                    accentButton: keypadModel.currentDuration === 16
+                    accentButton: (keypadModel.insertMode ? keypadModel.penDuration : keypadModel.currentDuration) === 16
                     toolTipTitle: qsTrc("reprise", "16th note")
                     onClicked: keypadModel.dispatch("command://notation/set-duration/16th")
                 }
                 PadButton {
                     icon: IconCode.NOTE_32ND
-                    accentButton: keypadModel.currentDuration === 32
+                    accentButton: (keypadModel.insertMode ? keypadModel.penDuration : keypadModel.currentDuration) === 32
                     toolTipTitle: qsTrc("reprise", "32nd note")
                     onClicked: keypadModel.dispatch("command://notation/set-duration/32nd")
                 }
@@ -293,23 +359,26 @@ Item {
                 PadButton {
                     text: "•"
                     textFont: ui.theme.bodyBoldFont
-                    accentButton: keypadModel.currentDotCount > 0
+                    accentButton: (keypadModel.insertMode ? keypadModel.penDots : keypadModel.currentDotCount) > 0
                     toolTipTitle: qsTrc("reprise", "Augmentation dot")
-                    toolTipDescription: qsTrc("reprise", "Toggle a single dot on the selected note or rest (works on any duration)")
+                    toolTipDescription: keypadModel.insertMode
+                                        ? qsTrc("reprise", "Arm a single dot on the pen (the placed note or rest is dotted)")
+                                        : qsTrc("reprise", "Toggle a single dot on the selected note or rest (works on any duration)")
                     onClicked: keypadModel.dispatch("command://notation/toggle-dots/1")
                 }
-                //! REST -- branches on mode. MODIFY: toggle-rest replaces the selected note(s) with rests. INSERT: insertRest()
-                //! inserts a rest of the current input duration at the selection and grows the measure (one undo step).
+                //! REST -- branches on mode. MODIFY: toggle-rest replaces the selected note(s) with rests. INSERT (0.34.0):
+                //! togglePenRest() ARMS/disarms the pen's rest-mode (muse's ghost then shows a rest; a staff-click drops a rest).
+                //! Lights from the pen in Insert mode (penIsRest), from the selection in Modify mode (currentIsRest).
                 PadButton {
                     icon: IconCode.REST
-                    accentButton: !keypadModel.insertMode && keypadModel.currentIsRest
-                    toolTipTitle: keypadModel.insertMode ? qsTrc("reprise", "Insert rest") : qsTrc("reprise", "Rest")
+                    accentButton: keypadModel.insertMode ? keypadModel.penIsRest : keypadModel.currentIsRest
+                    toolTipTitle: keypadModel.insertMode ? qsTrc("reprise", "Rest pen") : qsTrc("reprise", "Rest")
                     toolTipDescription: keypadModel.insertMode
-                                        ? qsTrc("reprise", "Insert a rest of the chosen duration, growing the measure to fit")
+                                        ? qsTrc("reprise", "Arm the pen to place a rest of the chosen duration — click the staff to drop it (the measure grows to fit)")
                                         : qsTrc("reprise", "Replace the selected note(s) with rests")
                     onClicked: {
                         if (keypadModel.insertMode) {
-                            keypadModel.insertRest()
+                            keypadModel.togglePenRest()
                         } else {
                             keypadModel.dispatch("command://notation/toggle-rest")
                         }

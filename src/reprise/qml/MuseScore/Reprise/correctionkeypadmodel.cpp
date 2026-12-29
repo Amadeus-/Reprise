@@ -75,15 +75,12 @@ void CorrectionKeypadModel::init()
     {
         commandsController()->selectionChanged().onNotify(this, [this]()
         {
-            //! LEAK GUARD (exit path 2): if the user clears the selection while Insert mode is active, LEAVE insert mode so
-            //! note input (global Score::inputState) is never stranded on. During normal timewise entry the newly inserted
-            //! note/rest stays selected, so this fires only on a genuine deselect (click-away / Escape / navigate off a CR).
-            //! m_insertMode still reflects the pre-change state here (refresh() below updates it), so the test is correct.
-            if (m_insertMode && commandsController() && !commandsController()->hasSelection())
-            {
-                endInsertModeIfActive();
-            }
-
+            //! Reprise (0.34.0) LEAK-GUARD REWORK: a deselect while in Insert mode NO LONGER ends note input. Insert is now
+            //! enterable (and usable) with NO selection -- the pen stays armed on the live input position as the user places,
+            //! and clicking away must not drop them out of Insert. The real leak paths -- toggling back to Modify (setInsertMode
+            //! false, exit path 1) and panel/score teardown (the destructor, exit path 3) -- still force note input OFF, so the
+            //! editor is never left stranded in note-input entry. (0.33.0 forced endNoteInput() here; that conflicted with
+            //! Insert-without-selection and was removed.)
             refresh();
         });
 
@@ -261,6 +258,14 @@ void CorrectionKeypadModel::setInsertMode(bool on)
         {
             ni->endNoteInput();
         }
+
+        //! Reprise (0.34.0): startNoteInput resets the engine rest flag to false, so RE-APPLY the keypad's armed pen rest-mode
+        //! now that we have landed in TIMEWISE note input. (Duration + dots are kept by startNoteInput across sessions, so only
+        //! the rest arm needs re-applying.) Pushes the pen's rest state to the live input state the ghost + a staff-click read.
+        if (ni->isNoteInputMode() && ni->usingNoteInputMethod(mu::notation::NoteInputMethod::TIMEWISE) && m_penIsRest)
+        {
+            ni->setRestMode(true);
+        }
     }
     else
     {
@@ -278,17 +283,46 @@ void CorrectionKeypadModel::setInsertMode(bool on)
     return;
 }
 
-void CorrectionKeypadModel::insertRest()
+void CorrectionKeypadModel::togglePenRest()
 {
-    //! Only meaningful in TIMEWISE Insert mode; the QML rest button already branches on insertMode, but re-check live as
-    //! defense in depth so even a stray/queued call can never fall into a modify-mode toggle-rest or overwrite.
+    //! Arm/disarm the pen's rest-mode (Insert mode). Flip the LIVE note-input rest flag via setRestMode so muse's native ghost
+    //! shows a rest (vs a pitched note) and a staff-click putNote drops a rest. Persist the arm in m_penIsRest so it survives a
+    //! re-entry of Insert (setInsertMode re-applies it after startNoteInput, which resets the engine flag). A no-op unless in
+    //! note-input mode. Re-check live as defense in depth so a stray/queued call can never flip rest-mode outside note input.
     mu::notation::INotationNoteInputPtr ni = noteInput();
-    if (!ni || !ni->isNoteInputMode() || !ni->usingNoteInputMethod(mu::notation::NoteInputMethod::TIMEWISE))
+    if (!ni || !ni->isNoteInputMode())
     {
         return;
     }
 
-    ni->insertRest();
+    const bool newRest = !ni->state().rest();
+    ni->setRestMode(newRest);
+    m_penIsRest = newRest;
+
+    refresh();
+
+    return;
+}
+
+void CorrectionKeypadModel::placeAtInputCursorForTest(bool insert)
+{
+    //! TEST-ONLY placement driver (see header). Place the armed pen at the live input cursor via the EXACT native path -- the
+    //! same putNote a ScoreView staff-click fires -- so a headless --test harness can exercise + observe placement (a --test
+    //! window cannot receive a synthetic ScoreView click). The input cursor rect center is a valid canvas position that
+    //! getPosition resolves back to the current input segment; insert=true takes the insert-and-shift (timewise) branch.
+    mu::notation::INotationNoteInputPtr ni = noteInput();
+    if (!ni || !ni->isNoteInputMode())
+    {
+        return;
+    }
+
+    const muse::RectF rect = ni->cursorRect();
+    if (!rect.isValid() || rect.isEmpty())
+    {
+        return;
+    }
+
+    ni->putNote(rect.center(), /*replace*/ false, insert);
 
     return;
 }

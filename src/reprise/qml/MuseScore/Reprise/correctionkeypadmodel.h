@@ -60,9 +60,20 @@ class CorrectionKeypadModel : public QObject, public muse::Contextable, public m
     //! Reprise (0.33.0): true when the keypad is in INSERT mode -- i.e. muse note input is active AND the method is TIMEWISE
     //! (grow-the-measure insert). Derived from the LIVE note-input state every refresh() (NOT a standalone flag), so if any
     //! other UI starts/stops note input or switches method, the keypad mirrors it and the Modify/Insert toggle never desyncs.
-    //! In Insert mode the duration buttons set the note value to place (pitched notes drop via muse's native mouse ghost on a
-    //! staff click) and the rest button inserts a rest of that duration; in Modify mode the pad corrects the selection as before.
+    //! Reprise (0.34.0): in Insert mode the keypad is a unified "pen" -- the duration/rest/dot buttons ARM the pen (they map to
+    //! the live note-input state: duration/dots via set-duration + toggle-dots, rest via setRestMode), muse's native mouse
+    //! ghost then shows the exact pen (pitched / rest / dotted) tracking the pointer, and a native staff-click putNote drops it
+    //! (insert-and-shift). In Modify mode the pad still corrects the selection immediately (unchanged).
     Q_PROPERTY(bool insertMode READ insertMode NOTIFY stateChanged)
+
+    //! Reprise (0.34.0): the ARMED PEN, exposed so the keypad lights the active modifiers together ("click a duration, then
+    //! click rest -> both lit"). Only meaningful in Insert mode (0 / false otherwise). penDuration/penDots mirror the live
+    //! note-input duration + dots (muse keeps those across note-input sessions); penIsRest is the keypad-owned rest-arm flag,
+    //! re-applied to the input state after startNoteInput (which resets setRest(false)). The ghost + a staff-click read the
+    //! same input state, so the lit pen always matches what will be placed.
+    Q_PROPERTY(int penDuration READ penDuration NOTIFY stateChanged)
+    Q_PROPERTY(bool penIsRest READ penIsRest NOTIFY stateChanged)
+    Q_PROPERTY(int penDots READ penDots NOTIFY stateChanged)
 
     //! Reprise (0.32.0): true only when "Remove beats" is SAFE to apply to the current selection -- a note/rest is selected
     //! (canEdit) AND the selection is contained strictly inside a single measure (a single note/rest, or a partial within-
@@ -103,6 +114,9 @@ public:
     bool hasSelection() const { return m_hasSelection; }
     bool noteInputMode() const { return m_noteInputMode; }
     bool insertMode() const { return m_insertMode; }
+    int penDuration() const { return m_insertMode ? m_currentDuration : 0; }
+    bool penIsRest() const { return m_insertMode ? m_penIsRest : false; }
+    int penDots() const { return m_insertMode ? m_currentDotCount : 0; }
     bool canRemoveBeats() const { return m_canRemoveBeats; }
     int currentDuration() const { return m_currentDuration; }
     int currentDotCount() const { return m_currentDotCount; }
@@ -128,18 +142,29 @@ public:
 
     //! Reprise (0.33.0): the Modify/Insert toggle. on=true ENTERS note input in TIMEWISE (grow-measure) insert via
     //! interaction()->noteInput()->startNoteInput(TIMEWISE) -- NOT the toggle-insert-mode command (that flips the method of an
-    //! already-running note input). Guards that it actually landed in TIMEWISE (startNoteInput can fall back to BY_NOTE_NAME,
-    //! e.g. on a TAB staff); if not, it backs out of note input so a half-entered mode is never stranded. on=false LEAVES via
-    //! endNoteInput() (leak guard, exit path 1). Then refresh() mirrors the real state back into insertMode.
+    //! already-running note input). startNoteInput resolves a start position even with NO selection (Reprise 0.34.0 item C), so
+    //! Insert is enterable with nothing selected. Guards that it actually landed in TIMEWISE (startNoteInput can fall back to
+    //! BY_NOTE_NAME, e.g. on a TAB staff); if not, it backs out of note input so a half-entered mode is never stranded. Reprise
+    //! (0.34.0): after landing in TIMEWISE it RE-APPLIES the armed rest-mode (startNoteInput resets setRest(false), so the pen's
+    //! rest arm must be pushed back afterwards). on=false LEAVES via endNoteInput() (leak guard, exit path 1). Then refresh()
+    //! mirrors the real state back into insertMode.
     Q_INVOKABLE void setInsertMode(bool on);
 
-    //! Reprise (0.33.0): insert a rest of the current input duration at the selection, growing the measure (approach (b): drives
-    //! NoteInput::insertTime via the note-input interaction, one undo step). A no-op unless we are actually in TIMEWISE Insert mode.
-    Q_INVOKABLE void insertRest();
+    //! Reprise (0.34.0): toggle the pen's REST arm (Insert mode). Flips the live note-input rest flag via setRestMode so muse's
+    //! native ghost shows a rest (vs a pitched note) and a staff-click putNote drops a rest. Persists the arm in m_penIsRest so
+    //! it survives a re-entry of Insert (re-applied by setInsertMode after startNoteInput). A no-op unless in note-input mode.
+    Q_INVOKABLE void togglePenRest();
+
+    //! Reprise (0.34.0) TEST-ONLY: drive a native note PLACEMENT headlessly. A --test harness cannot click the ScoreView, so
+    //! this places the armed pen at the live input cursor position via the EXACT native path (noteInput()->putNote at the
+    //! cursor-rect center, insert-and-shift) -- a pitched note, rest or dotted value per the armed pen, one undo step. The QML
+    //! forwarder (testPlaceAtInputCursor) gates it on REPRISE_TEST_MODE. A no-op outside Insert mode or without a cursor rect.
+    Q_INVOKABLE void placeAtInputCursorForTest(bool insert);
 
     //! Reprise (0.33.0) TEST-ONLY: clear the current notation selection (interaction()->clearSelection()). Exists solely so an
-    //! automated --test harness can drive a genuine DESELECT (which no read/drive MCP command does directly) and verify the
-    //! selectionChanged leak guard force-ends Insert mode. The QML forwarder (testClearSelection) gates it on REPRISE_TEST_MODE.
+    //! automated --test harness can drive a genuine DESELECT (which no read/drive MCP command does directly). Reprise (0.34.0):
+    //! used to verify the REWORKED leak guard -- a deselect while in Insert now KEEPS note input active (the pen persists); it
+    //! is no longer a leak exit. The QML forwarder (testClearSelection) gates it on REPRISE_TEST_MODE.
     Q_INVOKABLE void clearSelectionForTest();
 
 signals:
@@ -171,6 +196,9 @@ private:
     bool m_hasSelection = false;
     bool m_noteInputMode = false;
     bool m_insertMode = false;
+    //! Reprise (0.34.0): the keypad-owned "pen rest" arm. Persists across Insert exit/re-entry (startNoteInput resets the
+    //! engine rest flag, so setInsertMode re-applies this afterwards). Defaults to pitched (false).
+    bool m_penIsRest = false;
     bool m_canRemoveBeats = false;
     int m_currentDuration = 0;
     int m_currentDotCount = 0;
