@@ -39,10 +39,35 @@ import MuseScore.Reprise
 Item {
     id: root
 
-    //! Supplied by the host magnifier panel (ProofingMagnifier, the dock content pattern). The navigator's rows are reached
+    //! Reprise (0.31.1): addressable for the --test MCP (invoke-method by objectName), so testActivateRow() below can be reached.
+    objectName: "badTimingNavigator"
+
+    //! Supplied by the host panel (ProofingCorrectionPanel, the dock content pattern). The navigator's rows are reached
     //! by mouse, not keyboard navigation, so it simply holds the section; declared so the host can bind it without a
     //! missing-property error.
     property NavigationSection navigationSection: null
+
+    //! Reprise (0.31.1): emitted whenever the user activates a problem row (single-click, double-click or chevron) IN
+    //! ADDITION to the existing select/navigate. The host ProofingCorrectionPanel listens and flips its top region to the
+    //! Correction keypad, so clicking a timing problem jumps straight to the tools that fix it. Emitting is harmless when
+    //! no host is connected (a plain signal with no receiver).
+    signal rowActivated()
+
+    //! Reprise (0.31.1) --test hook ONLY: reproduce a single-click on list row `row` -- select + jump + emit rowActivated --
+    //! so an automated test can verify the row-click wiring (and the host's top-region flip) without synthetic mouse input,
+    //! which the offscreen --test harness does not deliver into KDDock-nested dock QML. Same effect as navArea.onClicked.
+    //! GATED (0.31.2): this is a TEST-ONLY backdoor that drives live navigation/selection, so it is guarded on REPRISE_TEST_MODE
+    //! (repriseTest.active) -- present and fully working in a --test build, but an inert no-op in a release build (where
+    //! REPRISE_TEST_MODE is unset), so a shipped product never exposes a working automation forwarder here.
+    function testActivateRow(row: int) {
+        if (!repriseTest.active) {
+            return
+        }
+        navModel.jumpTo(row)
+        navModel.setCollapsed(row, false)
+        root.rowActivated()
+        return
+    }
 
     //! Live problem count, re-exposed to the host ProofingMagnifier panel so it can COLLAPSE the whole timing section (zero
     //! height) when the score is clean and reveal it the instant a timing problem exists. navModel.count is refreshed on
@@ -72,6 +97,13 @@ Item {
     //! below (interactive).
     BadTimingNavigatorModel {
         id: navModel
+    }
+
+    //! Reprise (0.31.2): the QML-readable mirror of the REPRISE_TEST_MODE process flag (set in src\app\main.cpp from --test).
+    //! Used ONLY to gate the test-only testActivateRow() forwarder above so it is a no-op in a release build. Same lightweight
+    //! element every reprise fork dialog instantiates (see reprisetestmode.h).
+    RepriseTestMode {
+        id: repriseTest
     }
 
     Component.onCompleted: {
@@ -208,6 +240,7 @@ Item {
                                     listView.currentIndex = record.index
                                     navModel.jumpTo(record.index)
                                     navModel.setCollapsed(record.index, false)
+                                    root.rowActivated()
                                 }
 
                                 //! DOUBLE click: jumpTo PLUS warp the OS cursor onto the measure in the editor (fires its
@@ -217,6 +250,7 @@ Item {
                                     navModel.jumpTo(record.index)
                                     navModel.warpCursorToMeasure(record.index)
                                     navModel.setCollapsed(record.index, false)
+                                    root.rowActivated()
                                 }
 
                                 //! Hover tooltip: the exact "<kind>  <found> of <expected>" ratio (DetailRole), kept off the
@@ -271,6 +305,7 @@ Item {
                                         listView.currentIndex = record.index
                                         navModel.jumpTo(record.index)
                                         navModel.setCollapsed(record.index, !record.collapsed)
+                                        root.rowActivated()
                                     }
                                 }
                             }

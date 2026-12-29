@@ -8,6 +8,25 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.31.2] — 2026-12-28
+
+### Changed
+- **The Correction keypad's augmentation-dot button now shows a plain dot instead of a dotted-quarter-note icon.** The button already toggled a single dot on whatever note or rest is selected, of any duration — but its icon was a dotted quarter note, which read as "quarter-only." It now shows a plain augmentation dot (like a dot key on a scanning program's keypad), so it clearly means "add or remove a dot." Its behaviour is unchanged.
+
+## [0.31.1] — 2026-12-28
+
+### Changed
+- **The right-hand proofing column is now one panel: a "Full detail view / Correction keypad" toggle on top, with the "Timing problems" list pinned below both.** Previously the Full detail view (magnified scan) and the Correction keypad were two separate tabs, and the Timing problems list lived only inside the Full detail view tab. Now a toggle at the top switches just the upper area between the magnified scan and the keypad, while the Timing problems list stays visible underneath whichever one you pick — so you can read a problem and reach for either the scan or the keypad without losing the list.
+- **Clicking a row in the Timing problems list now also switches the top area to the Correction keypad.** Picking a problem measure (which already jumps the view to it) now brings the correction tools up in front of you, ready to fix it.
+
+### Fixed
+- **The Correction keypad's augmentation-dot button now makes clear it dots a note of any duration, not just a dotted quarter.** The button already added or removed a single dot on whatever note or rest is selected — a half note became a dotted half, an eighth a dotted eighth, and so on — but its icon (a dotted quarter, the standard dot icon) made it look quarter-only. Its tooltip now spells out that it toggles a single dot on the selection of any duration.
+
+## [0.31.0] — 2026-12-27
+
+### Added
+- **A Sibelius-style on-screen correction keypad for fixing a scanned measure against the original.** A new "Correction keypad" panel in the right-hand proofing column (beneath the Full detail view and Timing problems list) gives a clickable pad of note durations (whole through 32nd), augmentation dot, rest, tie, accidentals (flat/natural/sharp, plus double-flat and double-sharp), triplet (with an "Other…" button for any other ratio), and voices 1–4. Select a wrong note or rest in the score — the Timing problems list already jumps you to the bad measure — then click the correct value on the keypad to fix it in place, one undo step per click. The buttons light up to show the selected note's current duration, dot, rest, accidental and voice, and the whole pad is greyed out until a note or rest is selected, so clicking it never switches the score into note-entry mode. The keypad only exposes the same per-note edits you could already make by keyboard — it never auto-fixes or re-bars a measure — so corrections stay faithful to the scan.
+
 ## [0.30.2] — 2026-12-27
 
 ### Fixed

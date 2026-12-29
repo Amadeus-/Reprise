@@ -38,7 +38,11 @@ import MuseScore.Reprise
 //! looks up its pixel head box in the proofing map, and the viewport centres + magnifies that spot with a SOLID accent
 //! box over the note. A grace/untrusted note (no head box) -- or a plain measure selection -- falls back to the enclosing
 //! MEASURE rect, drawn as a DASHED measure-level marker so it reads as a fallback, not a false note-point. One-way:
-//! nothing here moves the score cursor. The host puts this content in a floatable + dockable DockPanel.
+//! nothing here moves the score cursor.
+//! Reprise (0.31.1): the magnifier is MAGNIFIER-ONLY now -- the Timing-problems navigator that used to live beneath it
+//! moved UP to ProofingCorrectionPanel, which hosts this as its TOP region (an in-QML toggle flips the top between this
+//! magnifier and the Correction keypad) and keeps that navigator PERSISTENT below BOTH. This component no longer embeds
+//! the navigator; its ColumnLayout ends with the detail `view`, which fills the whole top region.
 Item {
     id: root
 
@@ -411,43 +415,5 @@ Item {
             }
         }
 
-        //! Reprise TIMING-PROBLEMS SECTION (0.17.1, Option C). The bad-timing worklist is hosted HERE, inside the
-        //! ALWAYS-OPEN "Full detail view" panel, as a collapsing section beneath the magnifier -- NOT as a separate
-        //! hideable KDDock dock. A dock that is fully closed reshows EMPTY (KDDock destroys the sole-widget group's QML
-        //! guest, and muse's pristine DockPanelView never recreates it), so across a score switch the worklist came back
-        //! blank. This panel is never closed -> its BadTimingNavigator (and the BadTimingNavigatorModel that navigator
-        //! owns) is never destroyed -> the model stays subscribed to currentNotationChanged + the undo stack's
-        //! stackChanged and keeps re-walking, so the list is always populated with the LIVE score. The model's lifetime
-        //! therefore equals this panel's -- airtight across every cross-switch.
-        //!
-        //! COLLAPSE when clean: problemCount == 0 -> visible:false, which excludes the section from the ColumnLayout so it
-        //! takes zero height and the magnifier fills the whole panel. count > 0 -> the section appears with a bottom slice
-        //! (its own list scroll) that grows with the row count, capped at ~45% of the panel so the magnifier keeps the top.
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 1
-            color: ui.theme.strokeColor
-            visible: timingSection.problemCount > 0
-        }
-
-        BadTimingNavigator {
-            id: timingSection
-
-            Layout.fillWidth: true
-            Layout.fillHeight: false
-            //! 0.18.0: STATE-AWARE section height. Records default collapsed (line 1 only, ~28px) and expand to two lines on
-            //! demand, so a flat per-row estimate either over-reserves (empty space under an all-collapsed list) or clips
-            //! expanded rows. timingSection.contentHeight sums each row's ACTUAL height (line 1 always + line 2 only when
-            //! expanded), so the default collapsed list hugs tight while an expanded row still gets its full height. Still
-            //! capped at ~45% of the panel (the list scrolls beyond that); contentHeight covers active + dimmed-ignored rows.
-            Layout.preferredHeight: visible
-                                    ? Math.round(Math.min(root.height * 0.45, Math.max(120, 44 + timingSection.contentHeight)))
-                                    : 0
-
-            //! Collapse (zero height, excluded from the layout) when the live score is clean, so the magnifier fills the panel.
-            visible: problemCount > 0
-
-            navigationSection: root.navigationSection
-        }
     }
 }
