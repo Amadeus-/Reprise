@@ -49,6 +49,7 @@
 #include "engraving/dom/measurebase.h"
 #include "engraving/dom/score.h"
 #include "engraving/dom/segment.h"
+#include "engraving/dom/select.h"
 
 #include "log.h"
 
@@ -168,6 +169,9 @@ void BadTimingNavigatorModel::rebuild()
     //! adjustToLen(timesig) extends with rests. Every other row (over-full, exactly-nominal, corrupted repeat) stays
     //! false so the button is disabled and can never truncate notes. Resolved positionally, matching jumpTo/the scan.
     m_canRegularize.assign(m_entries.size(), false);
+    //! Reprise (0.32.0): the OVER-full mirror of m_canRegularize, computed in the SAME walk so Fix (under-full) and Trim
+    //! (over-full) are offered from one source of truth and can never both show on the same bar.
+    m_canTrim.assign(m_entries.size(), false);
     if (score)
     {
         for (size_t i = 0; i < m_entries.size(); ++i)
@@ -181,6 +185,7 @@ void BadTimingNavigatorModel::rebuild()
             if (measure)
             {
                 m_canRegularize[i] = measure->ticks() < measure->timesig();
+                m_canTrim[i] = measure->ticks() > measure->timesig();
             }
         }
     }
@@ -369,6 +374,142 @@ void BadTimingNavigatorModel::regularize(int row)
     scheduleWarp(targetMeasureIndex0, WarpCue::Flash);
 
     return;
+}
+
+void BadTimingNavigatorModel::trimToTimeSignature(int row)
+{
+    if (row < 0 || row >= static_cast<int>(m_entries.size()))
+    {
+        return;
+    }
+
+    //! DATA-SAFETY GUARD (defense in depth): only an OVER-full bar may be trimmed. m_canTrim was computed on the last
+    //! walk; refuse here if it says no, so even a stray/queued call can never remove time from a non-over-full bar.
+    if (row >= static_cast<int>(m_canTrim.size()) || !m_canTrim[static_cast<size_t>(row)])
+    {
+        return;
+    }
+
+    const BadTimingProblem& entry = m_entries[static_cast<size_t>(row)];
+
+    //! Capture the positional measure index NOW: removeSelectedRange() commits an undo step whose stackChanged fires
+    //! rebuild() SYNCHRONOUSLY, reassigning m_entries and dangling `entry`. The measure index is stable across this
+    //! duration-only edit, so the post-trim warp is scheduled by index (the same reasoning as regularize()).
+    const int32_t targetMeasureIndex0 = entry.measureIndex0;
+
+    const mu::notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
+    if (!notation || !notation->interaction() || !notation->elements())
+    {
+        return;
+    }
+
+    mu::engraving::Score* score = notation->elements()->msScore();
+    if (!score)
+    {
+        return;
+    }
+
+    //! Resolve the Nth measure positionally (pickup = 0), the same convention as jumpTo / regularize / the scan.
+    mu::engraving::Measure* measure = score->firstMeasure();
+    for (int32_t i = 0; i < entry.measureIndex0 && measure; ++i)
+    {
+        measure = measure->nextMeasure();
+    }
+
+    if (!measure)
+    {
+        return;
+    }
+
+    //! FINAL live re-check against the real measure (m_canTrim can be a frame stale between the click and here), so time is
+    //! removed ONLY while the bar is genuinely over-full -> the computed slice is a true excess, never a whole/clean bar.
+    if (!(measure->ticks() > measure->timesig()))
+    {
+        return;
+    }
+
+    //! The nominal boundary as a RELATIVE tick inside the measure (= its time-signature fraction). The excess we remove is
+    //! [nominalLen .. actual length): strictly inside the bar, since 0 < nominalLen < measure->ticks() for an over-full bar.
+    const mu::engraving::Fraction nominalLen = measure->timesig();
+
+    //! START segment = the first chord/rest segment AT (preferred) or after the nominal boundary, still inside this bar.
+    //! Exactly at the boundary (the common OMR case: the extra beats begin on a fresh chord/rest) -> the trim removes the
+    //! full excess and the bar lands exactly on nominal. If nothing sits exactly there (a note straddles the boundary) we
+    //! fall to the next chord/rest segment inside the bar: the trim is then at a clean segment boundary (removes slightly
+    //! less) -- never corrupting; the row may simply not fully clear and the user can trim/correct again. No chord/rest
+    //! segment at or past the boundary at all (one note fills the whole over-full bar) -> nothing to trim cleanly, no-op.
+    mu::engraving::Segment* startSeg = measure->findSegmentR(mu::engraving::SegmentType::ChordRest, nominalLen);
+    if (!startSeg)
+    {
+        for (mu::engraving::Segment* s = measure->first(mu::engraving::SegmentType::ChordRest);
+             s && s->rtick() < measure->ticks(); s = s->next(mu::engraving::SegmentType::ChordRest))
+        {
+            if (s->rtick() >= nominalLen)
+            {
+                startSeg = s;
+                break;
+            }
+        }
+    }
+
+    if (!startSeg)
+    {
+        return;
+    }
+
+    //! END segment = the EXCLUSIVE end of the range (Selection stores "next segment after the selection"): the NEXT
+    //! measure's first chord/rest segment, or nullptr when this is the last measure (cmdTimeDelete reads null as "to the
+    //! measure end"). Either way the range ends AT this measure's end barline -- it never selects the barline itself nor
+    //! any content of the next measure, so cmdTimeDelete stays on the CONTAINED single-measure doTimeDeleteForMeasure path
+    //! (never the whole-measure deleteMeasures nor the end-barline joinMeasures branch).
+    mu::engraving::Measure* next = measure->nextMeasure();
+    mu::engraving::Segment* endSeg = next ? next->first(mu::engraving::SegmentType::ChordRest) : nullptr;
+
+    //! Establish the range on the engraving selection across EVERY staff (0..nstaves), then materialize it. This IS the
+    //! selection cmdTimeDelete reads (state()==RANGE + startSegment()/endSegment()); NotationSelection is a live wrapper
+    //! over this same object, so removeSelectedRange()'s isNone() guard sees the range immediately. setRange leaves the
+    //! planned-ticks path untouched, so updateSelectedElements keeps exactly the start/end segments set here.
+    score->selection().setRange(startSeg, endSeg, 0, static_cast<mu::engraving::staff_idx_t>(score->nstaves()));
+    score->selection().updateSelectedElements();
+
+    //! Remove the selected time. removeSelectedRange() wraps its OWN undo transaction (Score::cmdTimeDelete) and fires
+    //! notifyAboutNotationChanged -> stackChanged -> our rebuild re-walks and drops this now-correct row. It is the engine
+    //! behind command://notation/remove-selected-range (NotationCommandController::removeSelectedRange just forwards to it),
+    //! so calling it directly is equivalent to dispatching that command -- but synchronous and with no command-dispatcher
+    //! dependency in this model.
+    notation->interaction()->removeSelectedRange();
+
+    //! cmdTimeDelete deselects on the non-note-entry path, so re-select the just-trimmed measure to keep the proofing view
+    //! oriented on it, then warp the cursor there with a FLASH cue (the bar is no longer a problem), mirroring regularize().
+    mu::engraving::Measure* trimmed = score->firstMeasure();
+    for (int32_t i = 0; i < targetMeasureIndex0 && trimmed; ++i)
+    {
+        trimmed = trimmed->nextMeasure();
+    }
+
+    if (trimmed)
+    {
+        notation->interaction()->select({ trimmed }, mu::notation::SelectType::SINGLE);
+        notation->interaction()->showItem(trimmed);
+    }
+
+    scheduleWarp(targetMeasureIndex0, WarpCue::Flash);
+
+    return;
+}
+
+int BadTimingNavigatorModel::rowForOverfullMeasure(int measureNumber1) const
+{
+    //! First over-full (canTrim) row whose 1-based measure number matches. -1 when none (the --test driver then no-ops).
+    for (size_t i = 0; i < m_entries.size(); ++i)
+    {
+        if (m_entries[i].measureNumber1 == measureNumber1 && i < m_canTrim.size() && m_canTrim[i])
+        {
+            return static_cast<int>(i);
+        }
+    }
+
+    return -1;
 }
 
 void BadTimingNavigatorModel::warpCursorToMeasure(int row)
@@ -564,6 +705,8 @@ QVariant BadTimingNavigatorModel::data(const QModelIndex& index, int role) const
         return detailText(e);
     case CanRegularizeRole:
         return row < static_cast<int>(m_canRegularize.size()) ? m_canRegularize[static_cast<size_t>(row)] : false;
+    case CanTrimRole:
+        return row < static_cast<int>(m_canTrim.size()) ? m_canTrim[static_cast<size_t>(row)] : false;
     case CollapsedRole:
         return stateFor(recordKey(e)).collapsed;
     case IgnoredRole:
@@ -585,6 +728,7 @@ QHash<int, QByteArray> BadTimingNavigatorModel::roleNames() const
         { AccentRole, "accentColor" },
         { DetailRole, "detail" },
         { CanRegularizeRole, "canRegularize" },
+        { CanTrimRole, "canTrim" },
         { CollapsedRole, "collapsed" },
         { IgnoredRole, "ignored" }
     };

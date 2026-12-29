@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.32.0] — 2026-12-28
+
+### Added
+- **A "Remove beats" button on the Correction keypad, and a "Trim to time signature" button on an over-full Timing problems row, for cutting the extra beats out of a measure that has too many.** When a scanned measure ends up with more beats than its time signature allows, you can now shorten it instead of only being able to add beats to a short one. On the keypad, select the beats you want to remove inside a measure and click **Remove beats** — the measure gets shorter and everything after it stays put. The button stays greyed out unless your selection is safely inside a single measure, so it can never delete a whole measure or merge two bars. On a "Too many beats" row in the Timing problems list, a one-click **Trim to time signature** selects exactly the excess beats past the time signature and removes them, bringing the measure back to its nominal length — the counterpart to the **Fix** button that already extends a measure with too few beats. Both actions are a single undo step and never touch the following measures.
+
 ## [0.31.2] — 2026-12-28
 
 ### Changed
