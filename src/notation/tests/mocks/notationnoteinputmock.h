@@ -49,8 +49,6 @@ public:
     MOCK_METHOD(void, setDuration, (engraving::DurationType), (override));
     MOCK_METHOD(void, toggleRest, (), (override));
     MOCK_METHOD(void, toggleDots, (int), (override));
-    // Reprise (0.33.0) §8 divergence (re-check on +Update): insertRest mock.
-    MOCK_METHOD(void, insertRest, (), (override));
 
     MOCK_METHOD(muse::Ret, canPutNote, (const muse::PointF&), (const, override));
     MOCK_METHOD(muse::Ret, putNote, (const muse::PointF&, bool, bool), (override));

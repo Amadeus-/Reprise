@@ -8,6 +8,17 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.34.1] — 2026-12-29
+
+### Changed
+- **The Correction keypad's Insert mode is now a unified "pen."** In **Insert** mode the duration, rest and dot buttons no longer act on the selection one at a time — they *arm* a pen, and the armed modifiers light up together (click a duration, then click rest, and both stay lit). The armed pen shows live as MuseScore's note ghost tracking the mouse — a pitched note, a rest, or a dotted value — and a click on the staff drops exactly that at the clicked beat and pitch, growing the measure and shifting the following notes (timewise insert) rather than overwriting. Placing a pitched note, a rest, or a dotted note is a single undo step each. **Modify** mode is unchanged: the duration, rest and dot buttons still correct the selected note or rest immediately.
+- **Insert mode can now be entered with nothing selected.** Previously the Insert button was greyed out until a note or rest was selected; now you can arm the pen and start placing straight away (MuseScore resolves a starting position on its own). Clearing the selection while placing no longer drops you out of Insert — the pen stays armed. Switching back to Modify, or closing the panel or score, still leaves note input cleanly, so the editor is never left stranded in note-input entry.
+- The Modify / Insert switch is now a single joined pill (a segmented control) with the active mode filled, so it reads clearly as one binary choice distinct from the action buttons below it. A hairline separator and a little extra spacing now set it apart from the note-button grid beneath, so it reads as its own either/or control rather than the first button of the pad.
+- The `reprise.keypad-state` automation tool now also reports the armed pen (its duration, whether it is a rest, and its dot count) alongside the Modify/Insert mode and live note-input state, and a developer/test placement driver lets an agent exercise the native note-placement path headlessly. These are part of the developer/test automation surface only and are absent from normal release builds.
+
+### Fixed
+- **The pen's rest and dot buttons now light in exact step with what will be placed.** In Insert mode the rest button (and the dot and duration buttons) sometimes showed the wrong highlight — lit when the pen was not a rest, or unlit when it was — because the rest highlight was driven by the keypad's own copy of the arm state rather than by MuseScore's live note-input state. The highlight now reads the authoritative note-input state directly, so toggling the rest or dot, re-entering Insert, or toggling rest from MuseScore's own note-input toolbar all keep the keypad buttons correctly lit.
+
 ## [0.33.0] — 2026-12-29
 
 ### Added

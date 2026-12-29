@@ -71,8 +71,6 @@ public:
     void setDuration(DurationType duration) override;
     void toggleRest() override;
     void toggleDots(int dots) override;
-    //! Reprise (0.33.0) §8 divergence (re-check on +Update): timewise rest-insert override (see inotationnoteinput.h).
-    void insertRest() override;
 
     muse::Ret canPutNote(const muse::PointF& pos) const override;
     muse::Ret putNote(const muse::PointF& pos, bool replace, bool insert) override;

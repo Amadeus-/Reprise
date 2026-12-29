@@ -868,6 +868,11 @@ struct KeypadStateCommand {
         std::string noteInputMethod;    // the active method name (empty when note input is off)
         bool canEdit = false;           // a note or rest is selected (the keypad's edit gate)
         bool hasSelection = false;      // any selection present
+        // Reprise (0.34.0): the ARMED PEN (only meaningful in Insert mode; 0 / false otherwise). Read straight from the live
+        // input state the ghost + a staff-click use, so an agent sees exactly what will be placed.
+        int penDuration = 0;            // input duration code: 1=whole 2=half 4=quarter 8=eighth 16=16th 32=32nd 64=64th (0 if none)
+        bool penIsRest = false;         // input state rest flag (the pen places a rest vs a pitched note)
+        int penDots = 0;                // input duration dot count
     };
 
     using O = KeypadStateCommand::Output;
@@ -882,6 +887,11 @@ struct KeypadStateCommand {
                                "realtime-manual|default|unknown); empty when note input is off" },
         muse::rcommand::Field{ "canEdit", &O::canEdit, "Whether a note or rest is selected (the keypad's edit gate)" },
         muse::rcommand::Field{ "hasSelection", &O::hasSelection, "Whether any selection is present" },
+        muse::rcommand::Field{ "penDuration", &O::penDuration,
+                               "Armed pen duration code (Insert mode): 1=whole 2=half 4=quarter 8=eighth 16=16th 32=32nd "
+                               "64=64th; 0 when not in Insert mode" },
+        muse::rcommand::Field{ "penIsRest", &O::penIsRest, "Whether the armed pen places a rest (Insert mode); false otherwise" },
+        muse::rcommand::Field{ "penDots", &O::penDots, "Armed pen dot count (Insert mode); 0 otherwise" },
     };
 };
 

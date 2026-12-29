@@ -53,12 +53,6 @@ public:
     virtual void toggleRest() = 0;
     virtual void toggleDots(int dots) = 0;
 
-    //! Reprise (0.33.0) §8 divergence (re-check on +Update): timewise INSERT of a rest of the current input duration at the current input/selection position.
-    //! Grows the containing measure by that length (shifting the rest of the bar right) and fills the inserted span with
-    //! rests across all staves -- "insert a rest of length N", the counterpart of a pitched timewise insert. Wrapped in a
-    //! single undo step. A no-op unless note input is active (the Reprise correction keypad only calls it in Insert mode).
-    virtual void insertRest() = 0;
-
     virtual muse::Ret canPutNote(const muse::PointF& pos) const = 0;
     virtual muse::Ret putNote(const muse::PointF& pos, bool replace, bool insert) = 0;
 

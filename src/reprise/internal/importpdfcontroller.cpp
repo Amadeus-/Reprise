@@ -2679,6 +2679,27 @@ muse::RetVal<KeypadStateCommand::Output> ImportPdfController::keypadState() cons
     out.insertMode = niActive && is.usingNoteEntryMethod(engraving::NoteEntryMethod::TIMEWISE);
     out.noteInputMethod = niActive ? noteEntryMethodName(is.noteEntryMethod()) : std::string();
 
+    //! Reprise (0.34.0): report the ARMED PEN when in Insert mode -- the live input duration / rest / dots the ghost + a
+    //! staff-click read -- so an agent can confirm the keypad armed the expected pen before placing. Same duration-code map as
+    //! the keypad view-model (1=whole 2=half 4=quarter 8=eighth 16=16th 32=32nd 64=64th, else 0).
+    if (out.insertMode)
+    {
+        const engraving::TDuration dur = is.duration();
+        out.penIsRest = is.rest();
+        out.penDots = dur.dots();
+        switch (dur.type())
+        {
+        case engraving::DurationType::V_WHOLE:   out.penDuration = 1;  break;
+        case engraving::DurationType::V_HALF:    out.penDuration = 2;  break;
+        case engraving::DurationType::V_QUARTER: out.penDuration = 4;  break;
+        case engraving::DurationType::V_EIGHTH:  out.penDuration = 8;  break;
+        case engraving::DurationType::V_16TH:    out.penDuration = 16; break;
+        case engraving::DurationType::V_32ND:    out.penDuration = 32; break;
+        case engraving::DurationType::V_64TH:    out.penDuration = 64; break;
+        default:                                 out.penDuration = 0;  break;
+        }
+    }
+
     //! canEdit / hasSelection mirror the keypad's selection gate: a note or rest selected, and any selection present.
     const engraving::Selection& sel = score->selection();
     out.hasSelection = !sel.isNone();
