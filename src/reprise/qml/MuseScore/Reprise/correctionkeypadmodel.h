@@ -30,6 +30,7 @@
 #include "async/asyncable.h"
 #include "rcommand/icommanddispatcher.h"
 #include "notation/inotationcommandscontroller.h"
+#include "notation/inotationnoteinput.h"
 #include "project/iprojectsession.h"
 
 namespace mu::reprise {
@@ -55,6 +56,13 @@ class CorrectionKeypadModel : public QObject, public muse::Contextable, public m
     Q_PROPERTY(bool canEdit READ canEdit NOTIFY stateChanged)
     Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY stateChanged)
     Q_PROPERTY(bool noteInputMode READ noteInputMode NOTIFY stateChanged)
+
+    //! Reprise (0.33.0): true when the keypad is in INSERT mode -- i.e. muse note input is active AND the method is TIMEWISE
+    //! (grow-the-measure insert). Derived from the LIVE note-input state every refresh() (NOT a standalone flag), so if any
+    //! other UI starts/stops note input or switches method, the keypad mirrors it and the Modify/Insert toggle never desyncs.
+    //! In Insert mode the duration buttons set the note value to place (pitched notes drop via muse's native mouse ghost on a
+    //! staff click) and the rest button inserts a rest of that duration; in Modify mode the pad corrects the selection as before.
+    Q_PROPERTY(bool insertMode READ insertMode NOTIFY stateChanged)
 
     //! Reprise (0.32.0): true only when "Remove beats" is SAFE to apply to the current selection -- a note/rest is selected
     //! (canEdit) AND the selection is contained strictly inside a single measure (a single note/rest, or a partial within-
@@ -87,9 +95,14 @@ class CorrectionKeypadModel : public QObject, public muse::Contextable, public m
 public:
     explicit CorrectionKeypadModel(QObject* parent = nullptr);
 
+    //! Reprise (0.33.0) LEAK GUARD (exit path 3): force note input OFF on panel/score teardown. Note input is global score
+    //! state (Score::inputState), so a keypad destroyed while in Insert mode could strand the whole editor in insert-entry.
+    ~CorrectionKeypadModel() override;
+
     bool canEdit() const { return m_canEdit; }
     bool hasSelection() const { return m_hasSelection; }
     bool noteInputMode() const { return m_noteInputMode; }
+    bool insertMode() const { return m_insertMode; }
     bool canRemoveBeats() const { return m_canRemoveBeats; }
     int currentDuration() const { return m_currentDuration; }
     int currentDotCount() const { return m_currentDotCount; }
@@ -113,6 +126,22 @@ public:
     //! two bars, so even a stray/queued call stays safe. The QML button also gates its enabled on canRemoveBeats.
     Q_INVOKABLE void removeSelectedBeats();
 
+    //! Reprise (0.33.0): the Modify/Insert toggle. on=true ENTERS note input in TIMEWISE (grow-measure) insert via
+    //! interaction()->noteInput()->startNoteInput(TIMEWISE) -- NOT the toggle-insert-mode command (that flips the method of an
+    //! already-running note input). Guards that it actually landed in TIMEWISE (startNoteInput can fall back to BY_NOTE_NAME,
+    //! e.g. on a TAB staff); if not, it backs out of note input so a half-entered mode is never stranded. on=false LEAVES via
+    //! endNoteInput() (leak guard, exit path 1). Then refresh() mirrors the real state back into insertMode.
+    Q_INVOKABLE void setInsertMode(bool on);
+
+    //! Reprise (0.33.0): insert a rest of the current input duration at the selection, growing the measure (approach (b): drives
+    //! NoteInput::insertTime via the note-input interaction, one undo step). A no-op unless we are actually in TIMEWISE Insert mode.
+    Q_INVOKABLE void insertRest();
+
+    //! Reprise (0.33.0) TEST-ONLY: clear the current notation selection (interaction()->clearSelection()). Exists solely so an
+    //! automated --test harness can drive a genuine DESELECT (which no read/drive MCP command does directly) and verify the
+    //! selectionChanged leak guard force-ends Insert mode. The QML forwarder (testClearSelection) gates it on REPRISE_TEST_MODE.
+    Q_INVOKABLE void clearSelectionForTest();
+
 signals:
     void stateChanged();
 
@@ -130,10 +159,18 @@ private:
     //! Drives m_canRemoveBeats and the removeSelectedBeats() defense-in-depth re-check.
     bool selectionIsContainedForRemoval() const;
 
+    //! Reprise (0.33.0): the live note-input interface of the current notation (interaction()->noteInput()), or nullptr when no
+    //! project/notation is open. The single reach-point for the Modify/Insert toggle + rest insert + every leak-guard exit.
+    mu::notation::INotationNoteInputPtr noteInput() const;
+
+    //! Reprise (0.33.0): if Insert mode is active, force note input OFF. Shared by the deselect and teardown leak guards.
+    void endInsertModeIfActive();
+
     bool m_inited = false;
     bool m_canEdit = false;
     bool m_hasSelection = false;
     bool m_noteInputMode = false;
+    bool m_insertMode = false;
     bool m_canRemoveBeats = false;
     int m_currentDuration = 0;
     int m_currentDotCount = 0;

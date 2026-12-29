@@ -74,6 +74,8 @@
 #include "engraving/dom/chord.h"
 #include "engraving/dom/note.h"
 #include "engraving/dom/pitchspelling.h"
+#include "engraving/dom/input.h"
+#include "engraving/dom/select.h"
 #include "engraving/types/constants.h"
 #include "engraving/types/types.h"
 
@@ -700,6 +702,10 @@ void ImportPdfController::init()
     //! Dev read-only tool (MCP-coverage gap #1): dump the per-measure Timing-problems worklist (flagged vs. excused pickups).
     commandDispatcher()->onRequest<TimingProblemsCommand>(this, std::function<muse::RetVal<TimingProblemsCommand::Output>()>(
                                                               [this]() { return timingProblems(); }));
+
+    //! Dev read-only tool (0.33.0): report the correction keypad's Modify/Insert mode + the live note-input state.
+    commandDispatcher()->onRequest<KeypadStateCommand>(this, std::function<muse::RetVal<KeypadStateCommand::Output>()>(
+                                                           [this]() { return keypadState(); }));
 
     //! Dev "drive" tools for the post-import Confirm dialog: set a field, read the state, dismiss (apply = Save and Continue / cancel).
     commandDispatcher()->onRequest<ConfirmSetFieldCommand>(this, std::function<muse::RetVal<ConfirmSetFieldCommand::Output>(const ConfirmSetFieldCommand&)>(
@@ -2625,6 +2631,60 @@ muse::RetVal<TimingProblemsCommand::Output> ImportPdfController::timingProblems(
 
     out.irregularCount = static_cast<int>(rows.size());
     out.rowsJson = QString::fromUtf8(QJsonDocument(rows).toJson(QJsonDocument::Compact)).toStdString();
+
+    return RV::make_ok(out);
+}
+
+//! Map an engraving NoteEntryMethod to a stable lower-case tool string (the enum has no built-in string accessor).
+static std::string noteEntryMethodName(engraving::NoteEntryMethod m)
+{
+    switch (m)
+    {
+    case engraving::NoteEntryMethod::UNKNOWN:         return "unknown";
+    case engraving::NoteEntryMethod::DEFAULT:         return "default";
+    case engraving::NoteEntryMethod::BY_NOTE_NAME:    return "by-note-name";
+    case engraving::NoteEntryMethod::BY_DURATION:     return "by-duration";
+    case engraving::NoteEntryMethod::REPITCH:         return "repitch";
+    case engraving::NoteEntryMethod::RHYTHM:          return "rhythm";
+    case engraving::NoteEntryMethod::REALTIME_AUTO:   return "realtime-auto";
+    case engraving::NoteEntryMethod::REALTIME_MANUAL: return "realtime-manual";
+    case engraving::NoteEntryMethod::TIMEWISE:        return "timewise";
+    }
+
+    return "unknown";
+}
+
+muse::RetVal<KeypadStateCommand::Output> ImportPdfController::keypadState() const
+{
+    using RV = muse::RetVal<KeypadStateCommand::Output>;
+
+    KeypadStateCommand::Output out;
+
+    const notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
+    engraving::Score* score = (notation && notation->elements()) ? notation->elements()->msScore() : nullptr;
+    if (!score)
+    {
+        //! No score open is NOT an error -- an agent can poll this (ok=true, hasScore=false).
+        out.ok = true;
+        return RV::make_ok(out);
+    }
+
+    out.ok = true;
+    out.hasScore = true;
+
+    //! Read straight from the live score's InputState -- the SAME truth the keypad view-model mirrors (noteEntryMode + method).
+    const engraving::InputState& is = score->inputState();
+    const bool niActive = is.noteEntryMode();
+    out.noteInputActive = niActive;
+    out.insertMode = niActive && is.usingNoteEntryMethod(engraving::NoteEntryMethod::TIMEWISE);
+    out.noteInputMethod = niActive ? noteEntryMethodName(is.noteEntryMethod()) : std::string();
+
+    //! canEdit / hasSelection mirror the keypad's selection gate: a note or rest selected, and any selection present.
+    const engraving::Selection& sel = score->selection();
+    out.hasSelection = !sel.isNone();
+    const engraving::ChordRest* cr = sel.cr();
+    const engraving::EngravingItem* el = sel.element();
+    out.canEdit = (cr != nullptr) || (el && (el->isNote() || el->isRest()));
 
     return RV::make_ok(out);
 }

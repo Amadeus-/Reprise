@@ -8,6 +8,14 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.33.0] — 2026-12-29
+
+### Added
+- **A Modify / Insert mode toggle on the Correction keypad.** The keypad now has a two-button mode switch at the top. In **Modify** mode (the default, unchanged) the duration and rest buttons change the selected note or rest. In **Insert** mode the keypad enters MuseScore's timewise insert: a duration button sets the note value to place and you click the staff to drop a pitched note (the measure grows to make room and following notes shift right, rather than overwriting), and the rest button inserts a rest of the chosen duration at the selection, growing the measure to fit. Each insert is a single undo step. Switching back to Modify, clearing the selection, or closing the panel/score always leaves insert mode cleanly, so the editor is never left stranded in note-input entry.
+
+### Changed
+- The `reprise.keypad-state` automation tool reports the keypad's current mode (modify/insert), whether note input is active, and the active note-input method, so an agent-tester can confirm the toggle enters and leaves insert mode and never leaks note-input state. It is part of the developer/test automation surface only and is absent from normal release builds.
+
 ## [0.32.2] — 2026-12-29
 
 ### Fixed

@@ -263,6 +263,12 @@ private:
     //! navigator model needed), so it works whether or not the proofing panel is loaded. Never mutates.
     muse::RetVal<TimingProblemsCommand::Output> timingProblems();
 
+    //! Dev MCP/API READ-ONLY query (0.33.0): report the correction keypad's Modify/Insert mode + the live note-input state of
+    //! the current score (insertMode = noteEntryMode && method == TIMEWISE), computed straight from the score's InputState +
+    //! selection -- no QML model instance needed. Lets a headless agent confirm the Modify/Insert toggle enters/leaves insert
+    //! and never leaks global note-input state. Never mutates; ok + hasScore=false (not an error) with no score open.
+    muse::RetVal<KeypadStateCommand::Output> keypadState() const;
+
     //! Dev MCP/API "drive" tool for the post-import Confirm dialog: set one editable field (or switch tabs) on the LIVE
     //! dialog's view-model, reached through IProofingViewControl (it self-registers on load). Drives the named Q_PROPERTY via
     //! the Qt property system, parsing the string value to the property's int/bool/string type -- the set-zoom idiom. Runs on

@@ -94,6 +94,39 @@ Item {
         return
     }
 
+    //! Reprise (0.33.0) --test hook ONLY: drive the Modify/Insert toggle through its EXACT path
+    //! (keypadModel.setInsertMode -> interaction()->noteInput() startNoteInput(TIMEWISE) / endNoteInput). Lets an automated
+    //! test enter/leave Insert mode (and exercise the leak guards) without synthetic mouse input into KDDock-nested dock QML.
+    //! GATED on REPRISE_TEST_MODE like testDispatch: a no-op in a release build, so a shipped product exposes no working forwarder.
+    function testSetInsertMode(on: bool) {
+        if (!repriseTest.active) {
+            return
+        }
+        keypadModel.setInsertMode(on)
+        return
+    }
+
+    //! Reprise (0.33.0) --test hook ONLY: drive the Insert-mode rest insert through its EXACT path
+    //! (keypadModel.insertRest -> noteInput()->insertRest -> NoteInput::insertTime, one undo step). GATED on REPRISE_TEST_MODE.
+    function testInsertRest() {
+        if (!repriseTest.active) {
+            return
+        }
+        keypadModel.insertRest()
+        return
+    }
+
+    //! Reprise (0.33.0) --test hook ONLY: drive a genuine DESELECT (keypadModel.clearSelectionForTest ->
+    //! interaction()->clearSelection) so an automated test can exercise the selectionChanged leak guard (deselect while in
+    //! Insert -> note input forced OFF) -- no read/drive MCP command clears the selection directly. GATED on REPRISE_TEST_MODE.
+    function testClearSelection() {
+        if (!repriseTest.active) {
+            return
+        }
+        keypadModel.clearSelectionForTest()
+        return
+    }
+
     //! NON-CREAM, theme-aware surface (same rationale as BadTimingNavigator): cream == a READ-ONLY reference surface; this
     //! keypad is INTERACTIVE, so it uses the theme's standard neutral panel tone instead.
     Rectangle {
@@ -147,23 +180,56 @@ Item {
         }
 
         //! Gate hint: when nothing editable is selected the pad is disabled (greyed); this one line tells the user what to do.
+        //! Hidden in Insert mode -- there the pad stays active on the live input position even as the selection advances.
         StyledTextLabel {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignLeft
             wrapMode: Text.WordWrap
             text: qsTrc("reprise", "Select a note or rest to correct it")
             color: ui.theme.fontSecondaryColor
-            visible: !keypadModel.canEdit
+            visible: !keypadModel.canEdit && !keypadModel.insertMode
+        }
+
+        //! Reprise (0.33.0): MODIFY / INSERT mode toggle. MODIFY (default) -- the duration/rest buttons CORRECT the selection
+        //! (today's behaviour). INSERT -- the keypad enters muse's TIMEWISE note input: a duration button sets the note value
+        //! to place (click the staff to drop a pitched note via muse's native mouse ghost; the measure grows + shifts rather
+        //! than overwrites) and the rest button inserts a rest of that duration. Entering Insert needs a note/rest selected
+        //! (canEdit); the Modify button is always live so the user (and the leak guards) can always get back out. Kept OUTSIDE
+        //! the canEdit gate below so the exit path is never greyed with the rest of the pad.
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 4
+
+            PadButton {
+                text: qsTrc("reprise", "Modify")
+                orientation: Qt.Horizontal
+                accentButton: !keypadModel.insertMode
+                toolTipTitle: qsTrc("reprise", "Modify mode")
+                toolTipDescription: qsTrc("reprise", "Duration and rest buttons change the selected note or rest")
+                onClicked: keypadModel.setInsertMode(false)
+            }
+            PadButton {
+                text: qsTrc("reprise", "Insert")
+                orientation: Qt.Horizontal
+                accentButton: keypadModel.insertMode
+                enabled: keypadModel.canEdit || keypadModel.insertMode
+                toolTipTitle: qsTrc("reprise", "Insert mode")
+                toolTipDescription: qsTrc("reprise", "A duration button sets the note to place — click the staff to drop it (the measure grows to fit). The rest button inserts a rest of that duration.")
+                onClicked: keypadModel.setInsertMode(true)
+            }
         }
 
         //! THE GATE: the entire button area is disabled (so a click can never auto-start note-input) unless a note or rest is
-        //! selected. Disabling the parent disables + dims every child button, which IS the selection-gate mitigation.
+        //! selected OR we are in Insert mode (where the live input position keeps the pad active). Disabling the parent
+        //! disables + dims every child button, which IS the selection-gate mitigation.
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 8
-            enabled: keypadModel.canEdit
+            enabled: keypadModel.canEdit || keypadModel.insertMode
 
             //! DURATIONS -- whole/half/quarter/eighth/16th/32nd (set-duration aliases). accentButton lights the active value.
+            //! Same dispatch in BOTH modes: in Modify it changes the selected note/rest's duration; in Insert (note input active)
+            //! the SAME set-duration sets the pending input size -- the note value the next mouse-ghost staff click / rest insert uses.
             GridLayout {
                 Layout.fillWidth: true
                 columns: 3
@@ -232,25 +298,39 @@ Item {
                     toolTipDescription: qsTrc("reprise", "Toggle a single dot on the selected note or rest (works on any duration)")
                     onClicked: keypadModel.dispatch("command://notation/toggle-dots/1")
                 }
+                //! REST -- branches on mode. MODIFY: toggle-rest replaces the selected note(s) with rests. INSERT: insertRest()
+                //! inserts a rest of the current input duration at the selection and grows the measure (one undo step).
                 PadButton {
                     icon: IconCode.REST
-                    accentButton: keypadModel.currentIsRest
-                    toolTipTitle: qsTrc("reprise", "Rest")
-                    toolTipDescription: qsTrc("reprise", "Replace the selected note(s) with rests")
-                    onClicked: keypadModel.dispatch("command://notation/toggle-rest")
+                    accentButton: !keypadModel.insertMode && keypadModel.currentIsRest
+                    toolTipTitle: keypadModel.insertMode ? qsTrc("reprise", "Insert rest") : qsTrc("reprise", "Rest")
+                    toolTipDescription: keypadModel.insertMode
+                                        ? qsTrc("reprise", "Insert a rest of the chosen duration, growing the measure to fit")
+                                        : qsTrc("reprise", "Replace the selected note(s) with rests")
+                    onClicked: {
+                        if (keypadModel.insertMode) {
+                            keypadModel.insertRest()
+                        } else {
+                            keypadModel.dispatch("command://notation/toggle-rest")
+                        }
+                    }
                 }
+                //! TIE is a modify-only correction (no meaning while inserting), so it is disabled in Insert mode.
                 PadButton {
                     icon: IconCode.NOTE_TIE
+                    enabled: !keypadModel.insertMode
                     toolTipTitle: qsTrc("reprise", "Tie")
                     onClicked: keypadModel.dispatch("command://notation/toggle-tie")
                 }
             }
 
             //! ACCIDENTALS -- flat/natural/sharp (primary), double-flat/double-sharp (secondary). accentButton lights the
-            //! accidental currently on the selected note.
+            //! accidental currently on the selected note. Modify-only: disabled in Insert mode (an accidental corrects an
+            //! existing note, not something you set while inserting rests/placing via the mouse ghost).
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 4
+                enabled: !keypadModel.insertMode
 
                 PadButton {
                     icon: IconCode.FLAT
@@ -275,6 +355,7 @@ Item {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 4
+                enabled: !keypadModel.insertMode
 
                 PadButton {
                     icon: IconCode.FLAT_DOUBLE
@@ -291,9 +372,11 @@ Item {
             }
 
             //! TUPLET -- triplet (primary) + "Other..." which opens muse's existing tuplet configure dialog for any other ratio.
+            //! Modify-only: disabled in Insert mode.
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 4
+                enabled: !keypadModel.insertMode
 
                 PadButton {
                     icon: IconCode.NOTE_TUPLET
@@ -314,9 +397,11 @@ Item {
             }
 
             //! VOICES 1-4 -- move the selected note(s) to a voice. accentButton lights the selection's current voice.
+            //! Modify-only: disabled in Insert mode.
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 4
+                enabled: !keypadModel.insertMode
 
                 PadButton {
                     icon: IconCode.VOICE_1
@@ -360,7 +445,7 @@ Item {
                     icon: IconCode.CUT
                     text: qsTrc("reprise", "Remove beats")
                     orientation: Qt.Horizontal
-                    enabled: keypadModel.canRemoveBeats
+                    enabled: keypadModel.canRemoveBeats && !keypadModel.insertMode
                     toolTipTitle: qsTrc("reprise", "Remove the selected beats")
                     toolTipDescription: qsTrc("reprise", "Shortens the measure by removing the selected beats. Select within a single measure (not a whole measure).")
                     onClicked: keypadModel.removeSelectedBeats()

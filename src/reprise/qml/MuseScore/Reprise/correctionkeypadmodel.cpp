@@ -34,6 +34,8 @@
 
 #include "notation/inotation.h"
 #include "notation/inotationelements.h"
+#include "notation/inotationinteraction.h"
+#include "notation/inotationnoteinput.h"
 
 using namespace mu::reprise;
 using namespace muse;
@@ -45,6 +47,15 @@ CorrectionKeypadModel::CorrectionKeypadModel(QObject* parent)
     //! attached only after this ctor returns. Touching a ContextInject (commandDispatcher() / commandsController()) now trips
     //! the "QQmlContext is not set" assert and resolves to a null service. All context-dependent setup is deferred to init(),
     //! driven by the panel's Component.onCompleted (mirrors RepriseStatusBarExportModel).
+}
+
+CorrectionKeypadModel::~CorrectionKeypadModel()
+{
+    //! LEAK GUARD (exit path 3): the keypad is being destroyed (the proofing dock is torn down, or the score/project is
+    //! closing) while Insert mode is active. Note input is global score state, so force it OFF here so a destroyed keypad can
+    //! never leave the editor stranded in insert-entry. When the notation is already gone (full app/project shutdown),
+    //! noteInput() returns null and this is a safe no-op -- the input state dies with the score being discarded anyway.
+    endInsertModeIfActive();
 }
 
 void CorrectionKeypadModel::init()
@@ -64,6 +75,15 @@ void CorrectionKeypadModel::init()
     {
         commandsController()->selectionChanged().onNotify(this, [this]()
         {
+            //! LEAK GUARD (exit path 2): if the user clears the selection while Insert mode is active, LEAVE insert mode so
+            //! note input (global Score::inputState) is never stranded on. During normal timewise entry the newly inserted
+            //! note/rest stays selected, so this fires only on a genuine deselect (click-away / Escape / navigate off a CR).
+            //! m_insertMode still reflects the pre-change state here (refresh() below updates it), so the test is correct.
+            if (m_insertMode && commandsController() && !commandsController()->hasSelection())
+            {
+                endInsertModeIfActive();
+            }
+
             refresh();
         });
 
@@ -185,6 +205,107 @@ bool CorrectionKeypadModel::selectionIsContainedForRemoval() const
     return true;
 }
 
+mu::notation::INotationNoteInputPtr CorrectionKeypadModel::noteInput() const
+{
+    const mu::notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
+    if (!notation || !notation->interaction())
+    {
+        return nullptr;
+    }
+
+    return notation->interaction()->noteInput();
+}
+
+void CorrectionKeypadModel::endInsertModeIfActive()
+{
+    //! Shared by both leak guards (deselect + teardown): force note input OFF whenever the keypad believes it is in Insert
+    //! mode. Checked against the LIVE note-input state too, so it is a safe no-op if note input was already ended elsewhere.
+    if (!m_insertMode)
+    {
+        return;
+    }
+
+    mu::notation::INotationNoteInputPtr ni = noteInput();
+    if (ni && ni->isNoteInputMode())
+    {
+        ni->endNoteInput();
+    }
+
+    return;
+}
+
+void CorrectionKeypadModel::setInsertMode(bool on)
+{
+    mu::notation::INotationNoteInputPtr ni = noteInput();
+    if (!ni)
+    {
+        return;
+    }
+
+    if (on)
+    {
+        //! ENTER via startNoteInput(TIMEWISE) -- NOT the toggle-insert-mode command (which only flips the method of an
+        //! already-running note input). If note input is somehow already running in another method, switch it to TIMEWISE.
+        if (!ni->isNoteInputMode())
+        {
+            ni->startNoteInput(mu::notation::NoteInputMethod::TIMEWISE);
+        }
+        else if (!ni->usingNoteInputMethod(mu::notation::NoteInputMethod::TIMEWISE))
+        {
+            ni->setNoteInputMethod(mu::notation::NoteInputMethod::TIMEWISE);
+        }
+
+        //! GUARD: startNoteInput falls back to BY_NOTE_NAME when TIMEWISE is unavailable (e.g. a TAB staff). If we entered
+        //! note input but did NOT land in TIMEWISE, back out entirely rather than strand the pad in a non-insert note-entry.
+        if (ni->isNoteInputMode() && !ni->usingNoteInputMethod(mu::notation::NoteInputMethod::TIMEWISE))
+        {
+            ni->endNoteInput();
+        }
+    }
+    else
+    {
+        //! LEAK GUARD (exit path 1): toggle back to Modify -> leave note input.
+        if (ni->isNoteInputMode())
+        {
+            ni->endNoteInput();
+        }
+    }
+
+    //! Mirror the resulting live state into insertMode (and the rest of the pad). noteInputStateChanged would also drive this,
+    //! but refreshing now keeps the toggle visually in lockstep with the click.
+    refresh();
+
+    return;
+}
+
+void CorrectionKeypadModel::insertRest()
+{
+    //! Only meaningful in TIMEWISE Insert mode; the QML rest button already branches on insertMode, but re-check live as
+    //! defense in depth so even a stray/queued call can never fall into a modify-mode toggle-rest or overwrite.
+    mu::notation::INotationNoteInputPtr ni = noteInput();
+    if (!ni || !ni->isNoteInputMode() || !ni->usingNoteInputMethod(mu::notation::NoteInputMethod::TIMEWISE))
+    {
+        return;
+    }
+
+    ni->insertRest();
+
+    return;
+}
+
+void CorrectionKeypadModel::clearSelectionForTest()
+{
+    //! TEST-ONLY deselect driver (see header). Clears the live notation selection so the selectionChanged leak guard can be
+    //! exercised headlessly. The QML forwarder gates the exposure on REPRISE_TEST_MODE.
+    const mu::notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
+    if (notation && notation->interaction())
+    {
+        notation->interaction()->clearSelection();
+    }
+
+    return;
+}
+
 void CorrectionKeypadModel::refresh()
 {
     auto c = commandsController();
@@ -192,6 +313,9 @@ void CorrectionKeypadModel::refresh()
     const bool canEdit = c ? c->isNoteOrRestSelected() : false;
     const bool hasSel = c ? c->hasSelection() : false;
     const bool niMode = c ? c->isNoteInputMode() : false;
+    //! Reprise (0.33.0): Insert mode == note input active in the TIMEWISE (grow-measure) method. Derived from the live state,
+    //! so an external start/stop/method-switch of note input keeps the Modify/Insert toggle in sync (never desynced).
+    const bool insertMode = niMode && c && (c->noteInputMethod() == mu::notation::NoteInputMethod::TIMEWISE);
     const int dur = c ? durationCode(c->currentDurationType()) : 0;
     const int dots = c ? c->currentDotCount() : 0;
     const bool isRest = c ? c->currentIsRest() : false;
@@ -202,6 +326,7 @@ void CorrectionKeypadModel::refresh()
     const bool canRemoveBeats = selectionIsContainedForRemoval();
 
     if (canEdit == m_canEdit && hasSel == m_hasSelection && niMode == m_noteInputMode
+        && insertMode == m_insertMode
         && dur == m_currentDuration && dots == m_currentDotCount && isRest == m_currentIsRest
         && acc == m_currentAccidental && voice == m_currentVoice && tuplet == m_tupletActive
         && canRemoveBeats == m_canRemoveBeats)
@@ -212,6 +337,7 @@ void CorrectionKeypadModel::refresh()
     m_canEdit = canEdit;
     m_hasSelection = hasSel;
     m_noteInputMode = niMode;
+    m_insertMode = insertMode;
     m_currentDuration = dur;
     m_currentDotCount = dots;
     m_currentIsRest = isRest;
