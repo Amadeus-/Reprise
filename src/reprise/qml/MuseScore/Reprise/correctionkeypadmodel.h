@@ -67,10 +67,14 @@ class CorrectionKeypadModel : public QObject, public muse::Contextable, public m
     Q_PROPERTY(bool insertMode READ insertMode NOTIFY stateChanged)
 
     //! Reprise (0.34.0): the ARMED PEN, exposed so the keypad lights the active modifiers together ("click a duration, then
-    //! click rest -> both lit"). Only meaningful in Insert mode (0 / false otherwise). penDuration/penDots mirror the live
-    //! note-input duration + dots (muse keeps those across note-input sessions); penIsRest is the keypad-owned rest-arm flag,
-    //! re-applied to the input state after startNoteInput (which resets setRest(false)). The ghost + a staff-click read the
-    //! same input state, so the lit pen always matches what will be placed.
+    //! click rest -> both lit"). Only meaningful in Insert mode (0 / false otherwise). All three mirror the AUTHORITATIVE live
+    //! note-input state recomputed every refresh() (penDuration <- m_currentDuration, penDots <- m_currentDotCount,
+    //! penIsRest <- m_currentIsRest, each read from InputState via INotationCommandsController), so their single NOTIFY
+    //! (stateChanged) fires on EVERY change -- a keypad toggle, a re-entry of Insert, OR an external muse-side note-input
+    //! toggle. The ghost + a staff-click read the same input state, so the lit pen always matches what will be placed.
+    //! Reprise (0.34.1): penIsRest now reads the live engine rest (m_currentIsRest) rather than the keypad-owned shadow
+    //! (m_penIsRest) -- the shadow is kept only to persist the rest arm across an Insert exit/re-entry, not to drive the
+    //! highlight, which was the stale-binding source of the out-of-sync rest button.
     Q_PROPERTY(int penDuration READ penDuration NOTIFY stateChanged)
     Q_PROPERTY(bool penIsRest READ penIsRest NOTIFY stateChanged)
     Q_PROPERTY(int penDots READ penDots NOTIFY stateChanged)
@@ -115,7 +119,7 @@ public:
     bool noteInputMode() const { return m_noteInputMode; }
     bool insertMode() const { return m_insertMode; }
     int penDuration() const { return m_insertMode ? m_currentDuration : 0; }
-    bool penIsRest() const { return m_insertMode ? m_penIsRest : false; }
+    bool penIsRest() const { return m_insertMode ? m_currentIsRest : false; }
     int penDots() const { return m_insertMode ? m_currentDotCount : 0; }
     bool canRemoveBeats() const { return m_canRemoveBeats; }
     int currentDuration() const { return m_currentDuration; }
@@ -196,8 +200,11 @@ private:
     bool m_hasSelection = false;
     bool m_noteInputMode = false;
     bool m_insertMode = false;
-    //! Reprise (0.34.0): the keypad-owned "pen rest" arm. Persists across Insert exit/re-entry (startNoteInput resets the
-    //! engine rest flag, so setInsertMode re-applies this afterwards). Defaults to pitched (false).
+    //! Reprise (0.34.0): the keypad-owned "pen rest" arm, used ONLY to persist the rest across an Insert exit/re-entry
+    //! (startNoteInput resets the engine rest flag, so setInsertMode re-applies this afterwards). Defaults to pitched (false).
+    //! Reprise (0.34.1): it no longer drives the rest-button highlight (penIsRest reads the authoritative m_currentIsRest).
+    //! It is written ONLY by togglePenRest -- refresh() deliberately does NOT sync it from the engine, so the endNoteInput
+    //! teardown can never clobber the arm and skip the setInsertMode re-apply (which would leave the pen un-armed on re-entry).
     bool m_penIsRest = false;
     bool m_canRemoveBeats = false;
     int m_currentDuration = 0;

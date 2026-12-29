@@ -215,6 +215,7 @@ Item {
             id: modeSwitch
 
             Layout.fillWidth: true
+            Layout.topMargin: 2
             Layout.preferredHeight: 30
             radius: 4
             color: ui.theme.backgroundPrimaryColor
@@ -283,6 +284,18 @@ Item {
                     }
                 }
             }
+        }
+
+        //! Reprise (0.34.1): hairline section separator beneath the Modify/Insert switch. Reuses the panel's established
+        //! section-divider recipe (a 1px ui.theme.strokeColor rule -- the same one ProofingCorrectionPanel draws between its
+        //! top region and the pinned navigator), with a little margin above and below, so the mode switch reads as its OWN
+        //! either/or control set apart from the note-button grid rather than as the first button of that grid.
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.topMargin: 2
+            Layout.bottomMargin: 2
+            Layout.preferredHeight: 1
+            color: ui.theme.strokeColor
         }
 
         //! THE GATE: the entire button area is disabled (so a click can never auto-start note-input) unless a note or rest is

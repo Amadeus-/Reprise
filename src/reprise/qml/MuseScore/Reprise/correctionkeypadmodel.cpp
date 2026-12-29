@@ -359,6 +359,12 @@ void CorrectionKeypadModel::refresh()
     //! Reprise (0.32.0): recompute the "Remove beats" safe-to-apply gate from the live selection (same cadence as the rest).
     const bool canRemoveBeats = selectionIsContainedForRemoval();
 
+    //! Reprise (0.34.1): the rest-button HIGHLIGHT now reads the authoritative engine rest (m_currentIsRest, below), so the
+    //! stale binding is already fixed here -- do NOT also sync m_penIsRest from the engine in refresh(). Such a sync clobbers
+    //! the persistence arm during the endNoteInput teardown (where a refresh can still see note input active while the engine
+    //! rest has just reset to false), which would skip the setInsertMode re-apply and leave the pen UN-armed on re-entry.
+    //! m_penIsRest stays the keypad-owned arm, written only by togglePenRest, and setInsertMode re-applies it after re-entry.
+
     if (canEdit == m_canEdit && hasSel == m_hasSelection && niMode == m_noteInputMode
         && insertMode == m_insertMode
         && dur == m_currentDuration && dots == m_currentDotCount && isRest == m_currentIsRest
