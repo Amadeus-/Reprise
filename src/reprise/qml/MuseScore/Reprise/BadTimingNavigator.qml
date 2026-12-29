@@ -69,16 +69,17 @@ Item {
         return
     }
 
-    //! Reprise (0.32.0) --test hook ONLY: drive the "Trim to time signature" action on the OVER-full row for a given 1-based
-    //! MEASURE NUMBER (not a list row -- measure-keyed so an automated test can target a specific bar without first resolving
-    //! its row). Resolves the row via the model's read-only rowForOverfullMeasure(), then runs the EXACT path the Trim button
-    //! takes (navModel.trimToTimeSignature). GATED on REPRISE_TEST_MODE like testActivateRow: fully working in a --test build,
-    //! an inert no-op in a release build, so a shipped product never exposes a working automation forwarder here.
-    function testTrim(measureNumber1: int) {
+    //! Reprise (0.32.0) --test hook ONLY: drive the "Trim to time signature" action on the OVER-full row for a given POSITIONAL
+    //! MEASURE INDEX (0-based, pickup = 0 -- NOT a list row and NOT the displayed number). Reprise (0.32.2): keyed on the
+    //! positional measureIndex0 via rowForOverfullMeasureIndex(), because the DISPLAYED number can collide (a pickup and bar 1
+    //! both read "1"), so only the positional index addresses one bar unambiguously. Resolves the row, then runs the EXACT path
+    //! the Trim button takes (navModel.trimToTimeSignature). GATED on REPRISE_TEST_MODE like testActivateRow: fully working in a
+    //! --test build, an inert no-op in a release build, so a shipped product never exposes a working automation forwarder here.
+    function testTrim(measureIndex0: int) {
         if (!repriseTest.active) {
             return
         }
-        let row = navModel.rowForOverfullMeasure(measureNumber1)
+        let row = navModel.rowForOverfullMeasureIndex(measureIndex0)
         if (row >= 0) {
             navModel.trimToTimeSignature(row)
         }

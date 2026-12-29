@@ -123,7 +123,11 @@ Rectangle {
                     if (bandModel.currentIsHeader) {
                         base += qsTrc("reprise", " · header")
                     } else if (bandModel.hasCurrent) {
-                        base += qsTrc("reprise", " · measure %1").arg(bandModel.currentMeasure + 1)
+                        //! Reprise (0.32.2): the EDITOR's displayed number (currentMeasureDisplay), so the band header matches
+                        //! the open editor + the navigator -- not the positional index. A leading pickup resolves to 0 -> "pickup".
+                        base += (bandModel.currentMeasureDisplay === 0)
+                                ? qsTrc("reprise", " · pickup")
+                                : qsTrc("reprise", " · measure %1").arg(bandModel.currentMeasureDisplay)
                     }
 
                     return base

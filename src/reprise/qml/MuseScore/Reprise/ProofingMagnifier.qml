@@ -99,7 +99,12 @@ Item {
                         return qsTrc("reprise", "Full detail view")
                     }
 
-                    let base = qsTrc("reprise", "Measure %1").arg(magModel.currentMeasure + 1)
+                    //! Reprise (0.32.2): show the EDITOR's displayed number (currentMeasureDisplay), so the magnifier header
+                    //! matches the open editor + the navigator -- not the positional index (which counts the pickup as m.1).
+                    //! A leading pickup resolves to 0 -> show "pickup" rather than a misleading "Measure 0".
+                    let base = (magModel.currentMeasureDisplay === 0)
+                               ? qsTrc("reprise", "Pickup")
+                               : qsTrc("reprise", "Measure %1").arg(magModel.currentMeasureDisplay)
                     if (magModel.isFallback) {
                         return base + qsTrc("reprise", " (measure view)")
                     }

@@ -80,8 +80,12 @@ class ProofingStripModel : public QObject, public muse::Contextable, public muse
     Q_PROPERTY(int rectY READ rectY NOTIFY followChanged)
     Q_PROPERTY(int rectW READ rectW NOTIFY followChanged)
     Q_PROPERTY(int rectH READ rectH NOTIFY followChanged)
-    //! The followed global measure index (0-based, pickup = 0), or -1 when nothing is selected. Shown in the header.
+    //! The followed global measure index (0-based, pickup = 0), or -1 when nothing is selected. The STABLE positional key
+    //! (problem-set matching + geometry), NOT the user-facing label.
     Q_PROPERTY(int currentMeasure READ currentMeasure NOTIFY followChanged)
+    //! Reprise (0.32.2): the EDITOR's displayed number for the followed measure (excludes a leading pickup; pickup = 0), so the
+    //! band header reads the SAME bar number the editor + navigator show -- not the positional index. -1 when nothing followed.
+    Q_PROPERTY(int currentMeasureDisplay READ currentMeasureDisplay NOTIFY followChanged)
 
     //! true when the currently-followed measure is a bad-timing PROBLEM measure (it appears in scanScoreForBadTiming, the
     //! SAME read-only walk that feeds the navigator) -> the band draws its highlight RED instead of the normal accent blue,
@@ -120,6 +124,7 @@ public:
     int rectW() const { return m_rectW; }
     int rectH() const { return m_rectH; }
     int currentMeasure() const { return m_currentMeasure; }
+    int currentMeasureDisplay() const;
     bool currentMeasureIsProblem() const { return m_currentMeasureIsProblem; }
     bool currentIsHeader() const { return m_currentIsHeader; }
     double userZoom() const { return m_userZoom; }
