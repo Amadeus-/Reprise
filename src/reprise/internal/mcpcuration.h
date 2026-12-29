@@ -75,6 +75,8 @@ inline const std::set<std::string>& mcpAllowlistPaths()
         "reprise/get-proofing-map",
         // 0.32.1 read-only (MCP-coverage gap #1): structured per-measure Timing-problems worklist (flagged vs. excused pickups)
         "reprise/timing-problems",
+        // 0.33.0 read-only: the correction keypad's Modify/Insert mode + the live note-input state (toggle/leak-guard verification)
+        "reprise/keypad-state",
         // the OMR entry point (drivable headlessly with a "path" arg)
         "reprise/import-pdf",
         // 0.19.9 Tools action: re-open the "Confirm import details" dialog on the current .repr scan (drivable headlessly)

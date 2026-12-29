@@ -615,6 +615,42 @@ void NotationNoteInput::toggleDots(int dots)
     });
 }
 
+//! Reprise (0.33.0): timewise insert of a rest of the current input duration at the current input/selection position.
+//! NoteInput::insertTime grows the containing measure by `len` (shifting the rest of the bar right) and fills the inserted
+//! span with rests across every staff -- exactly "insert a rest of length N". Wrapped in ONE undo step (the same transaction
+//! helper addNote uses, so it is a single undoable action). The segment comes from the live selection -- robust, because the
+//! timewise-insert code path (insertChordByInsertingTime) keys off the selected note/rest too, and the keypad's Insert mode
+//! always has a note/rest selected. A no-op outside note input or when the input duration is invalid.
+void NotationNoteInput::insertRest()
+{
+    TRACEFUNC;
+
+    if (!isNoteInputMode()) {
+        return;
+    }
+
+    InputState& is = score()->inputState();
+    const Fraction len = is.duration().fraction();
+    if (!len.isValid() || len <= Fraction(0, 1)) {
+        return;
+    }
+
+    ChordRest* cr = score()->selection().cr();
+    Segment* seg = cr ? cr->segment() : is.segment();
+    if (!seg) {
+        return;
+    }
+
+    m_interaction->hideShadowNote();
+
+    transaction(muse::TranslatableString("undoableAction", "Insert rest"), [this, seg, len](mu::engraving::Transaction& tx) {
+        NoteInput::insertTime(tx, score(), seg, len);
+    });
+
+    notifyNoteAddedChanged();
+    notifyAboutStateChanged();
+}
+
 Ret NotationNoteInput::canPutNote(const PointF& pos) const
 {
     if (NoteInput::putNoteRemovesMeasureRepeat(score(), pos)) {

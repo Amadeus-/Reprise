@@ -71,6 +71,7 @@ public:
     void setDuration(DurationType duration) override;
     void toggleRest() override;
     void toggleDots(int dots) override;
+    void insertRest() override;
 
     muse::Ret canPutNote(const muse::PointF& pos) const override;
     muse::Ret putNote(const muse::PointF& pos, bool replace, bool insert) override;

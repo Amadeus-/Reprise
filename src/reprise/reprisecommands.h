@@ -846,6 +846,45 @@ struct TimingProblemsCommand {
     };
 };
 
+//! NOTE Reprise 0.33.0 dev MCP/API READ-ONLY query (MCP coverage for the correction-keypad Modify/Insert toggle): report the
+//! keypad's current MODE and the live note-input state of the current score, so an agent-tester can confirm the toggle ENTERS
+//! insert (insertMode + noteInputActive true, method TIMEWISE), LEAVES it on every exit path (all false), and never leaks
+//! global note-input state. insertMode is derived from the score's own InputState (noteEntryMode && method == TIMEWISE) -- the
+//! same truth the keypad view-model mirrors -- so it needs no QML model instance and is a pure read of the live score. Returns
+//! ok + hasScore=false (not an error) with no score open, so an agent can poll it. Allowlisted dev/--test-only.
+struct KeypadStateCommand {
+    static const inline auto id = muse::rcommand::Command("command://reprise/keypad-state");
+    static const inline auto title = muse::MnemonicString("reprise", "Keypad state");
+    static const inline auto description
+        = muse::TranslatableString("reprise", "Read the correction keypad's Modify/Insert mode and the live note-input state");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::ReadOnly;
+
+    struct Output {
+        bool ok = false;
+        bool hasScore = false;
+        bool insertMode = false;        // note input active AND method == TIMEWISE (the keypad's Insert mode)
+        bool noteInputActive = false;   // score inputState().noteEntryMode()
+        std::string noteInputMethod;    // the active method name (empty when note input is off)
+        bool canEdit = false;           // a note or rest is selected (the keypad's edit gate)
+        bool hasSelection = false;      // any selection present
+    };
+
+    using O = KeypadStateCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether the query ran (true even when no score is open)" },
+        muse::rcommand::Field{ "hasScore", &O::hasScore, "Whether a score is currently open" },
+        muse::rcommand::Field{ "insertMode", &O::insertMode,
+                               "Whether the keypad is in Insert mode (note input active AND method is TIMEWISE)" },
+        muse::rcommand::Field{ "noteInputActive", &O::noteInputActive, "Whether note input mode is currently active" },
+        muse::rcommand::Field{ "noteInputMethod", &O::noteInputMethod,
+                               "The active note-input method (timewise|by-note-name|by-duration|repitch|rhythm|realtime-auto|"
+                               "realtime-manual|default|unknown); empty when note input is off" },
+        muse::rcommand::Field{ "canEdit", &O::canEdit, "Whether a note or rest is selected (the keypad's edit gate)" },
+        muse::rcommand::Field{ "hasSelection", &O::hasSelection, "Whether any selection is present" },
+    };
+};
+
 //! NOTE Reprise dev MCP/API "drive" tool: navigate the app shell to a named screen IN-PROCESS, with no foreground
 //! activation and no synthetic mouse input (the Firefox-bridge model). The handler runs synchronously on the Qt GUI
 //! thread (the same dispatch path the capture tools use), calling interactive()->open(UriQuery(...)) for the resolved

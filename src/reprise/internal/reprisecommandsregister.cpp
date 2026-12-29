@@ -135,6 +135,9 @@ static const std::vector<CommandInfo> s_commandInfos = {
     // Reprise 0.32.1 dev MCP/API read-only tool (MCP-coverage gap #1): per-measure Timing-problems worklist (flagged vs. excused pickups)
     makeCommandInfo<TimingProblemsCommand>(),
 
+    // Reprise 0.33.0 dev MCP/API read-only tool: the correction keypad's Modify/Insert mode + the live note-input state
+    makeCommandInfo<KeypadStateCommand>(),
+
     // Reprise 0.20.0 dev-only MCP/API hook (--test gated): submit a canned feedback report through the live submit service
     makeCommandInfo<FeedbackTestSubmitCommand>(),
 
