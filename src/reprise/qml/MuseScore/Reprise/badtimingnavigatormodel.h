@@ -105,6 +105,10 @@ public:
         AccentRole,         //! per-kind accent colour (hex string) so the QML keeps the kinds visually distinguishable
         DetailRole,         //! hover-tooltip detail: the exact "<kind>  <found> of <expected>" ratio kept off the row text
         CanRegularizeRole,  //! true when the row's measure is UNDER-full (ticks < timesig) -> the one-click Fix is safe
+        //! Reprise (0.32.0): true when the row's measure is OVER-full (ticks > timesig) -> the one-click "Trim to time
+        //! signature" is safe (it removes only the excess [nominal-end..measure-end), bounded inside this measure). The
+        //! exact counterpart of CanRegularizeRole: a measure is never both (ticks can't be < and > timesig at once).
+        CanTrimRole,
         CollapsedRole,      //! 0.18.0: record is collapsed (line 1 only, action line(s) hidden). Persists in the .repr.
         IgnoredRole         //! 0.18.0: record is ignored (whole record dimmed, out of the active count, Fix disabled). Persists.
     };
@@ -130,6 +134,24 @@ public:
     //! truncate an over-full bar ("Too many beats") -- that would delete the overflow notes. One undoable step (wrapped in
     //! the undo stack). The stackChanged subscription then re-walks and clears this row + its red highlight automatically.
     Q_INVOKABLE void regularize(int row);
+
+    //! Reprise (0.32.0): ONE-CLICK TRIM for an OVER-full ("Too many beats") row -- the exact counterpart of regularize().
+    //! It selects EXACTLY the excess vertical slice [nominal-end .. measure-end) WITHIN this one measure (nominal-end =
+    //! measure start tick + its time-signature fraction; measure-end = measure end tick), across every staff, then removes
+    //! that time via NotationInteraction::removeSelectedRange() (the engine behind command://notation/remove-selected-range
+    //! = Score::cmdTimeDelete). Because the selected range is bounded strictly INSIDE the measure (it never starts at the
+    //! measure's own start and never reaches the end barline / next measure), cmdTimeDelete takes the CONTAINED
+    //! doTimeDeleteForMeasure path: it shortens ONLY this measure to its nominal length and leaves measure count + every
+    //! following measure untouched (it can NEVER hit the whole-measure deleteMeasures or barline joinMeasures branches).
+    //! SAFE-ONLY: a no-op unless the row's live measure is genuinely over-full (ticks > timesig) and a chord/rest segment
+    //! boundary exists at/after the nominal end inside the bar. One undoable step; the stackChanged re-walk then clears this
+    //! row automatically, like Fix. A post-trim accent-blue flash marks the fixed bar (shared warp core with regularize).
+    Q_INVOKABLE void trimToTimeSignature(int row);
+
+    //! Reprise (0.32.0): read-only lookup used by the --test driver (BadTimingNavigator.testTrim): the FIRST over-full
+    //! (canTrim) row whose 1-based measure number matches, or -1 if none. Harmless (a pure query of the live walk); it is
+    //! the measure-keyed way an automated test addresses a specific over-full bar without first resolving its list row.
+    Q_INVOKABLE int rowForOverfullMeasure(int measureNumber1) const;
 
     //! WARP the OS mouse cursor onto row's measure in the EDITOR (lower score pane), centred on the measure, AFTER the
     //! editor has scrolled it into view. Landing the real cursor over the bar triggers the editor's existing hover-follow,
@@ -245,6 +267,12 @@ private:
     //! over-full bar (VoiceTooLong / WrongLength-over), an exactly-nominal bar (Incomplete in a full bar) or a corrupted
     //! repeat is false -> the Fix button is disabled, because there adjustToLen would truncate notes or do nothing.
     std::vector<bool> m_canRegularize;
+
+    //! Reprise (0.32.0): per-row "safe to trim" flag, parallel to m_entries (same indices), recomputed on every walk.
+    //! true only when the row's live measure is OVER-full (ticks > timesig), where removing [nominal-end..measure-end)
+    //! shortens the bar to nominal. The mirror of m_canRegularize: under-full -> Fix, over-full -> Trim, exactly-nominal /
+    //! corrupted -> neither. Drives CanTrimRole (the "Trim to time signature" button's visibility) and trimToTimeSignature's guard.
+    std::vector<bool> m_canTrim;
 
     //! 0.18.0: per-record collapse/ignore state, keyed by recordKey() so it survives a re-walk (the entries are rebuilt on
     //! every edit, but a record's key is stable). Only NON-default records are kept (storeState prunes). This IS the state

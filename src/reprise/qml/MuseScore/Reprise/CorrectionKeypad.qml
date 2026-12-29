@@ -81,6 +81,19 @@ Item {
         return
     }
 
+    //! Reprise (0.32.0) --test hook ONLY: drive the "Remove beats" button through its EXACT path
+    //! (keypadModel.removeSelectedBeats -> the whole-measure/barline guard -> command://notation/remove-selected-range),
+    //! so an automated test can exercise the guarded button (including the whole-measure decline) without synthetic mouse
+    //! input into KDDock-nested dock QML. GATED on REPRISE_TEST_MODE like testDispatch: working in a --test build, an inert
+    //! no-op in a release build, so a shipped product never exposes a working automation forwarder here.
+    function testRemoveBeats() {
+        if (!repriseTest.active) {
+            return
+        }
+        keypadModel.removeSelectedBeats()
+        return
+    }
+
     //! NON-CREAM, theme-aware surface (same rationale as BadTimingNavigator): cream == a READ-ONLY reference surface; this
     //! keypad is INTERACTIVE, so it uses the theme's standard neutral panel tone instead.
     Rectangle {
@@ -328,6 +341,29 @@ Item {
                     accentButton: keypadModel.currentVoice === 4
                     toolTipTitle: qsTrc("reprise", "Voice 4")
                     onClicked: keypadModel.dispatch("command://notation/use-voice/4")
+                }
+            }
+
+            //! Reprise (0.32.0): REMOVE BEATS -- cut the selected beats out of a measure that has too many, shortening that
+            //! measure (command://notation/remove-selected-range). The counterpart of the navigator's per-row "Trim", but
+            //! for whatever the user has selected: pick the wrong/extra beats inside a bar and remove them. Sits inside the
+            //! canEdit-gated area so it inherits the note/rest selection gate, AND its own enabled binds to canRemoveBeats,
+            //! which is false for a whole-measure selection or a range crossing a barline -- so this per-note tool can never
+            //! delete a whole measure or merge two bars (the chosen whole-measure-edge behaviour: decline, stay greyed out).
+            //! Full-width labelled row (like the Triplet row), separated from the duration/accidental pad above.
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 2
+                spacing: 4
+
+                PadButton {
+                    icon: IconCode.CUT
+                    text: qsTrc("reprise", "Remove beats")
+                    orientation: Qt.Horizontal
+                    enabled: keypadModel.canRemoveBeats
+                    toolTipTitle: qsTrc("reprise", "Remove the selected beats")
+                    toolTipDescription: qsTrc("reprise", "Shortens the measure by removing the selected beats. Select within a single measure (not a whole measure).")
+                    onClicked: keypadModel.removeSelectedBeats()
                 }
             }
         }

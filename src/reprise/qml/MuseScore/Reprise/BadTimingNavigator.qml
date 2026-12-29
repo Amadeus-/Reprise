@@ -69,6 +69,22 @@ Item {
         return
     }
 
+    //! Reprise (0.32.0) --test hook ONLY: drive the "Trim to time signature" action on the OVER-full row for a given 1-based
+    //! MEASURE NUMBER (not a list row -- measure-keyed so an automated test can target a specific bar without first resolving
+    //! its row). Resolves the row via the model's read-only rowForOverfullMeasure(), then runs the EXACT path the Trim button
+    //! takes (navModel.trimToTimeSignature). GATED on REPRISE_TEST_MODE like testActivateRow: fully working in a --test build,
+    //! an inert no-op in a release build, so a shipped product never exposes a working automation forwarder here.
+    function testTrim(measureNumber1: int) {
+        if (!repriseTest.active) {
+            return
+        }
+        let row = navModel.rowForOverfullMeasure(measureNumber1)
+        if (row >= 0) {
+            navModel.trimToTimeSignature(row)
+        }
+        return
+    }
+
     //! Live problem count, re-exposed to the host ProofingMagnifier panel so it can COLLAPSE the whole timing section (zero
     //! height) when the score is clean and reveal it the instant a timing problem exists. navModel.count is refreshed on
     //! every undo-stack change + score switch, so this stays current and the section shows/hides as edits clear or introduce
@@ -186,6 +202,10 @@ Item {
                     //! true only for an UNDER-full bar ("Too few beats"): the one-click Fix (extend-to-timesig, fill with
                     //! rests) is safe. false for over-full / corrupted / exactly-nominal rows -> no Fix button is shown.
                     required property bool canRegularize
+                    //! Reprise (0.32.0): true only for an OVER-full bar ("Too many beats"): the one-click "Trim to time
+                    //! signature" (remove the excess past the time signature) is safe. false for under-full / corrupted /
+                    //! exactly-nominal rows -> no Trim button. The exact counterpart of canRegularize (never both at once).
+                    required property bool canTrim
                     required property bool collapsed
                     required property bool ignored
 
@@ -414,9 +434,47 @@ Item {
                                     }
                                 }
 
+                                //! Reprise (0.32.0): TRIM -- shown ONLY for an OVER-full (canTrim) record ("Too many beats").
+                                //! trimToTimeSignature selects exactly the excess slice [nominal-end..measure-end) inside this
+                                //! one bar and removes it (command://notation/remove-selected-range), shortening the bar to its
+                                //! time signature -- the counterpart of Fix (which extends an under-full bar). It is bounded
+                                //! inside the measure, so it can never delete the measure or merge bars; the following measures
+                                //! are untouched. It self-schedules its own warp + flash inside trimToTimeSignature(), so QML
+                                //! does NOT warp here. Disabled while the record is ignored. Same compact recipe as Fix.
+                                FlatButton {
+                                    visible: record.canTrim
+                                    isNarrow: true
+                                    margins: 8
+                                    minWidth: 0
+                                    Layout.preferredHeight: line2.buttonHeight
+
+                                    text: qsTrc("reprise", "Trim to time signature")
+                                    enabled: record.canTrim && !record.ignored
+
+                                    toolTipTitle: qsTrc("reprise", "Trim to time signature")
+                                    toolTipDescription: qsTrc("reprise", "Remove the extra beats past the time signature so this measure fits (shortens only this measure)")
+
+                                    onClicked: {
+                                        listView.currentIndex = record.index
+                                        navModel.trimToTimeSignature(record.index)
+                                    }
+
+                                    //! Same clearly-visible theme-aware border overlay as Fix/Ignore (fontPrimaryColor @ 30%
+                                    //! alpha), keeping the button's own hover/press states underneath and passing clicks through.
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: 3
+                                        color: "transparent"
+                                        border.width: 1
+                                        border.color: Qt.rgba(ui.theme.fontPrimaryColor.r, ui.theme.fontPrimaryColor.g,
+                                                              ui.theme.fontPrimaryColor.b, 0.3)
+                                    }
+                                }
+
                                 //! IGNORE / RESTORE -- dims the whole record (out of the active count, Fix disabled) and
                                 //! toggles its own label to "Restore" for a one-click un-ignore. Shown for EVERY record kind
-                                //! (the only action offered for a non-fixable "Too many beats" / VoiceTooLong / CorruptedRepeat).
+                                //! (and the ONLY action offered for a CorruptedRepeat / VoiceTooLong row, which has neither Fix
+                                //! nor Trim; an under-full bar also gets Fix, an over-full bar also gets Trim (0.32.0)).
                                 FlatButton {
                                     //! COMPACT button (see Fix above): short height + small left/right padding + the theme's 1px
                                     //! border so Ignore/Restore reads as a real button, just tight. minWidth 0 hugs the padded label.
