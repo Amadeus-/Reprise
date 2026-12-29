@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.31.2] — 2026-12-28
+
+### Changed
+- **The Correction keypad's augmentation-dot button now shows a plain dot instead of a dotted-quarter-note icon.** The button already toggled a single dot on whatever note or rest is selected, of any duration — but its icon was a dotted quarter note, which read as "quarter-only." It now shows a plain augmentation dot (like a dot key on a scanning program's keypad), so it clearly means "add or remove a dot." Its behaviour is unchanged.
+
 ## [0.31.1] — 2026-12-28
 
 ### Changed

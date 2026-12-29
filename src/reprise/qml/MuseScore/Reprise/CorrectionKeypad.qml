@@ -190,12 +190,18 @@ Item {
                 spacing: 4
 
                 //! AUGMENTATION DOT (single). command://notation/toggle-dots/1 toggles ONE dot on whatever note OR rest is
-                //! selected, of ANY duration (half, eighth, etc.) -- it is NOT quarter-only. The NOTE_DOTTED glyph is a quarter
-                //! drawn with a dot, which is muse's OWN icon for this exact action (the note-input toolbar's dot button uses the
-                //! same IconCode + the same command), so it is kept; the tooltip spells out "any duration" to dispel the
-                //! quarter-only misread. Single dot only in v1 (no double-dot button).
+                //! selected, of ANY duration (half, eighth, etc.) -- it is NOT quarter-only. We deliberately do NOT use the
+                //! NOTE_DOTTED glyph: it is a dotted-QUARTER note, which reads as "quarter-only" and misled users. The muse
+                //! IconCode enum has no STANDALONE augmentation-dot glyph (DOT_ABOVE_LINE/DOT_BELOW_LINE are staccato
+                //! articulation dots, LINE_DOTTED a dotted line, NOTE_DOTTED/_2/_3/_4 all dotted-NOTE glyphs), so instead the
+                //! button shows a bold centered middle-dot as its text -- a plain "." dot like PhotoScore's dot key, which
+                //! unmistakably means "add/remove a dot" and carries no note-value. Rendered via FlatButton's StyledTextLabel
+                //! (bodyBoldFont, fontPrimaryColor) so it stays legible and theme-correct in BOTH light and dark. The command,
+                //! accent, and tooltip are unchanged. TASTE DEFAULT (adjustable): bold "•"; a drawn filled circle or a dot+label
+                //! are the obvious alternatives. Single dot only in v1 (no double-dot button).
                 PadButton {
-                    icon: IconCode.NOTE_DOTTED
+                    text: "•"
+                    textFont: ui.theme.bodyBoldFont
                     accentButton: keypadModel.currentDotCount > 0
                     toolTipTitle: qsTrc("reprise", "Augmentation dot")
                     toolTipDescription: qsTrc("reprise", "Toggle a single dot on the selected note or rest (works on any duration)")
