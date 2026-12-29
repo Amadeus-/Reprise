@@ -73,6 +73,8 @@ inline const std::set<std::string>& mcpAllowlistPaths()
         "reprise/get-import-progress",
         "reprise/get-import-errors",
         "reprise/get-proofing-map",
+        // 0.32.1 read-only (MCP-coverage gap #1): structured per-measure Timing-problems worklist (flagged vs. excused pickups)
+        "reprise/timing-problems",
         // the OMR entry point (drivable headlessly with a "path" arg)
         "reprise/import-pdf",
         // 0.19.9 Tools action: re-open the "Confirm import details" dialog on the current .repr scan (drivable headlessly)

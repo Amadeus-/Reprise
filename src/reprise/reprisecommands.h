@@ -782,6 +782,51 @@ struct ProofingDebugNavigatorCommand {
     };
 };
 
+//! NOTE Reprise dev MCP/API READ-ONLY query: the structured "Timing problems" worklist -- MCP-coverage-audit gap #1
+//! (Reprise-MCP-Coverage-Audit.md). Before this an agent could read only `score.get-health`'s aggregate
+//! `irregularMeasureCount` (a RAW ticks!=timesig count that includes legit pickups) + an unstructured `details` string;
+//! it could not see, per measure, whether a short/irregular bar is actually FLAGGED as a problem or EXCUSED as a pickup,
+//! nor WHY. This returns one row per irregular measure (actual length != nominal time signature) with the measure number,
+//! its actual length + nominal time signature, whether it is flagged, the kind, found-vs-expected, and -- when NOT flagged
+//! -- the exclusion reason. `flagged` and `exclusionReason` derive from the SAME irregularExclusionReason() the navigator
+//! uses (badtimingcheck.cpp), so this dump can never disagree with what the Timing-problems list actually surfaces.
+//! `problemCount` is the exact count of navigator timing-problem entries (= scanScoreForBadTiming().size()) -- the headline
+//! "Timing problems" number -- so an agent-tester can assert both positive (genuine errors still flagged) and negative
+//! (pickup pairs excluded, with reason). Read-only; never mutates. Returns ok + hasScore=false (not an error) with no score
+//! open, so an agent can poll it. Allowlisted dev/--test-only alongside the other reprise read tools.
+struct TimingProblemsCommand {
+    static const inline auto id = muse::rcommand::Command("command://reprise/timing-problems");
+    static const inline auto title = muse::MnemonicString("reprise", "Timing problems");
+    static const inline auto description
+        = muse::TranslatableString("reprise", "Read the per-measure Timing-problems worklist (flagged vs. excused pickups, with reason)");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::ReadOnly;
+
+    struct Output {
+        bool ok = false;
+        std::string error;
+        bool hasScore = false;
+        int problemCount = 0;     // total navigator timing-problem entries (scanScoreForBadTiming size) -- the header count
+        int irregularCount = 0;   // measures whose actual length != nominal time signature (== number of rows)
+        std::string rowsJson;     // JSON array (string) -- see rowsJson field doc for the per-row shape
+    };
+
+    using O = TimingProblemsCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether the query ran (true even when no score is open)" },
+        muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
+        muse::rcommand::Field{ "hasScore", &O::hasScore, "Whether a score is currently open" },
+        muse::rcommand::Field{ "problemCount", &O::problemCount,
+                               "Total Timing-problems entries the navigator would list (the header count that drops as problems are excused/fixed)" },
+        muse::rcommand::Field{ "irregularCount", &O::irregularCount,
+                               "Number of irregular measures (actual length != nominal time signature) -- the row count" },
+        muse::rcommand::Field{ "rowsJson", &O::rowsJson,
+                               "JSON array, one object per irregular measure: "
+                               "[{measureNumber,ticks,timesig,flagged,kind,found,expected,exclusionReason}] where "
+                               "exclusionReason is one of none|leading-pickup|completion-pair|final-bar (none ⇒ flagged)" },
+    };
+};
+
 //! NOTE Reprise dev MCP/API "drive" tool: navigate the app shell to a named screen IN-PROCESS, with no foreground
 //! activation and no synthetic mouse input (the Firefox-bridge model). The handler runs synchronously on the Qt GUI
 //! thread (the same dispatch path the capture tools use), calling interactive()->open(UriQuery(...)) for the resolved
