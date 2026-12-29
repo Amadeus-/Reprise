@@ -55,6 +55,13 @@ Item {
         id: keypadModel
     }
 
+    //! Reprise (0.31.2): the QML-readable mirror of the REPRISE_TEST_MODE process flag (set in src\app\main.cpp from --test).
+    //! Used ONLY to gate the test-only testDispatch() forwarder below so it is a no-op in a release build. Same lightweight
+    //! element every reprise fork dialog instantiates (see reprisetestmode.h).
+    RepriseTestMode {
+        id: repriseTest
+    }
+
     Component.onCompleted: {
         keypadModel.init()
     }
@@ -62,9 +69,14 @@ Item {
     //! Reprise (0.31.1) --test hook ONLY: fire a pad command (e.g. "command://notation/toggle-dots/1") through the EXACT path a
     //! pad-button click takes (keypadModel.dispatch -> ICommandDispatcher). The offscreen --test harness does not deliver
     //! synthetic mouse clicks into KDDock-nested dock QML, and a non-visual model is not reachable by objectName, so this
-    //! thin invokable forwarder on the (visual, findable) root is how an automated test exercises a keypad button. Harmless in
-    //! production: it only forwards a command the pad already dispatches on click.
+    //! thin invokable forwarder on the (visual, findable) root is how an automated test exercises a keypad button.
+    //! GATED (0.31.2): this is a TEST-ONLY backdoor into the live command dispatcher, so it is guarded on REPRISE_TEST_MODE
+    //! (repriseTest.active) -- present and fully working in a --test build, but an inert no-op in a release build (where
+    //! REPRISE_TEST_MODE is unset), so a shipped product never exposes a working automation forwarder here.
     function testDispatch(commandId: string) {
+        if (!repriseTest.active) {
+            return
+        }
         keypadModel.dispatch(commandId)
         return
     }

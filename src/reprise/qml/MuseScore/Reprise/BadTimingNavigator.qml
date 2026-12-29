@@ -56,7 +56,13 @@ Item {
     //! Reprise (0.31.1) --test hook ONLY: reproduce a single-click on list row `row` -- select + jump + emit rowActivated --
     //! so an automated test can verify the row-click wiring (and the host's top-region flip) without synthetic mouse input,
     //! which the offscreen --test harness does not deliver into KDDock-nested dock QML. Same effect as navArea.onClicked.
+    //! GATED (0.31.2): this is a TEST-ONLY backdoor that drives live navigation/selection, so it is guarded on REPRISE_TEST_MODE
+    //! (repriseTest.active) -- present and fully working in a --test build, but an inert no-op in a release build (where
+    //! REPRISE_TEST_MODE is unset), so a shipped product never exposes a working automation forwarder here.
     function testActivateRow(row: int) {
+        if (!repriseTest.active) {
+            return
+        }
         navModel.jumpTo(row)
         navModel.setCollapsed(row, false)
         root.rowActivated()
@@ -91,6 +97,13 @@ Item {
     //! below (interactive).
     BadTimingNavigatorModel {
         id: navModel
+    }
+
+    //! Reprise (0.31.2): the QML-readable mirror of the REPRISE_TEST_MODE process flag (set in src\app\main.cpp from --test).
+    //! Used ONLY to gate the test-only testActivateRow() forwarder above so it is a no-op in a release build. Same lightweight
+    //! element every reprise fork dialog instantiates (see reprisetestmode.h).
+    RepriseTestMode {
+        id: repriseTest
     }
 
     Component.onCompleted: {
