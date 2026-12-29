@@ -31,19 +31,28 @@
 #include "engraving/dom/segment.h"
 
 namespace mu::reprise {
-//! Is this irregular (ticks != timesig) measure a LEGIT short bar that must NOT be flagged as "wrong length"?
-//! Two cases, both using MuseScore's own semantics so a real pickup is never surfaced:
-//!   1. A leading pickup / section anacrusis -- Measure::isAnacrusis() is true for a short measure that opens the score
-//!      or follows a frame/break. This is MuseScore's definition of a pickup, so it covers the title-frame case and
-//!      multi-section pickups too.
-//!   2. A cleanly-paired completing FINAL bar -- the last measure of the score, shortened so that pickup + final == one
-//!      full bar (the classic anacrusis completion). Only excluded when that pairing is trivially provable, so a stray
-//!      irregular last bar is still flagged.
-static bool isExcludedIrregularMeasure(const mu::engraving::Measure* measure)
+//! Why is this irregular (ticks != timesig) measure a LEGIT short bar that must NOT be flagged as "wrong length" -- or
+//! None if it IS a genuine wrong-length error? Three cases, all using MuseScore's own semantics so a real pickup is never
+//! surfaced. Branches are tested IN ORDER, and the FIRST that matches wins, so the reported reason is stable:
+//!   1. LeadingPickup -- a leading pickup / section anacrusis. Measure::isAnacrusis() is true for a short measure that
+//!      opens the score or follows a frame/break. This is MuseScore's definition of a pickup, so it covers the title-frame
+//!      case and multi-section pickups too.
+//!   2. FinalBar -- a cleanly-paired completing FINAL bar: the last measure of the score, shortened so that pickup + final
+//!      == one full bar (the classic anacrusis completion). Only excluded when that pairing is trivially provable, so a
+//!      stray irregular last bar is still flagged.
+//!   3. CompletionPair -- a MID-PIECE phrase boundary split across two bars: an UNDER-full bar sitting immediately beside
+//!      another UNDER-full bar of the SAME nominal, where the two lengths add up to exactly one full nominal bar. That is
+//!      the signature of a deliberate completion-then-pickup split (the first bar completes the current phrase, the second
+//!      is the pickup into the next), which Audiveris and engravers both emit at a phrase boundary -- so NEITHER bar is an
+//!      error. Checked in BOTH directions (the complementary neighbour may be the PREVIOUS or the NEXT bar), so whichever
+//!      of the pair we are scanning is excused; the exclusion is inherently multi-point (every phrase boundary is its own
+//!      local adjacent pair). SAFETY: both bars must be UNDER-full, so an OVER-full bar (e.g. a 138/128 overflow) is never
+//!      paired away; and a LONE short bar with no complementary neighbour stays flagged (a real dropped-beat error).
+IrregularExclusion irregularExclusionReason(const mu::engraving::Measure* measure)
 {
     if (measure->isAnacrusis())
     {
-        return true;
+        return IrregularExclusion::LeadingPickup;
     }
 
     if (measure->nextMeasure() == nullptr)
@@ -52,11 +61,34 @@ static bool isExcludedIrregularMeasure(const mu::engraving::Measure* measure)
         if (first && first != measure && first->isAnacrusis()
             && (measure->ticks() + first->ticks() == measure->timesig()))
         {
-            return true;
+            return IrregularExclusion::FinalBar;
         }
     }
 
-    return false;
+    //! 3. Mid-piece completion+pickup pair. Only an UNDER-full bar can be half of such a pair (an over-full bar is a real
+    //! error), so gate on that first -- this is the safety property that keeps m.37's 138/128 overflow flagged.
+    if (measure->ticks() < measure->timesig())
+    {
+        const mu::engraving::Measure* neighbours[2] = { measure->prevMeasure(), measure->nextMeasure() };
+        for (const mu::engraving::Measure* n : neighbours)
+        {
+            if (n && n->ticks() < n->timesig()
+                && n->timesig() == measure->timesig()
+                && (measure->ticks() + n->ticks() == measure->timesig()))
+            {
+                return IrregularExclusion::CompletionPair;
+            }
+        }
+    }
+
+    return IrregularExclusion::None;
+}
+
+//! Thin predicate over irregularExclusionReason -- the navigator's WrongLength walk only needs the yes/no, while the
+//! reprise.timing-problems read tool needs the specific reason. Sharing one function guarantees they never disagree.
+static bool isExcludedIrregularMeasure(const mu::engraving::Measure* measure)
+{
+    return irregularExclusionReason(measure) != IrregularExclusion::None;
 }
 
 //! Append the problem rows for one measure (replicates the sanityCheckLocal per-staff branches, NO mutation, PLUS a

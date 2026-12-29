@@ -8,6 +8,14 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.32.1] — 2026-12-29
+
+### Fixed
+- **A measure split across a phrase boundary — a bar that ends early so the next phrase can start with its own pickup — is no longer wrongly flagged as a timing problem.** When a piece breaks a measure in two at a phrase boundary (the first part completes the current bar, the second part is a short pickup into the next phrase), both halves are shorter than the time signature on purpose. Reprise used to list each of them as "too few beats," cluttering the Timing problems list with false alarms. Now, when two neighbouring bars are both short, share the same time signature, and together add up to exactly one full bar, Reprise recognises the pair as a deliberate split and leaves both alone. A genuinely short bar that has no matching neighbour (a real dropped beat) is still flagged, and a bar with too many beats is still flagged — only true completion-and-pickup pairs are excused.
+
+### Added
+- **A new read-only automation tool, `reprise.timing-problems`, that reports the per-measure timing status an agent-tester needs.** For each irregular measure it returns the measure number, its actual length and nominal time signature, whether it is flagged as a problem, and — when it is not flagged — the reason it was excused (a leading pickup, a completion-and-pickup pair, or the final bar completing the opening pickup). This lets an automated check confirm both that genuine errors are still caught and that legitimate pickups are correctly excused. The tool is part of the developer/test automation surface only and is absent from normal release builds.
+
 ## [0.32.0] — 2026-12-28
 
 ### Added

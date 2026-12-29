@@ -29,9 +29,26 @@
 
 namespace mu::engraving {
 class Score;
+class Measure;
 }
 
 namespace mu::reprise {
+//! Why an irregular (ticks != timesig) measure is NOT flagged as a wrong-length error -- or None when it IS flagged.
+//! This is the SINGLE source of truth shared by the navigator walk (scanScoreForBadTiming, via isExcludedIrregularMeasure)
+//! and the reprise.timing-problems MCP read tool, so the dump's `flagged` / `exclusionReason` can never disagree with what
+//! the navigator actually surfaces.
+enum class IrregularExclusion : int32_t
+{
+    None = 0,          //! a genuine wrong-length bar -- IS flagged
+    LeadingPickup,     //! Measure::isAnacrusis() -- a leading pickup / section anacrusis
+    CompletionPair,    //! paired with an immediately-adjacent short bar that together completes one full nominal bar
+    FinalBar           //! the completing FINAL bar -- last measure, where pickup + final == one full nominal bar
+};
+
+//! The exclusion reason for a measure whose actual length differs from its nominal time signature (an irregular bar).
+//! Returns None for a bar that must still be flagged. Call only for an irregular measure (ticks != timesig); for a
+//! nominal-length bar the return is not meaningful. See badtimingcheck.cpp for the per-branch rationale + safety.
+IrregularExclusion irregularExclusionReason(const mu::engraving::Measure* measure);
 //! The kind of timing problem a measure x staff exhibits. Mirrors the branches of Score::sanityCheckLocal
 //! (src/engraving/dom/check.cpp) that the Reprise read-only bad-timing walk replicates.
 enum class BadTimingKind : int32_t

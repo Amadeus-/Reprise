@@ -78,6 +78,7 @@
 
 #include "pdfresolutiondetector.h"
 #include "capturecontentvisibleguard.h"
+#include "badtimingcheck.h"
 
 using namespace mu;
 using namespace mu::reprise;
@@ -692,6 +693,10 @@ void ImportPdfController::init()
 
     commandDispatcher()->onRequest<ProofingDebugNavigatorCommand>(this, std::function<muse::RetVal<ProofingDebugNavigatorCommand::Output>(const ProofingDebugNavigatorCommand&)>(
                                                                       [this](const ProofingDebugNavigatorCommand& c) { return proofingDebugNavigator(c); }));
+
+    //! Dev read-only tool (MCP-coverage gap #1): dump the per-measure Timing-problems worklist (flagged vs. excused pickups).
+    commandDispatcher()->onRequest<TimingProblemsCommand>(this, std::function<muse::RetVal<TimingProblemsCommand::Output>()>(
+                                                              [this]() { return timingProblems(); }));
 
     //! Dev "drive" tools for the post-import Confirm dialog: set a field, read the state, dismiss (apply = Save and Continue / cancel).
     commandDispatcher()->onRequest<ConfirmSetFieldCommand>(this, std::function<muse::RetVal<ConfirmSetFieldCommand::Output>(const ConfirmSetFieldCommand&)>(
@@ -2476,6 +2481,83 @@ muse::RetVal<ProofingDebugRegularizeCommand::Output> ImportPdfController::proofi
         //! Not under-full: unchanged. after == before. (An over-full bar is left for the user to fix by hand.)
         out.after = out.before;
     }
+
+    return RV::make_ok(out);
+}
+
+//! Map an exclusion reason to the stable wire string the timing-problems dump reports.
+static const char* exclusionReasonName(IrregularExclusion reason)
+{
+    switch (reason)
+    {
+    case IrregularExclusion::None:           return "none";
+    case IrregularExclusion::LeadingPickup:  return "leading-pickup";
+    case IrregularExclusion::CompletionPair: return "completion-pair";
+    case IrregularExclusion::FinalBar:       return "final-bar";
+    }
+
+    return "none";
+}
+
+muse::RetVal<TimingProblemsCommand::Output> ImportPdfController::timingProblems()
+{
+    using RV = muse::RetVal<TimingProblemsCommand::Output>;
+
+    TimingProblemsCommand::Output out;
+
+    const notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
+    engraving::Score* score = (notation && notation->elements()) ? notation->elements()->msScore() : nullptr;
+    if (!score)
+    {
+        //! No score open is NOT an error -- an agent can poll this during a headless import (ok=true, hasScore=false).
+        out.ok = true;
+        out.rowsJson = "[]";
+        return RV::make_ok(out);
+    }
+
+    out.ok = true;
+    out.hasScore = true;
+
+    //! The headline number is the EXACT navigator total: the same read-only walk the Timing-problems list renders from, so
+    //! problemCount is what an agent-tester asserts drops as problems are excused/fixed. (An excluded pickup/pair yields no
+    //! entry here, so this already reflects the fix.)
+    out.problemCount = static_cast<int>(scanScoreForBadTiming(score).size());
+
+    //! One row per IRREGULAR measure (actual length != nominal time signature). flagged + exclusionReason come from the SAME
+    //! irregularExclusionReason() the navigator walk uses, so this dump can never disagree with the live Timing-problems list.
+    QJsonArray rows;
+    int32_t number1 = 1;
+    for (const engraving::Measure* m = score->firstMeasure(); m; m = m->nextMeasure(), ++number1)
+    {
+        const auto mLen = m->ticks();
+        const auto mSig = m->timesig();
+        if (mLen == mSig)
+        {
+            continue;
+        }
+
+        const IrregularExclusion reason = irregularExclusionReason(m);
+        const bool flagged = (reason == IrregularExclusion::None);
+
+        //! Fraction::toString() returns a muse::String; hop through std::string to a QString for the JSON value.
+        const QString ticksStr = QString::fromStdString(mLen.toString().toStdString());
+        const QString sigStr = QString::fromStdString(mSig.toString().toStdString());
+
+        QJsonObject e;
+        e["measureNumber"] = number1;
+        e["ticks"] = ticksStr;
+        e["timesig"] = sigStr;
+        e["flagged"] = flagged;
+        //! For an irregular bar the measure-level check in play is always WrongLength; `flagged` conveys whether it is active.
+        e["kind"] = "WrongLength";
+        e["found"] = ticksStr;
+        e["expected"] = sigStr;
+        e["exclusionReason"] = exclusionReasonName(reason);
+        rows.push_back(e);
+    }
+
+    out.irregularCount = static_cast<int>(rows.size());
+    out.rowsJson = QString::fromUtf8(QJsonDocument(rows).toJson(QJsonDocument::Compact)).toStdString();
 
     return RV::make_ok(out);
 }

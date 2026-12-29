@@ -257,6 +257,12 @@ private:
     //! error when the navigator panel is not open, the action is unknown, or the row is out of range.
     muse::RetVal<ProofingDebugNavigatorCommand::Output> proofingDebugNavigator(const ProofingDebugNavigatorCommand& cmd);
 
+    //! Dev MCP/API READ-ONLY tool (MCP-coverage gap #1): dump the per-measure Timing-problems worklist of the current score
+    //! -- one row per irregular measure with flagged + exclusionReason derived from the SAME irregularExclusionReason() the
+    //! navigator uses, plus the headline problemCount (= scanScoreForBadTiming size). A pure read of the live score walk (no
+    //! navigator model needed), so it works whether or not the proofing panel is loaded. Never mutates.
+    muse::RetVal<TimingProblemsCommand::Output> timingProblems();
+
     //! Dev MCP/API "drive" tool for the post-import Confirm dialog: set one editable field (or switch tabs) on the LIVE
     //! dialog's view-model, reached through IProofingViewControl (it self-registers on load). Drives the named Q_PROPERTY via
     //! the Qt property system, parsing the string value to the property's int/bool/string type -- the set-zoom idiom. Runs on
