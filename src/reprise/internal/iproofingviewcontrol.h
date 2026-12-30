@@ -24,6 +24,8 @@
 
 #include "modularity/imoduleinterface.h"
 
+#include "repriseconfirmdialogconfig.h"
+
 class QObject;
 
 namespace mu::reprise {
@@ -102,5 +104,24 @@ public:
     virtual void registerKeypad(QObject* model) = 0;
     virtual void unregisterKeypad(QObject* model) = 0;
     virtual QObject* keypadModel() const = 0;
+
+    //! Reprise 0.35.1 REUSABLE BRANDED CONFIRMATION DIALOG. The generic RepriseConfirmDialog's view-model (RepriseConfirmDialogModel)
+    //! is QML-instantiated and transient, so a C++ command handler cannot reach the live instance; it self-registers here on load()
+    //! and unregisters in its dtor (and on invoke). The dev reprise.confirm-dialog-get-state / confirm-dialog-invoke handlers reach
+    //! it as a bare QObject* and read its title/message/buttons Q_PROPERTYs + drive its invoke() by meta-call -- the same decoupled
+    //! idiom registerConfirm() uses for the post-import Confirm dialog, with no concrete-type coupling. QPointer-guarded in the impl.
+    virtual void registerConfirmDialog(QObject* model) = 0;
+    virtual void unregisterConfirmDialog(QObject* model) = 0;
+    virtual QObject* confirmDialogModel() const = 0;
+
+    //! Reprise 0.35.1 REUSABLE BRANDED CONFIRMATION DIALOG -- the config HANDOFF. A consumer builds a RepriseConfirmDialogConfig
+    //! (title + message + buttons, each button carrying a bound std::function action captured BY VALUE), stashes it here with
+    //! setPendingConfirmDialog(), then opens musescore://reprise/confirm-dialog. The freshly-created QML model TAKES it in load()
+    //! via takePendingConfirmDialog() and owns it for the dialog's life. Stored here (APP-LIFETIME) rather than on the transient
+    //! opener so the opener can be destroyed the instant it returns (the post-import Confirm dialog's synchronous root.hide())
+    //! without stranding the callbacks -- THIS is the lifetime fix. take...() clears the slot and returns an invalid config when
+    //! nothing is pending. GUI-thread only (both the set from the opener and the take from the QML model run on the Qt UI thread).
+    virtual void setPendingConfirmDialog(RepriseConfirmDialogConfig config) = 0;
+    virtual RepriseConfirmDialogConfig takePendingConfirmDialog() = 0;
 };
 }

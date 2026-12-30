@@ -726,6 +726,10 @@ void ImportPdfController::init()
                                                                [this]() { return confirmGetState(); }));
     commandDispatcher()->onRequest<DismissDialogCommand>(this, std::function<muse::RetVal<DismissDialogCommand::Output>(const DismissDialogCommand&)>(
                                                              [this](const DismissDialogCommand& c) { return dismissDialog(c); }));
+    commandDispatcher()->onRequest<ConfirmDialogGetStateCommand>(this, std::function<muse::RetVal<ConfirmDialogGetStateCommand::Output>()>(
+                                                                     [this]() { return confirmDialogGetState(); }));
+    commandDispatcher()->onRequest<ConfirmDialogInvokeCommand>(this, std::function<muse::RetVal<ConfirmDialogInvokeCommand::Output>(const ConfirmDialogInvokeCommand&)>(
+                                                                   [this](const ConfirmDialogInvokeCommand& c) { return confirmDialogInvoke(c); }));
 
     //! Success auto-close of the recognition progress popup. The popup (ImportProgressModel) asks for its own window to
     //! be closed via the shared tracker; we do the actual close + settle from HERE, where the controller safely outlives
@@ -3807,6 +3811,24 @@ muse::RetVal<DismissDialogCommand::Output> ImportPdfController::dismissDialog(co
     //! live confirm would leave the snapshot's confirmActive guard stuck true AND discard any in-progress edits (exactly what
     //! captureConfirmDialog refuses to do). applyAndContinue() applies the edits + re-saves the .repr + re-prepends the recent card
     //! AND releases the guard; cancel() discards + releases the guard. Both run synchronously on this (the GUI) thread.
+    //! Pin the import-confirm QQuickWindow* NOW, BEFORE applyAndContinue() runs. On a filename collision, applyAndContinue()'s
+    //! saveConfirmedProject() opens the branded collision dialog (musescore://reprise/confirm-dialog), which then becomes the NEW
+    //! top window on the interactive stack. If we force-closed with known=nullptr (the topWindow() path), Phase 1 of
+    //! forceCloseAndSettle would tear down that just-opened collision dialog as collateral -- destroying RepriseConfirmDialogModel,
+    //! so IProofingViewControl::m_confirmDialog (a QPointer) auto-nulls and confirm-dialog-get-state/-invoke report "no confirm
+    //! dialog is open". Capturing the SPECIFIC import-confirm window and passing it as the known window makes forceCloseAndSettle
+    //! close ONLY that window, leaving any successor dialog alive + observable/drivable. isOpened(uri) confirms OUR dialog is on the
+    //! interactive stack so topWindow() returns it (the same idiom captureConfirmDialog/captureImportDialog use). In the common
+    //! no-successor case this is identical to the old nullptr path: the import-confirm window IS still topWindow() at force-close
+    //! time, so the same window is closed either way. (The real GUI never reaches here: the QML Save button runs applyAndContinue()
+    //! + root.hide(), never forceCloseAndSettle.)
+    const muse::UriQuery confirmQuery("musescore://reprise/importpdf/confirm");
+    QQuickWindow* confirmWindow = nullptr;
+    if (interactive()->isOpened(confirmQuery.uri()).val)
+    {
+        confirmWindow = qobject_cast<QQuickWindow*>(interactive()->topWindow());
+    }
+
     if (cmd.apply)
     {
         QMetaObject::invokeMethod(model, "applyAndContinue");
@@ -3819,8 +3841,74 @@ muse::RetVal<DismissDialogCommand::Output> ImportPdfController::dismissDialog(co
 
     //! Now close + settle the confirm window -- the same teardown the dialog's own Cancel/Save buttons reach via root.hide(). Safe
     //! here because the guard is already released and the edits are already handled by the model call above (so there is nothing to
-    //! strand or lose). This also destroys the model, whose dtor unregisters it from IProofingViewControl.
-    forceCloseAndSettle(muse::UriQuery("musescore://reprise/importpdf/confirm"), nullptr);
+    //! strand or lose). This also destroys the import-confirm model, whose dtor unregisters it from IProofingViewControl. Passing
+    //! the pinned confirmWindow (not nullptr) scopes the close to the import-confirm window only, so a successor collision dialog
+    //! that applyAndContinue() raised is left standing.
+    forceCloseAndSettle(confirmQuery, confirmWindow);
+
+    out.ok = true;
+
+    return RV::make_ok(out);
+}
+
+muse::RetVal<ConfirmDialogGetStateCommand::Output> ImportPdfController::confirmDialogGetState() const
+{
+    using RV = muse::RetVal<ConfirmDialogGetStateCommand::Output>;
+
+    ConfirmDialogGetStateCommand::Output out;
+    out.ok = true;
+
+    QObject* model = proofingViewControl() ? proofingViewControl()->confirmDialogModel() : nullptr;
+    if (!model)
+    {
+        out.error = "no confirm dialog is open";
+        return RV::make_ok(out);
+    }
+
+    out.hasModel = true;
+    out.title = model->property("title").toString().toStdString();
+    out.message = model->property("message").toString().toStdString();
+
+    //! Serialize the buttons (a QVariantList of { label, id, isDefault, isDestructive } maps) to a JSON array string -- the same
+    //! array-as-JSON-string idiom timing-problems/measure-ticks use (the rcommand Field tuple has no nested-array field type).
+    QJsonArray arr;
+    const QVariantList buttons = model->property("buttons").toList();
+    for (const QVariant& v : buttons)
+    {
+        const QVariantMap m = v.toMap();
+        QJsonObject o;
+        o["id"] = m.value("id").toString();
+        o["label"] = m.value("label").toString();
+        o["isDefault"] = m.value("isDefault").toBool();
+        o["isDestructive"] = m.value("isDestructive").toBool();
+        arr.append(o);
+    }
+    out.buttonsJson = QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact)).toStdString();
+
+    return RV::make_ok(out);
+}
+
+muse::RetVal<ConfirmDialogInvokeCommand::Output> ImportPdfController::confirmDialogInvoke(const ConfirmDialogInvokeCommand& cmd)
+{
+    using RV = muse::RetVal<ConfirmDialogInvokeCommand::Output>;
+
+    ConfirmDialogInvokeCommand::Output out;
+    out.buttonId = cmd.buttonId;
+
+    QObject* model = proofingViewControl() ? proofingViewControl()->confirmDialogModel() : nullptr;
+    if (!model)
+    {
+        out.error = "no confirm dialog is open";
+        return RV::make_ok(out);
+    }
+
+    //! SAFE invoke: drive the model's OWN invoke() by meta-call (runs the chosen button's bound action), the same decoupled idiom
+    //! dismissDialog uses for applyAndContinue/cancel. invoke() also unregisters the model; an unknown id is a safe no-op there.
+    QMetaObject::invokeMethod(model, "invoke", Q_ARG(QString, QString::fromStdString(cmd.buttonId)));
+
+    //! Now close + settle the confirm-dialog window -- the same teardown the QML button's root.hide() reaches. Safe here because
+    //! the action already ran above (so there is nothing to strand). This destroys the model, whose dtor unregisters it.
+    forceCloseAndSettle(muse::UriQuery("musescore://reprise/confirm-dialog"), nullptr);
 
     out.ok = true;
 
