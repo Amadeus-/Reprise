@@ -271,7 +271,17 @@ Promise<Ret> OpenProjectScenario::openProject(const muse::rcommand::Params& para
         m_suppressCorruptionPromptOnce = true;
     }
 
-    return openProject(ProjectFile(QUrl(url), displayNameOverride))
+    //! Reprise §8 divergence (re-check on +Update): normalize a bare filesystem path (e.g. "C:/foo.repr") to a file:// URL before
+    //! constructing ProjectFile. QUrl(QString) parses a Windows drive letter as a URL scheme ("C"), so a bare path is neither a
+    //! local file nor the musescore scheme and openProject(ProjectFile) would reject it as UnsupportedUrl. This lets the MCP /
+    //! command open path accept bare paths as well as file:// URLs and musescore:// deep links. (The GUI uses the path_t overload,
+    //! so it is unaffected.)
+    QUrl parsedUrl(url);
+    if (!parsedUrl.isLocalFile() && parsedUrl.scheme() != MUSESCORE_URL_SCHEME) {
+        parsedUrl = QUrl::fromLocalFile(url);
+    }
+
+    return openProject(ProjectFile(parsedUrl, displayNameOverride))
            .then<Ret>(this, [](const Ret& ret, auto resolve) {
         if (!ret) {
             LOGE() << ret.toString();
@@ -1070,6 +1080,13 @@ Promise<bool> OpenProjectScenario::shouldRetryLoadAfterError(const Ret& ret, con
     case engraving::Err::FileOld300Format:
         return askIfUserAgreesToOpenProjectWithIncompatibleVersion(ret.text());
     case engraving::Err::FileTooNew:
+        //! Reprise (--test / MCP): auto-apply the "ignore too-new version" recovery headlessly, so an MCP project/open of a too-new
+        //! .repr (stored mscVersion > reader MSC_VERSION) force-loads instead of hard-erroring. Gated on REPRISE_TEST_MODE (the same
+        //! --test gate the agent-facing MCP surface uses), so the production GUI flow below is byte-for-byte unchanged; this also
+        //! skips warnFileTooNew, an interactive modal that would hang a headless --test session.
+        if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE")) {
+            return resolvedPromise(true);
+        }
         warnFileTooNew(filepath);
         return resolvedPromise(configuration()->disableVersionChecking());
     case engraving::Err::FileCorrupted:
