@@ -27,6 +27,8 @@
 #include <unordered_set>
 #include <utility>
 
+#include <QDir>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -55,6 +57,7 @@
 #include "project/iprojectsession.h"
 #include "project/inotationproject.h"
 #include "project/irecentfilescontroller.h"
+#include "project/iprojectconfiguration.h"
 #include "project/types/projecttypes.h"
 #include "project/types/recentfile.h"
 
@@ -1732,18 +1735,12 @@ void ImportConfirmModel::applyAndContinue()
 
         project->setImportConfirmState(state);
 
-        const muse::Ret ret = project->save();
-        if (!ret)
-        {
-            LOGW() << "Reprise confirm: re-save of the .repr failed: " << ret.toString();
-        }
-
-        //! Refresh the Scans-home recent card so it re-reads the just-saved score.mscz metadata (the EDITED Title/Composer),
-        //! not the pre-edit values cached when the import auto-save first prepended the entry.
-        if (recentFilesController())
-        {
-            recentFilesController()->prependRecentFile(mu::project::RecentFile(project->path()));
-        }
+        //! Reprise 0.35.0: the FIRST on-disk write of the imported score happens HERE (import no longer auto-persists at
+        //! recognition). saveConfirmedProject() silently SAVE-ASes a fresh import to the Scores folder, re-saves a reopened
+        //! .repr in place, is a no-op for the IMPLICIT Scores-folder target under --test, and repoints the Scans-home recent
+        //! card to the just-saved .repr (so it re-reads the EDITED Title/Composer). setImportConfirmState above ran first, so
+        //! importconfirm.json is embedded by this save.
+        saveConfirmedProject();
     }
 
     //! Release the modal single-import guard (the dtor also does, as a catch-all); the QML then closes the dialog.
@@ -1753,6 +1750,105 @@ void ImportConfirmModel::applyAndContinue()
     }
 
     LOGI() << "Reprise confirm dialog: applyAndContinue (applied=" << applied << ")";
+
+    return;
+}
+
+void ImportConfirmModel::saveConfirmedProject()
+{
+    const mu::project::INotationProjectPtr project = projectSession() ? projectSession()->project() : nullptr;
+    if (!project)
+    {
+        return;
+    }
+
+    //! Capture the pre-save path FIRST. For a fresh import this is the throwaway scan-geometry-stripped MusicXML temp the
+    //! open added to the recent list; once the real .repr lands we drop it. For an already-saved project it equals the final
+    //! path and is left untouched (the differs-check below).
+    const muse::io::path_t prevPath = project->path();
+
+    //! A project opened from a .repr (the 0.19.9 Edit-import-details reopen) or one the tester already SAVE-ASed via MCP has
+    //! an explicit path -> re-save in place (this also preserves an explicit MCP save/save-at/save-as target under --test).
+    //! Only a freshly-imported, never-saved project (isNewlyCreated) needs an implicit Scores-folder target built below.
+    if (!project->isNewlyCreated())
+    {
+        const muse::Ret ret = project->save();
+        if (!ret)
+        {
+            LOGW() << "Reprise confirm: re-save of the .repr failed: " << ret.toString();
+            return;
+        }
+
+        if (recentFilesController())
+        {
+            recentFilesController()->prependRecentFile(mu::project::RecentFile(project->path()));
+        }
+
+        return;
+    }
+
+    //! REPRISE_TEST_MODE: a freshly-imported project under automated test must NEVER be silently written to the user's Scores
+    //! folder. Skip the implicit save entirely -- the confirm provenance was already recorded on the in-memory project
+    //! (setImportConfirmState, above the call), so a later EXPLICIT MCP save/save-at/save-as still persists it to a
+    //! caller-specified path. Same spirit as the 0.34.2 window-geometry --test guard: gate ONLY the implicit auto-target.
+    if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE"))
+    {
+        LOGI() << "Reprise confirm: REPRISE_TEST_MODE -- skipping implicit Scores-folder save of the imported project";
+        return;
+    }
+
+    //! Build the silent Scores-folder target, reusing the old auto-save's logic: userProjectsPath() (fall back to the scan's
+    //! own folder if unconfigured), named from the source scan's base name, de-duped with a (N) increment so a repeat import
+    //! of the SAME scan never clobbers an existing bundle. The .repr suffix is defined canonically in project/internal/reprfile.h.
+    const QString scanPath = project->reprOriginalScanPath().toQString();
+    QString base = QFileInfo(scanPath).completeBaseName();
+    if (base.isEmpty())
+    {
+        base = project->displayName();
+    }
+    if (base.isEmpty())
+    {
+        base = QStringLiteral("Untitled");
+    }
+
+    QString dir = projectConfiguration() ? projectConfiguration()->userProjectsPath().toQString() : QString();
+    if (dir.isEmpty() && !scanPath.isEmpty())
+    {
+        dir = QFileInfo(scanPath).absolutePath();
+    }
+    if (dir.isEmpty())
+    {
+        LOGW() << "Reprise confirm: cannot resolve a Scores folder for the imported save; leaving the project unsaved";
+        return;
+    }
+    QDir().mkpath(dir);
+
+    QString candidate = dir + "/" + base + ".repr";
+    for (int32_t n = 2; QFileInfo::exists(candidate); ++n)
+    {
+        candidate = dir + "/" + base + " (" + QString::number(n) + ").repr";
+    }
+
+    const muse::io::path_t reprPath(candidate);
+    const muse::Ret ret = project->save(reprPath, mu::project::SaveMode::SaveAs);
+    if (!ret)
+    {
+        LOGW() << "Reprise confirm: save-as of the imported project to the Scores folder failed: " << ret.toString();
+        return;
+    }
+
+    //! Point the recent list at the saved .repr and drop the throwaway import temp the open added (no-op if it was never
+    //! listed, or is the same path).
+    if (recentFilesController())
+    {
+        if (!prevPath.empty() && prevPath != reprPath)
+        {
+            recentFilesController()->removeRecentFile(prevPath);
+        }
+        recentFilesController()->prependRecentFile(mu::project::RecentFile(reprPath));
+    }
+
+    LOGI() << "Reprise confirm: imported score saved as .repr: " << candidate;
 
     return;
 }

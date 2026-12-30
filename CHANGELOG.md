@@ -8,6 +8,12 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.35.0] — 2026-12-30
+
+### Changed
+- **Importing a scan no longer immediately saves a file — your first save happens when you click "Save and Continue."** Previously, finishing a scan import wrote a `.repr` file into your Scores folder straight away, before you had confirmed anything. Now the import opens as an ordinary unsaved working document: nothing is written to disk until you click **Save and Continue** on the "Confirm the basics" dialog, at which point Reprise saves it silently to your Scores folder, named after the scanned file. If a file of that name already exists, a numbered copy (`name (2).repr`, `name (3).repr`, …) is written, so re-importing the same scan never overwrites an earlier result. Everything the import captured — the original scan, the recognition settings, and the details you confirm — is still bundled into that first save. Until you save, the document reads as unsaved, so pressing Save (or closing) prompts you for a location, as with any new score.
+- The built-in `--test` automation mode never writes this silent Scores-folder save, so automated imports can't leave files in your Scores folder; an explicit save to a chosen path still works as normal.
+
 ## [0.34.2] — 2026-12-29
 
 ### Fixed

@@ -73,5 +73,7 @@ public:
                 (const muse::io::path_t& originalScanPath, const std::string& originalSuffix,
                  const std::string& importProvenanceJson, const muse::io::path_t& proofingScanPath,
                  const std::string& proofingScanSuffix, const std::vector<double>& skewAnglesDeg), (override));
+
+    MOCK_METHOD(muse::io::path_t, reprOriginalScanPath, (), (const, override));
 };
 }
