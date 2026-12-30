@@ -8,7 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
-## [0.34.1] — 2026-12-29
+## [0.34.2] — 2026-12-29
+
+### Fixed
+- **New builds now open maximized, like the previous build left them, instead of opening smaller each time.** The main window's maximized state was being misread on restore, so a freshly built Reprise opened windowed and a little smaller every time. It now re-maximizes on first launch when the last session was maximized (and still opens maximized on a brand-new profile), while a window you deliberately left at a chosen size and position is preserved.
+- **Running the built-in `--test` capture mode no longer shrinks your real window.** The headless `--test`/automation mode parks the window off-screen and un-maximizes it; a graceful shutdown of such a session used to save that shrunken, off-screen geometry into your shared workspace, which is what made each new build open smaller. A `--test` session now restores your real saved window geometry on exit, so it leaves your persisted window size and position untouched.
 
 ### Changed
 - **The Correction keypad's Insert mode is now a unified "pen."** In **Insert** mode the duration, rest and dot buttons no longer act on the selection one at a time — they *arm* a pen, and the armed modifiers light up together (click a duration, then click rest, and both stay lit). The armed pen shows live as MuseScore's note ghost tracking the mouse — a pitched note, a rest, or a dotted value — and a click on the staff drops exactly that at the clicked beat and pitch, growing the measure and shifting the following notes (timewise insert) rather than overwriting. Placing a pitched note, a rest, or a dotted note is a single undo step each. **Modify** mode is unchanged: the duration, rest and dot buttons still correct the selected note or rest immediately.

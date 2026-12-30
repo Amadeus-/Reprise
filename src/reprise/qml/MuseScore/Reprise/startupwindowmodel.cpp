@@ -24,10 +24,46 @@
 
 #include <QWindow>
 #include <QQuickWindow>
+#include <QCoreApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QJsonValue>
+#include <QJsonParseError>
 
 #include "log.h"
 
 using namespace mu::reprise;
+
+namespace {
+//! Reprise WINDOW-STATE RESTORE WORKAROUND (Fix A helper). The persisted "window" state (uiState()->windowGeometry()) is the
+//! serialized KDDockWidgets layout -- a JSON document. The main window's restore state lives at mainWindows[0].windowState
+//! (KDDockWidgets::WindowState: None=0, Minimized=1, Maximized=2, FullScreen=4). Returns -1 when the blob is empty,
+//! unparseable, or carries no main window, so the caller leaves the restored geometry alone in that ambiguous case.
+static int32_t savedMainWindowState(const QByteArray& windowBlob)
+{
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(windowBlob, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject())
+    {
+        return -1;
+    }
+
+    const QJsonArray mainWindows = doc.object().value("mainWindows").toArray();
+    if (mainWindows.isEmpty())
+    {
+        return -1;
+    }
+
+    const QJsonValue stateVal = mainWindows.first().toObject().value("windowState");
+    if (!stateVal.isDouble())
+    {
+        return -1;
+    }
+
+    return static_cast<int32_t>(stateVal.toInt());
+}
+}
 
 StartupWindowModel::StartupWindowModel(QObject* parent)
     : QObject(parent), muse::Contextable(muse::iocCtxForQmlObject(this))
@@ -58,6 +94,24 @@ void StartupWindowModel::maximizeOnFirstLaunchIfNeeded()
     //! session is locked. This lives in reprise-owned src\ precisely so muse\ is never edited for it. REPRISE DIVERGENCE (src\appshell + src\reprise).
     if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE"))
     {
+        //! Reprise --test PERSISTED-GEOMETRY GUARD (Fix B). A --test/REPRISE_TEST_MODE session clears the window's maximized
+        //! state and parks it off-screen (above + in hideForTestModeBeforeShow). muse's DockWindow::onQuit -> saveWindowGeometry
+        //! (dockwindow.cpp, PRISTINE-LOCKED, no test-mode guard) then serialises that test-mangled live window (WindowNoState,
+        //! off-screen) into the SHARED workspace on a graceful shutdown -- which is why new builds, after their --test capture
+        //! runs, reopen windowed and compound-shrink. Here we capture the already-restored "window" blob NOW (the user's real
+        //! last-saved geometry: nothing has re-serialised it yet this session) and, on aboutToQuit, re-write it back so a
+        //! --test session is a no-op on persisted geometry. ORDERING is the crux: this handler is connected on the FIRST
+        //! pageLoaded, AFTER DockWindow connected its own onQuit in componentComplete, so Qt invokes ours LAST during
+        //! aboutToQuit -- our good blob is what sits in the in-memory workspace when WorkspaceManager::deinit() later flushes
+        //! it to Default.mws. We capture the IUiState shared_ptr + blob BY VALUE (never `this`): this model is destroyed with
+        //! the page, but the service outlives aboutToQuit. REPRISE DIVERGENCE (src\reprise): a workaround for a muse-owned
+        //! onQuit->saveWindowGeometry that has no --test guard and we keep muse\ pristine.
+        const QByteArray savedWindowBlob = uiState()->windowGeometry();
+        const std::shared_ptr<muse::ui::IUiState> uiStatePtr = uiState();
+        QObject::connect(qApp, &QCoreApplication::aboutToQuit, qApp, [uiStatePtr, savedWindowBlob]() {
+            uiStatePtr->setWindowGeometry(savedWindowBlob);
+        });
+
         if (window)
         {
             window->setFlag(Qt::WindowDoesNotAcceptFocus, true);
@@ -72,13 +126,18 @@ void StartupWindowModel::maximizeOnFirstLaunchIfNeeded()
         return;
     }
 
-    //! Ground truth for "no geometry was restored": the persisted "window" state (read by DockWindow::restoreGeometry) is
-    //! empty on a fresh profile. We deliberately maximize ONLY in that case, so a launch that DID restore saved geometry is
-    //! never force-maximized over the user's chosen size/position.
-    if (!uiState()->windowGeometry().isEmpty())
-    {
-        return;
-    }
+    //! Reprise WINDOW-STATE RESTORE WORKAROUND (Fix A). We re-maximize the main window on first launch when NO geometry was
+    //! persisted (fresh profile) OR the saved window state was Maximized/FullScreen. This works around a muse/KDDockWidgets
+    //! defect: the frameless main window's MAXIMIZED state is misreported by Qt as FullScreen, and on restore KDDockWidgets'
+    //! LayoutSaver applies the smaller normalGeometry for any non-Normal saved state, so a window last left maximized reopens
+    //! windowed (and the opening size compound-shrinks per build). muse's own two re-maximize safeguards (dockwindow.cpp
+    //! loadPage, now ACTIVE: !m_hasGeometryBeenRestored || isFullScreen()) both bail here -- geometry WAS restored, and the
+    //! live window does not read back as FullScreen in time. We parse mainWindows[0].windowState out of the persisted blob
+    //! and re-maximize for empty/Maximized(2)/FullScreen(4); FullScreen is the frameless-maximized misreport and this app's
+    //! users maximize rather than true-fullscreen, so we treat it as maximize. A Normal(0)/None window -- a deliberately
+    //! windowed window -- is PRESERVED untouched, as is an unparseable blob (old behaviour). REPRISE DIVERGENCE (src\appshell
+    //! + src\reprise): a workaround of a muse/KDDockWidgets-owned restore defect, with muse\ kept pristine.
+    const QByteArray windowBlob = uiState()->windowGeometry();
 
     if (!window)
     {
@@ -86,7 +145,21 @@ void StartupWindowModel::maximizeOnFirstLaunchIfNeeded()
         return;
     }
 
-    window->showMaximized();
+    bool shouldMaximize = false;
+    if (windowBlob.isEmpty())
+    {
+        shouldMaximize = true;
+    }
+    else
+    {
+        const int32_t windowState = savedMainWindowState(windowBlob);
+        shouldMaximize = (windowState == 2 || windowState == 4);
+    }
+
+    if (shouldMaximize)
+    {
+        window->showMaximized();
+    }
 
     return;
 }

@@ -32,14 +32,18 @@
 #include "ui/imainwindow.h"
 
 namespace mu::reprise {
-//! Reprise FIRST-LAUNCH WINDOW helper. On a fresh profile (no persisted window geometry -- nothing yet written into the
-//! "window" key of the workspace state, which is only serialised on a graceful shutdown) Reprise's main ApplicationWindow
-//! would otherwise open at its hardcoded QML default (1150x800, see AppWindow.qml) instead of maximized. muse's own
-//! "show maximized when no geometry was restored" fallback is disabled upstream (dockwindow.cpp loadPage, the commented-out
-//! showMaximized with a "->->" typo), and muse\ is kept pristine -- so this non-muse helper reinstates that intent from the
-//! appshell side: WindowContent.qml calls maximizeOnFirstLaunchIfNeeded() on the first DockWindow::pageLoaded, exactly where
-//! muse intended to maximize. It maximizes ONLY when no geometry was persisted; a normal subsequent launch (geometry
-//! present and restored by KDDock) is left untouched, so the user's saved size/position is always honoured.
+//! Reprise FIRST-LAUNCH / RESTORE WINDOW helper. On a fresh profile (no persisted window geometry -- nothing yet written
+//! into the "window" key of the workspace state, which is only serialised on a graceful shutdown) Reprise's main
+//! ApplicationWindow would otherwise open at its hardcoded QML default (1150x800, see AppWindow.qml) instead of maximized.
+//! muse's own "show maximized when no geometry was restored" fallback IS active (dockwindow.cpp loadPage ~255-265, re-enabled
+//! by a +Update: setWindowState(Maximized) when !m_hasGeometryBeenRestored || window()->isFullScreen()), but it does NOT cover
+//! Reprise's frameless main window: Qt misreports that window's MAXIMIZED state as FullScreen, and on restore KDDockWidgets'
+//! LayoutSaver applies the smaller normalGeometry for any non-Normal saved state -- so a window last left maximized reopens
+//! windowed and its opening size compound-shrinks per build, with both of muse's safeguards bailing. muse\ is kept pristine,
+//! so this non-muse helper works around it from the appshell side: WindowContent.qml calls maximizeOnFirstLaunchIfNeeded() on
+//! the first DockWindow::pageLoaded. It parses the persisted "window" blob and re-maximizes when geometry is empty (fresh
+//! profile) OR the saved mainWindows[0].windowState was Maximized/FullScreen; a deliberately-windowed window (Normal/None) is
+//! left untouched, so the user's saved size/position is always honoured.
 class StartupWindowModel : public QObject, public muse::Contextable
 {
     Q_OBJECT
@@ -53,9 +57,11 @@ public:
     explicit StartupWindowModel(QObject* parent = nullptr);
     ~StartupWindowModel() override;
 
-    //! Called from WindowContent.qml on the first DockWindow::pageLoaded. Idempotent (runs its decision at most once): if no
-    //! window geometry was persisted (first launch), show the main window maximized; otherwise leave the restored geometry
-    //! alone. Safe to call on every pageLoaded -- it no-ops after the first decision.
+    //! Called from WindowContent.qml on the first DockWindow::pageLoaded. Idempotent (runs its decision at most once): show the
+    //! main window maximized when no geometry was persisted (first launch) OR the saved window state was Maximized/FullScreen;
+    //! leave a deliberately-windowed (Normal/None) restored geometry alone. In REPRISE_TEST_MODE it instead hides the window
+    //! and registers an aboutToQuit guard that re-writes the restored geometry so a --test session never pollutes the persisted
+    //! "window" state. Safe to call on every pageLoaded -- it no-ops after the first decision.
     Q_INVOKABLE void maximizeOnFirstLaunchIfNeeded();
 
     //! Reprise dev test mode PRE-SHOW suppression. Called from the platform Main.qml Component.onCompleted immediately AFTER
