@@ -269,6 +269,29 @@ private:
     //! and never leaks global note-input state. Never mutates; ok + hasScore=false (not an error) with no score open.
     muse::RetVal<KeypadStateCommand::Output> keypadState() const;
 
+    //! Dev MCP/API "drive" tool (MCP-coverage gap #2): the UNIFIED bad-timing-navigator action -- fix/trim/ignore/restore/
+    //! collapse/expand addressed by measureIndex0 (the timing-problems key) or by navigator row. `fix` runs the measure-
+    //! positional adjustToLen safe path directly (panel-independent); the rest drive the LIVE BadTimingNavigatorModel by
+    //! meta-call (so the navigator panel must be open). Keeps the model's safe-only guards. Runs on the Qt GUI thread.
+    muse::RetVal<NavigatorActionCommand::Output> navigatorAction(const NavigatorActionCommand& cmd);
+
+    //! Dev MCP/API "drive" tool (MCP-coverage gap #3a): the UNIFIED correction-keypad action -- a curated vocabulary mapped to
+    //! the exact note-entry command-ids a keypad-button click dispatches, driving the LIVE CorrectionKeypadModel (reached via
+    //! IProofingViewControl) by meta-call. Gated on the pad's own canEdit / canRemoveBeats guards. Runs on the Qt GUI thread;
+    //! the dispatched edit is QUEUED (observe the effect with a follow-up state query). ok=false + error when the keypad is
+    //! not open, the action is unknown, or a gate is closed.
+    muse::RetVal<KeypadActionCommand::Output> keypadAction(const KeypadActionCommand& cmd);
+
+    //! Dev MCP/API "drive" tool (MCP-coverage gap #4a): make a MUSICALLY-addressed selection (measure, optional beat/staff/
+    //! voice, or a measure range) and read the result back rich, so a tester can set up + confirm a selection for keypad-action
+    //! without note-ordinal addressing. Runs on the Qt GUI thread. ok=false + error on no score / out-of-range / no CR at beat.
+    muse::RetVal<SelectCommand::Output> select(const SelectCommand& cmd);
+
+    //! Dev MCP/API READ-ONLY query (MCP-coverage gap #5): per-measure ACTUAL-vs-NOMINAL ticks for every measure, so a fix/trim
+    //! can be confirmed to have produced the exact expected length (timing-problems lists only irregular bars -- it cannot give
+    //! a POSITIVE length for a regular measure). A pure read of the live score walk; never mutates.
+    muse::RetVal<MeasureTicksCommand::Output> measureTicks();
+
     //! Dev MCP/API "drive" tool for the post-import Confirm dialog: set one editable field (or switch tabs) on the LIVE
     //! dialog's view-model, reached through IProofingViewControl (it self-registers on load). Drives the named Q_PROPERTY via
     //! the Qt property system, parsing the string value to the property's int/bool/string type -- the set-zoom idiom. Runs on

@@ -145,6 +145,24 @@ public:
         return m_confirm.data();
     }
 
+    void registerKeypad(QObject* model) override
+    {
+        m_keypad = model;
+    }
+
+    void unregisterKeypad(QObject* model) override
+    {
+        if (m_keypad.data() == model)
+        {
+            m_keypad = nullptr;
+        }
+    }
+
+    QObject* keypadModel() const override
+    {
+        return m_keypad.data();
+    }
+
 private:
     //! The live follow band + magnifier view-models (held as QPointers so they auto-null if a model is destroyed by some
     //! other path first). Driven by the dev reprise.proofing-debug-set-zoom handler through the Qt property system.
@@ -169,5 +187,9 @@ private:
     //! modal dialog is destroyed by some other path first. Driven by the dev reprise.confirm-set-field / confirm-get-state /
     //! dismiss-dialog handlers. Only one confirm dialog exists at a time (it is modal), so a single slot suffices.
     QPointer<QObject> m_confirm;
+
+    //! The live Correction keypad view-model (CorrectionKeypadModel), held as a QPointer so it auto-nulls if the proofing
+    //! tab is torn down before the model unregisters. Driven by the dev reprise.keypad-action handler by meta-call.
+    QPointer<QObject> m_keypad;
 };
 }

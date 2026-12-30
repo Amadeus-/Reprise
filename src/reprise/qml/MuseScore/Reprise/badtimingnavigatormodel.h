@@ -157,6 +157,15 @@ public:
     //! can collide (a pickup and bar 1 both show "1"), so only the stable positional index addresses a bar unambiguously.
     Q_INVOKABLE int rowForOverfullMeasureIndex(int measureIndex0) const;
 
+    //! Reprise (MCP gap #2): the FIRST navigator row whose POSITIONAL measure index matches (ANY kind, over- or under-full,
+    //! active or ignored -- ignored rows stay listed), or -1 if none. The measure-keyed way the unified reprise.navigator-action
+    //! handler resolves a list row for ignore/restore/collapse/expand from the measureIndex0 a tester read off timing-problems.
+    Q_INVOKABLE int rowForMeasureIndex(int measureIndex0) const;
+
+    //! Reprise (MCP gap #2): the POSITIONAL measure index (pickup = 0) of the given list row, or -1 if the row is out of range.
+    //! Lets reprise.navigator-action resolve a measure index from a row when its Fix path is addressed by row rather than measure.
+    Q_INVOKABLE int measureIndex0ForRow(int row) const;
+
     //! Reprise (0.32.2) --test telemetry: the last cursor warp as a JSON string, so an automated test can assert the
     //! FlashOnly cue (post-Fix / post-Trim) left the OS pointer WHERE IT WAS (pointerBefore == pointerAfter) and that the
     //! flash cue still fired, without a screenshot. Fields: cue, reached (got past the editor-view visibility guard),

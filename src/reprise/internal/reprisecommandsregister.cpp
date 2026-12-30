@@ -138,6 +138,13 @@ static const std::vector<CommandInfo> s_commandInfos = {
     // Reprise 0.33.0 dev MCP/API read-only tool: the correction keypad's Modify/Insert mode + the live note-input state
     makeCommandInfo<KeypadStateCommand>(),
 
+    // Reprise dev MCP/API DRIVE/OBSERVE surface closing the autonomous proof loop (MCP-coverage gaps #2/#3a/#4a/#5):
+    // unified navigator action, curated keypad action, musical selection + rich read-back, per-measure ticks
+    makeCommandInfo<NavigatorActionCommand>(),
+    makeCommandInfo<KeypadActionCommand>(),
+    makeCommandInfo<SelectCommand>(),
+    makeCommandInfo<MeasureTicksCommand>(),
+
     // Reprise 0.20.0 dev-only MCP/API hook (--test gated): submit a canned feedback report through the live submit service
     makeCommandInfo<FeedbackTestSubmitCommand>(),
 

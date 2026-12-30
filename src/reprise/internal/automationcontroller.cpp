@@ -75,6 +75,9 @@
 #include "engraving/dom/engravingitem.h"
 #include "engraving/dom/note.h"
 #include "engraving/dom/chord.h"
+#include "engraving/dom/chordrest.h"
+#include "engraving/dom/durationtype.h"
+#include "engraving/dom/select.h"
 #include "engraving/dom/measure.h"
 #include "engraving/dom/part.h"
 #include "engraving/dom/score.h"
@@ -1264,6 +1267,34 @@ muse::RetVal<InvokeMethodCommand::Output> AutomationController::invokeMethod(con
     return RV::make_ok(out);
 }
 
+//! Map an engraving DurationType to a stable lower-case wire string for the get-selection enrichment (MCP gap #4b). The
+//! common proofing-relevant values are named; anything else reports "other". (Kept file-local; the reprise select tool has
+//! its own copy in importpdfcontroller.cpp -- the two live in different translation units.)
+static std::string durationTypeNameForSelection(engraving::DurationType type)
+{
+    switch (type)
+    {
+    case engraving::DurationType::V_LONG:    return "long";
+    case engraving::DurationType::V_BREVE:   return "breve";
+    case engraving::DurationType::V_WHOLE:   return "whole";
+    case engraving::DurationType::V_HALF:    return "half";
+    case engraving::DurationType::V_QUARTER: return "quarter";
+    case engraving::DurationType::V_EIGHTH:  return "eighth";
+    case engraving::DurationType::V_16TH:    return "16th";
+    case engraving::DurationType::V_32ND:    return "32nd";
+    case engraving::DurationType::V_64TH:    return "64th";
+    case engraving::DurationType::V_128TH:   return "128th";
+    case engraving::DurationType::V_256TH:   return "256th";
+    case engraving::DurationType::V_512TH:   return "512th";
+    case engraving::DurationType::V_1024TH:  return "1024th";
+    case engraving::DurationType::V_ZERO:    return "zero";
+    case engraving::DurationType::V_MEASURE: return "measure";
+    case engraving::DurationType::V_INVALID: return "invalid";
+    }
+
+    return "other";
+}
+
 muse::RetVal<GetSelectionCommand::Output> AutomationController::getSelection()
 {
     using RV = muse::RetVal<GetSelectionCommand::Output>;
@@ -1343,6 +1374,28 @@ muse::RetVal<GetSelectionCommand::Output> AutomationController::getSelection()
         e["staff"] = static_cast<int>(el->staffIdx());
         e["track"] = static_cast<int>(el->track());
         e["measureIndex"] = measureIndexForTick(tick);
+        e["voice"] = static_cast<int>(el->voice());
+
+        //! MCP-coverage gap #4b: enrich a chord/rest element with isRest / durationType / dots / beatInMeasure so a tester can
+        //! confirm a keypad duration/rest edit landed (the thin read-back previously exposed only type + absolute tick + pitch).
+        const engraving::ChordRest* cr = nullptr;
+        if (el->isNote())
+        {
+            cr = engraving::toNote(el)->chord();
+        }
+        else if (el->isChordRest())
+        {
+            cr = engraving::toChordRest(el);
+        }
+
+        if (cr)
+        {
+            e["isRest"] = cr->isRest();
+            e["durationType"] = QString::fromStdString(durationTypeNameForSelection(cr->durationType().type()));
+            e["dots"] = cr->durationType().dots();
+            const engraving::Fraction rt = cr->rtick();
+            e["beatInMeasure"] = QString("%1/%2").arg(rt.numerator()).arg(rt.denominator());
+        }
 
         if (el->isNote())
         {
@@ -1354,6 +1407,13 @@ muse::RetVal<GetSelectionCommand::Output> AutomationController::getSelection()
 
         arr.append(e);
         ++serialized;
+    }
+
+    //! Range span (tickEnd - tickStart) from the engraving Selection -- fixes the thin read-back that had no range length.
+    if (out.isRange && score)
+    {
+        const engraving::Selection& es = score->selection();
+        out.spanTicks = static_cast<int>((es.tickEnd() - es.tickStart()).ticks());
     }
 
     out.elementsJson = QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact)).toStdString();

@@ -518,6 +518,31 @@ int BadTimingNavigatorModel::rowForOverfullMeasureIndex(int measureIndex0) const
     return -1;
 }
 
+int BadTimingNavigatorModel::rowForMeasureIndex(int measureIndex0) const
+{
+    //! First row (any kind, active or ignored) whose POSITIONAL measure index matches. -1 when none. Keyed on measureIndex0
+    //! (not the displayed number) so a pickup and bar 1 never collide. Used by the unified navigator-action to resolve a row.
+    for (size_t i = 0; i < m_entries.size(); ++i)
+    {
+        if (m_entries[i].measureIndex0 == measureIndex0)
+        {
+            return static_cast<int>(i);
+        }
+    }
+
+    return -1;
+}
+
+int BadTimingNavigatorModel::measureIndex0ForRow(int row) const
+{
+    if (row < 0 || row >= static_cast<int>(m_entries.size()))
+    {
+        return -1;
+    }
+
+    return m_entries[static_cast<size_t>(row)].measureIndex0;
+}
+
 QString BadTimingNavigatorModel::lastWarpJson() const
 {
     const char* cueName = "none";

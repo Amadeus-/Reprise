@@ -92,5 +92,15 @@ public:
     virtual void registerConfirm(QObject* model) = 0;
     virtual void unregisterConfirm(QObject* model) = 0;
     virtual QObject* confirmModel() const = 0;
+
+    //! The Correction keypad's view-model (CorrectionKeypadModel). It is QML-instantiated and transient (created when the
+    //! Correction keypad proofing tab loads, destroyed when it unloads), with NO objectName -- so a C++ command handler
+    //! cannot reach the live instance any other way. The model self-registers here on init() and unregisters in its dtor;
+    //! the dev reprise.keypad-action handler reaches it as a bare QObject* and drives its dispatch()/removeSelectedBeats()/
+    //! setInsertMode()/togglePenRest()/placeAtInputCursorForTest() Q_INVOKABLEs by meta-call and reads its canEdit/
+    //! canRemoveBeats/insertMode Q_PROPERTYs -- the same decoupled idiom the navigator/confirm handlers use. QPointer-guarded.
+    virtual void registerKeypad(QObject* model) = 0;
+    virtual void unregisterKeypad(QObject* model) = 0;
+    virtual QObject* keypadModel() const = 0;
 };
 }
