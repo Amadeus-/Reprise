@@ -30,6 +30,7 @@
 #include "modularity/ioc.h"
 #include "async/asyncable.h"
 #include "global/iglobalconfiguration.h"
+#include "interactive/iinteractive.h"
 
 #include "project/iprojectsession.h"
 #include "project/irecentfilescontroller.h"
@@ -141,6 +142,12 @@ class ImportConfirmModel : public QObject, public muse::Contextable, public muse
     //! progress model's inject.
     muse::GlobalInject<mu::project::IProjectConfiguration> projectConfiguration;
 
+    //! Reprise 0.35.1 RE-IMPORT COLLISION PROMPT: the standard app dialog surface used by saveConfirmedProject() to show the
+    //! three-way "a saved score with this name already exists" prompt (Save as new copy / Replace / Cancel) when a fresh
+    //! import's canonical Scores-folder target already exists. Context-scoped, the same inject ImportPdfController uses. The
+    //! prompt is NORMAL-mode only (the REPRISE_TEST_MODE gate returns before it is reached, so a --test import never sees it).
+    muse::ContextInject<muse::IInteractive> interactive = { this };
+
     //! S1 (instrument selection): the context-scoped instrument-picker scenario. Wired here so the picker can be invoked
     //! from THIS dialog's model context (the same inject PartTreeItem uses) by chooseInstrument(). Resolved lazily (context
     //! attached after the ctor, like the others).
@@ -249,6 +256,16 @@ private:
     //! prepended to the recent list and the throwaway import temp dropped. REPRISE_TEST_MODE: the IMPLICIT Scores-folder target
     //! is SKIPPED (automated tester imports must never litter the user's Scores dir) -- but an explicit path already on the
     //! project (a tester save-as) still saves normally. Best-effort: a failure leaves the score open + unsaved.
+    //!
+    //! Reprise 0.35.1 RE-IMPORT COLLISION PROMPT (NORMAL mode only): once the Scores-folder target is built, if the CANONICAL
+    //! name <dir>/<base>.repr is FREE the save is silent exactly as above (no dialog -- a first import of any scan never
+    //! prompts). If it ALREADY EXISTS, a branded three-way prompt (interactive()->question) branches: "Save as new copy" (the
+    //! safe, accented default -- runs the (N)-increment de-dupe -> <base> (N).repr), "Replace" (destructive, non-default --
+    //! overwrites <base>.repr in place), or "Cancel" (writes NOTHING; the imported score stays open as an unsaved working
+    //! score). The prompt is ASYNC (muse dialogs are promise-based) and this model is destroyed as soon as applyAndContinue()
+    //! returns + the QML does root.hide(), so the resolve callback NEVER touches `this`: it captures by value the project +
+    //! recent-files shared_ptrs (keeping both alive) and the computed paths, and drives the save from there. The REPRISE_TEST_MODE
+    //! gate above returns before the prompt is reached, so a --test import can never raise it.
     void saveConfirmedProject();
 
     //! 0.21.15 INSTRUMENT-NAME PREFERENCE-MEMORY. The absolute path of the global prefs file (<userAppDataPath>/
