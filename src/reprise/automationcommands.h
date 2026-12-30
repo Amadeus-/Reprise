@@ -587,6 +587,9 @@ struct GetSelectionCommand {
         bool isSingle = false;
         bool isRange = false;
         int elementCount = 0;
+        //! MCP-coverage gap #4b: the span of a RANGE selection in MuseScore ticks (tickEnd - tickStart); 0 for a single/none
+        //! selection. Fixes the thin read-back where only per-element absolute ticks were exposed (no range length).
+        int spanTicks = 0;
         std::string elementsJson;
     };
 
@@ -600,8 +603,11 @@ struct GetSelectionCommand {
         muse::rcommand::Field{ "isSingle", &O::isSingle, "Whether exactly one element is selected" },
         muse::rcommand::Field{ "isRange", &O::isRange, "Whether a range is selected" },
         muse::rcommand::Field{ "elementCount", &O::elementCount, "Number of selected elements" },
+        muse::rcommand::Field{ "spanTicks", &O::spanTicks, "Range selection span in MuseScore ticks (tickEnd - tickStart); 0 for single/none" },
         muse::rcommand::Field{ "elementsJson", &O::elementsJson,
-                               "JSON array: [{type,tick,ticks,staff,track,measureIndex,pitch?,octave?,name?}]" },
+                               "JSON array: [{type,tick,ticks,staff,track,measureIndex,voice,isRest?,durationType?,dots?,"
+                               "beatInMeasure?,pitch?,octave?,name?}] -- voice/isRest/durationType/dots/beatInMeasure are present "
+                               "for a chord/rest element (MCP-coverage gap #4b); pitch/octave/name for a Note" },
     };
 };
 

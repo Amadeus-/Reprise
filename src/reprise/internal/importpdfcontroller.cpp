@@ -72,6 +72,7 @@
 #include "engraving/dom/mscore.h"
 #include "engraving/dom/segment.h"
 #include "engraving/dom/chord.h"
+#include "engraving/dom/chordrest.h"
 #include "engraving/dom/note.h"
 #include "engraving/dom/pitchspelling.h"
 #include "engraving/dom/input.h"
@@ -706,6 +707,17 @@ void ImportPdfController::init()
     //! Dev read-only tool (0.33.0): report the correction keypad's Modify/Insert mode + the live note-input state.
     commandDispatcher()->onRequest<KeypadStateCommand>(this, std::function<muse::RetVal<KeypadStateCommand::Output>()>(
                                                            [this]() { return keypadState(); }));
+
+    //! Dev DRIVE/OBSERVE surface closing the autonomous proof loop (MCP-coverage gaps #2/#3a/#4a/#5): unified navigator
+    //! action, curated keypad action, musical selection + rich read-back, per-measure ticks.
+    commandDispatcher()->onRequest<NavigatorActionCommand>(this, std::function<muse::RetVal<NavigatorActionCommand::Output>(const NavigatorActionCommand&)>(
+                                                               [this](const NavigatorActionCommand& c) { return navigatorAction(c); }));
+    commandDispatcher()->onRequest<KeypadActionCommand>(this, std::function<muse::RetVal<KeypadActionCommand::Output>(const KeypadActionCommand&)>(
+                                                            [this](const KeypadActionCommand& c) { return keypadAction(c); }));
+    commandDispatcher()->onRequest<SelectCommand>(this, std::function<muse::RetVal<SelectCommand::Output>(const SelectCommand&)>(
+                                                      [this](const SelectCommand& c) { return select(c); }));
+    commandDispatcher()->onRequest<MeasureTicksCommand>(this, std::function<muse::RetVal<MeasureTicksCommand::Output>()>(
+                                                            [this]() { return measureTicks(); }));
 
     //! Dev "drive" tools for the post-import Confirm dialog: set a field, read the state, dismiss (apply = Save and Continue / cancel).
     commandDispatcher()->onRequest<ConfirmSetFieldCommand>(this, std::function<muse::RetVal<ConfirmSetFieldCommand::Output>(const ConfirmSetFieldCommand&)>(
@@ -2954,6 +2966,639 @@ muse::RetVal<ProofingDebugNavigatorCommand::Output> ImportPdfController::proofin
     out.ok = true;
     out.count = model->property("count").toInt();
     out.activeCount = model->property("activeCount").toInt();
+
+    return RV::make_ok(out);
+}
+
+//! Map an engraving DurationType to a stable lower-case wire string for the select read-back (the enum has no built-in
+//! string accessor). The common proofing-relevant values are named; anything else reports "other".
+static std::string durationTypeName(engraving::DurationType type)
+{
+    switch (type)
+    {
+    case engraving::DurationType::V_LONG:    return "long";
+    case engraving::DurationType::V_BREVE:   return "breve";
+    case engraving::DurationType::V_WHOLE:   return "whole";
+    case engraving::DurationType::V_HALF:    return "half";
+    case engraving::DurationType::V_QUARTER: return "quarter";
+    case engraving::DurationType::V_EIGHTH:  return "eighth";
+    case engraving::DurationType::V_16TH:    return "16th";
+    case engraving::DurationType::V_32ND:    return "32nd";
+    case engraving::DurationType::V_64TH:    return "64th";
+    case engraving::DurationType::V_128TH:   return "128th";
+    case engraving::DurationType::V_256TH:   return "256th";
+    case engraving::DurationType::V_512TH:   return "512th";
+    case engraving::DurationType::V_1024TH:  return "1024th";
+    case engraving::DurationType::V_ZERO:    return "zero";
+    case engraving::DurationType::V_MEASURE: return "measure";
+    case engraving::DurationType::V_INVALID: return "invalid";
+    }
+
+    return "other";
+}
+
+//! The muse note-entry command-id a curated keypad-action maps to (the EXACT id a keypad-button click dispatches), or an
+//! empty string when the action is not a direct-dispatch editing action (insert-on/off, pen-rest, place, remove-beats, rest).
+static std::string keypadActionCommandId(const std::string& action)
+{
+    if (action == "dur-whole")   { return "command://notation/set-duration/whole"; }
+    if (action == "dur-half")    { return "command://notation/set-duration/half"; }
+    if (action == "dur-quarter") { return "command://notation/set-duration/quarter"; }
+    if (action == "dur-eighth")  { return "command://notation/set-duration/eighth"; }
+    if (action == "dur-16th")    { return "command://notation/set-duration/16th"; }
+    if (action == "dur-32nd")    { return "command://notation/set-duration/32nd"; }
+    if (action == "dot")         { return "command://notation/toggle-dots/1"; }
+    if (action == "tie")         { return "command://notation/toggle-tie"; }
+    if (action == "flat")        { return "command://notation/toggle-flat"; }
+    if (action == "natural")     { return "command://notation/toggle-natural"; }
+    if (action == "sharp")       { return "command://notation/toggle-sharp"; }
+    if (action == "dflat")       { return "command://notation/toggle-flat2"; }
+    if (action == "dsharp")      { return "command://notation/toggle-sharp2"; }
+    if (action == "triplet")     { return "command://notation/add-tuplet/triplet"; }
+    if (action == "tuplet-dialog") { return "command://notation/open-tuplet-configure"; }
+    if (action == "voice-1")     { return "command://notation/use-voice/1"; }
+    if (action == "voice-2")     { return "command://notation/use-voice/2"; }
+    if (action == "voice-3")     { return "command://notation/use-voice/3"; }
+    if (action == "voice-4")     { return "command://notation/use-voice/4"; }
+
+    return std::string();
+}
+
+muse::RetVal<NavigatorActionCommand::Output> ImportPdfController::navigatorAction(const NavigatorActionCommand& cmd)
+{
+    using RV = muse::RetVal<NavigatorActionCommand::Output>;
+
+    NavigatorActionCommand::Output out;
+    out.action = cmd.action;
+    out.measureIndex0 = cmd.measureIndex0;
+    out.row = cmd.row;
+
+    const std::string& a = cmd.action;
+    const bool knownAction = (a == "fix" || a == "trim" || a == "ignore" || a == "restore" || a == "collapse" || a == "expand");
+    if (!knownAction)
+    {
+        out.error = "unknown action '" + a + "' (expected fix | trim | ignore | restore | collapse | expand)";
+        return RV::make_ok(out);
+    }
+
+    if (cmd.measureIndex0 < 0 && cmd.row < 0)
+    {
+        out.error = "address the action by measureIndex0 (>= 0) or row (>= 0)";
+        return RV::make_ok(out);
+    }
+
+    const notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
+    if (!notation || !notation->undoStack())
+    {
+        out.error = "no current notation (open or import a score first)";
+        return RV::make_ok(out);
+    }
+
+    engraving::Score* score = notation->elements() ? notation->elements()->msScore() : nullptr;
+    if (!score)
+    {
+        out.error = "current notation has no score";
+        return RV::make_ok(out);
+    }
+
+    QObject* navModel = proofingViewControl() ? proofingViewControl()->navigatorModel() : nullptr;
+
+    //! Resolve the Nth Measure positionally (pickup = 0) -- shared by the fix path + the trim before/after read-out.
+    auto measureAtIndex = [score](int index0) -> engraving::Measure*
+    {
+        engraving::Measure* m = score->firstMeasure();
+        int32_t i = 0;
+        while (m && i < index0)
+        {
+            m = m->nextMeasure();
+            ++i;
+        }
+
+        return (index0 >= 0) ? m : nullptr;
+    };
+
+    //! FIX = regularize an UNDER-full bar. Panel-INDEPENDENT: it runs the exact measure-positional adjustToLen safe path
+    //! (the same as proofing-debug-regularize + BadTimingNavigatorModel::regularize), so it works even if the navigator is
+    //! not open. Resolve the measure index from the row (via the model) when the caller addressed it by row.
+    if (a == "fix")
+    {
+        int measureIndex0 = cmd.measureIndex0;
+        if (measureIndex0 < 0)
+        {
+            if (!navModel)
+            {
+                out.error = "fix by row needs the navigator panel open; pass measureIndex0 instead";
+                return RV::make_ok(out);
+            }
+
+            int resolved = -1;
+            QMetaObject::invokeMethod(navModel, "measureIndex0ForRow", Qt::DirectConnection,
+                                      Q_RETURN_ARG(int, resolved), Q_ARG(int, cmd.row));
+            if (resolved < 0)
+            {
+                out.error = "could not resolve a measure from row " + std::to_string(cmd.row);
+                return RV::make_ok(out);
+            }
+
+            measureIndex0 = resolved;
+        }
+
+        out.measureIndex0 = measureIndex0;
+
+        engraving::Measure* m = measureAtIndex(measureIndex0);
+        if (!m)
+        {
+            out.error = "measure index out of range (score has fewer measures)";
+            return RV::make_ok(out);
+        }
+
+        out.ok = true;
+        out.before = m->ticks().toString().toStdString();
+        out.timesig = m->timesig().toString().toStdString();
+
+        if (m->ticks() < m->timesig())
+        {
+            const engraving::Fraction startTick = m->tick();
+            notation->undoStack()->prepareChanges(muse::TranslatableString("reprise", "Regularize measure"));
+            m->adjustToLen(m->timesig());
+            notation->undoStack()->commitChanges();
+
+            out.applied = true;
+            engraving::Measure* after = score->tick2measure(startTick);
+            out.after = (after ? after->ticks() : m->ticks()).toString().toStdString();
+
+            if (notation->interaction() && after)
+            {
+                notation->interaction()->select({ after }, engraving::SelectType::SINGLE);
+                notation->interaction()->showItem(after);
+            }
+        }
+        else
+        {
+            //! Not under-full (over-full / exactly-nominal): refused, no mutation -- adjustToLen could truncate notes.
+            out.after = out.before;
+        }
+
+        if (navModel)
+        {
+            out.count = navModel->property("count").toInt();
+            out.activeCount = navModel->property("activeCount").toInt();
+        }
+        out.problemCount = static_cast<int>(scanScoreForBadTiming(score).size());
+
+        return RV::make_ok(out);
+    }
+
+    //! trim / ignore / restore / collapse / expand all drive the LIVE navigator model by meta-call, so the panel must be open.
+    if (!navModel)
+    {
+        out.error = "the bad-timing navigator is not open";
+        return RV::make_ok(out);
+    }
+
+    //! Resolve the navigator LIST ROW: use `row` directly, else resolve from measureIndex0 (trim prefers the over-full
+    //! resolver, the rest use the any-kind resolver). Ignored rows stay listed, so a row is stable across this call.
+    int row = cmd.row;
+    if (cmd.measureIndex0 >= 0)
+    {
+        int resolved = -1;
+        const char* resolver = (a == "trim") ? "rowForOverfullMeasureIndex" : "rowForMeasureIndex";
+        QMetaObject::invokeMethod(navModel, resolver, Qt::DirectConnection,
+                                  Q_RETURN_ARG(int, resolved), Q_ARG(int, cmd.measureIndex0));
+        row = resolved;
+    }
+
+    if (row < 0)
+    {
+        out.error = "no matching navigator row for the requested measure/action";
+        out.count = navModel->property("count").toInt();
+        out.activeCount = navModel->property("activeCount").toInt();
+        out.problemCount = static_cast<int>(scanScoreForBadTiming(score).size());
+        return RV::make_ok(out);
+    }
+
+    const int rowCount = navModel->property("count").toInt();
+    if (row >= rowCount)
+    {
+        out.row = row;
+        out.count = rowCount;
+        out.activeCount = navModel->property("activeCount").toInt();
+        out.error = "row out of range (navigator has " + std::to_string(rowCount) + " record(s))";
+        return RV::make_ok(out);
+    }
+
+    out.row = row;
+
+    //! Report the measure the row addresses (for the caller's confirmation + the trim before/after read-out).
+    int measureIndex0 = cmd.measureIndex0;
+    if (measureIndex0 < 0)
+    {
+        QMetaObject::invokeMethod(navModel, "measureIndex0ForRow", Qt::DirectConnection,
+                                  Q_RETURN_ARG(int, measureIndex0), Q_ARG(int, row));
+    }
+    out.measureIndex0 = measureIndex0;
+
+    if (a == "trim")
+    {
+        engraving::Measure* m = measureAtIndex(measureIndex0);
+        engraving::Fraction startTick;
+        if (m)
+        {
+            startTick = m->tick();
+            out.before = m->ticks().toString().toStdString();
+            out.timesig = m->timesig().toString().toStdString();
+        }
+
+        //! Drive the model's safe-only trim (removes only the over-full excess, undoable). Synchronous on the GUI thread.
+        QMetaObject::invokeMethod(navModel, "trimToTimeSignature", Q_ARG(int, row));
+
+        engraving::Measure* after = m ? score->tick2measure(startTick) : nullptr;
+        if (after)
+        {
+            out.after = after->ticks().toString().toStdString();
+        }
+        out.applied = (!out.before.empty() && out.before != out.after);
+    }
+    else if (a == "ignore")
+    {
+        QMetaObject::invokeMethod(navModel, "setIgnored", Q_ARG(int, row), Q_ARG(bool, true));
+        out.applied = true;
+    }
+    else if (a == "restore")
+    {
+        QMetaObject::invokeMethod(navModel, "setIgnored", Q_ARG(int, row), Q_ARG(bool, false));
+        out.applied = true;
+    }
+    else if (a == "collapse")
+    {
+        QMetaObject::invokeMethod(navModel, "setCollapsed", Q_ARG(int, row), Q_ARG(bool, true));
+        out.applied = true;
+    }
+    else if (a == "expand")
+    {
+        QMetaObject::invokeMethod(navModel, "setCollapsed", Q_ARG(int, row), Q_ARG(bool, false));
+        out.applied = true;
+    }
+
+    out.ok = true;
+    out.count = navModel->property("count").toInt();
+    out.activeCount = navModel->property("activeCount").toInt();
+    out.problemCount = static_cast<int>(scanScoreForBadTiming(score).size());
+
+    return RV::make_ok(out);
+}
+
+muse::RetVal<KeypadActionCommand::Output> ImportPdfController::keypadAction(const KeypadActionCommand& cmd)
+{
+    using RV = muse::RetVal<KeypadActionCommand::Output>;
+
+    KeypadActionCommand::Output out;
+    out.action = cmd.action;
+
+    QObject* kp = proofingViewControl() ? proofingViewControl()->keypadModel() : nullptr;
+    if (!kp)
+    {
+        out.error = "the correction keypad is not open (load the Correction keypad proofing tab first)";
+        return RV::make_ok(out);
+    }
+
+    out.ok = true;
+    out.canEdit = kp->property("canEdit").toBool();
+    out.canRemoveBeats = kp->property("canRemoveBeats").toBool();
+    out.insertMode = kp->property("insertMode").toBool();
+
+    const std::string& a = cmd.action;
+
+    //! Direct-dispatch EDITING actions: gate on canEdit (the pad's must-do guard -> never auto-start note-input), then drive
+    //! the live model's dispatch() with the exact command-id a button click uses. The dispatch is QUEUED (observe later).
+    const std::string commandId = keypadActionCommandId(a);
+    if (!commandId.empty())
+    {
+        if (!out.canEdit)
+        {
+            out.error = "keypad gate closed: no note or rest selected (select one with reprise.select first)";
+            return RV::make_ok(out);
+        }
+
+        out.command = commandId;
+        QMetaObject::invokeMethod(kp, "dispatch", Q_ARG(QString, QString::fromStdString(commandId)));
+        out.applied = true;
+        return RV::make_ok(out);
+    }
+
+    if (a == "rest")
+    {
+        //! Mode-aware, exactly like the pad's rest button: in Insert it ARMS/disarms the pen rest; in Modify it toggles the
+        //! selected note/rest (gated on canEdit).
+        if (out.insertMode)
+        {
+            QMetaObject::invokeMethod(kp, "togglePenRest");
+            out.applied = true;
+        }
+        else
+        {
+            if (!out.canEdit)
+            {
+                out.error = "keypad gate closed: no note or rest selected";
+                return RV::make_ok(out);
+            }
+
+            out.command = "command://notation/toggle-rest";
+            QMetaObject::invokeMethod(kp, "dispatch", Q_ARG(QString, QStringLiteral("command://notation/toggle-rest")));
+            out.applied = true;
+        }
+
+        return RV::make_ok(out);
+    }
+
+    if (a == "remove-beats")
+    {
+        if (!out.canRemoveBeats)
+        {
+            out.error = "remove-beats gate closed: need a within-measure note/rest selection (not a whole measure / barline-crossing range)";
+            return RV::make_ok(out);
+        }
+
+        QMetaObject::invokeMethod(kp, "removeSelectedBeats");
+        out.applied = true;
+        return RV::make_ok(out);
+    }
+
+    if (a == "insert-on" || a == "insert-off")
+    {
+        QMetaObject::invokeMethod(kp, "setInsertMode", Q_ARG(bool, a == "insert-on"));
+        out.applied = true;
+        out.insertMode = kp->property("insertMode").toBool();
+        return RV::make_ok(out);
+    }
+
+    if (a == "pen-rest")
+    {
+        QMetaObject::invokeMethod(kp, "togglePenRest");
+        out.applied = true;
+        return RV::make_ok(out);
+    }
+
+    if (a == "place")
+    {
+        //! Drop the armed pen at the live input cursor (insert-and-shift) -- the native putNote path, one undo step. A no-op
+        //! outside Insert mode / without a cursor rect (the model guards this), so `applied` reflects "attempted".
+        QMetaObject::invokeMethod(kp, "placeAtInputCursorForTest", Q_ARG(bool, true));
+        out.applied = true;
+        return RV::make_ok(out);
+    }
+
+    out.error = "unknown action '" + a + "'";
+    return RV::make_ok(out);
+}
+
+muse::RetVal<SelectCommand::Output> ImportPdfController::select(const SelectCommand& cmd)
+{
+    using RV = muse::RetVal<SelectCommand::Output>;
+
+    SelectCommand::Output out;
+
+    if (cmd.measure < 0)
+    {
+        out.error = "measure must be >= 0";
+        return RV::make_ok(out);
+    }
+
+    const notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
+    if (!notation || !notation->interaction())
+    {
+        out.error = "no current notation (open or import a score first)";
+        return RV::make_ok(out);
+    }
+
+    engraving::Score* score = notation->elements() ? notation->elements()->msScore() : nullptr;
+    if (!score)
+    {
+        out.error = "current notation has no score";
+        return RV::make_ok(out);
+    }
+
+    //! Read the live selection back rich -- the primary element (the single CR or a range's start CR) + a range's span.
+    auto fillReadback = [&out, score]()
+    {
+        const engraving::Selection& sel = score->selection();
+        out.state = sel.isNone() ? "none" : (sel.isRange() ? "range" : (sel.isSingle() ? "single" : "list"));
+        out.elementCount = static_cast<int>(sel.elements().size());
+
+        const engraving::ChordRest* cr = sel.cr();
+        if (cr)
+        {
+            const engraving::Measure* cm = cr->measure();
+            const engraving::EngravingItem* prim = sel.element();
+            out.type = prim ? std::string(prim->typeName()) : std::string(cr->typeName());
+            out.measureIndex0 = cm ? cm->measureIndex() : -1;
+            out.displayedMeasureNumber = cm ? editorDisplayNumber(cm) : 0;
+            out.staff = static_cast<int>(cr->staffIdx());
+            out.voice = static_cast<int>(cr->voice());
+            out.isRest = cr->isRest();
+            const engraving::TDuration d = cr->durationType();
+            out.durationType = durationTypeName(d.type());
+            out.dots = d.dots();
+            out.tick = cr->tick().toString().toStdString();
+            const engraving::Fraction rt = cr->rtick();
+            out.beatInMeasure = rt.toString().toStdString();
+            if (cm)
+            {
+                const int denom = cm->timesig().denominator();
+                if (denom > 0)
+                {
+                    const int beatTicks = engraving::Fraction(1, denom).ticks();
+                    const int rtTicks = rt.ticks();
+                    out.beat = (beatTicks > 0 && (rtTicks % beatTicks) == 0) ? (rtTicks / beatTicks) + 1 : -1;
+                }
+            }
+        }
+
+        if (sel.isRange())
+        {
+            out.spanTicks = static_cast<int>((sel.tickEnd() - sel.tickStart()).ticks());
+            engraving::MeasureBase* smb = sel.startMeasureBase();
+            if (smb && smb->isMeasure())
+            {
+                out.measureIndex0 = engraving::toMeasure(smb)->measureIndex();
+            }
+
+            engraving::MeasureBase* emb = sel.endMeasureBase();
+            if (emb && emb->isMeasure())
+            {
+                out.endMeasureIndex0 = engraving::toMeasure(emb)->measureIndex();
+            }
+        }
+    };
+
+    //! Walk to the Nth Measure positionally (pickup = 0).
+    engraving::Measure* m = score->firstMeasure();
+    int32_t idx = 0;
+    while (m && idx < cmd.measure)
+    {
+        m = m->nextMeasure();
+        ++idx;
+    }
+
+    if (!m)
+    {
+        out.error = "measure index out of range (score has fewer measures)";
+        return RV::make_ok(out);
+    }
+
+    //! No beat -> select the WHOLE measure, or the measure range [measure..measureEnd].
+    if (cmd.beat < 0)
+    {
+        engraving::Measure* mEnd = m;
+        if (cmd.measureEnd > cmd.measure)
+        {
+            engraving::Measure* e = m;
+            int32_t j = cmd.measure;
+            while (e && j < cmd.measureEnd)
+            {
+                e = e->nextMeasure();
+                ++j;
+            }
+
+            if (e)
+            {
+                mEnd = e;
+            }
+        }
+
+        notation->interaction()->select({ m }, engraving::SelectType::SINGLE);
+        if (mEnd != m)
+        {
+            notation->interaction()->select({ mEnd }, engraving::SelectType::RANGE);
+        }
+
+        out.ok = true;
+        out.found = true;
+        fillReadback();
+        return RV::make_ok(out);
+    }
+
+    //! A beat within the measure -> select the chord/rest sounding at that beat on the staff (+ voice).
+    const engraving::Fraction sig = m->timesig();
+    const int denom = sig.denominator();
+    if (denom <= 0)
+    {
+        out.error = "measure has an invalid time signature";
+        return RV::make_ok(out);
+    }
+
+    const engraving::Fraction targetRtick(cmd.beat - 1, denom);   // beat is 1-based in the timesig beat unit
+    const int32_t firstTrack = cmd.staff * static_cast<int32_t>(engraving::VOICES);
+
+    //! Prefer the segment exactly AT the beat; else the last segment that starts before it (the CR sounding through the beat).
+    engraving::Segment* chosenSeg = nullptr;
+    for (engraving::Segment* seg = m->first(engraving::SegmentType::ChordRest); seg;
+         seg = seg->next(engraving::SegmentType::ChordRest))
+    {
+        const engraving::Fraction r = seg->rtick();
+        if (r == targetRtick)
+        {
+            chosenSeg = seg;
+            break;
+        }
+
+        if (r <= targetRtick)
+        {
+            chosenSeg = seg;
+        }
+        else
+        {
+            break;
+        }
+    }
+
+    if (!chosenSeg)
+    {
+        out.error = "no chord/rest at or before that beat in the measure";
+        return RV::make_ok(out);
+    }
+
+    engraving::ChordRest* chosen = nullptr;
+    if (cmd.voice >= 0)
+    {
+        engraving::EngravingItem* el = chosenSeg->element(firstTrack + cmd.voice);
+        if (el && el->isChordRest())
+        {
+            chosen = engraving::toChordRest(el);
+        }
+    }
+    else
+    {
+        for (int32_t v = 0; v < static_cast<int32_t>(engraving::VOICES); ++v)
+        {
+            engraving::EngravingItem* el = chosenSeg->element(firstTrack + v);
+            if (el && el->isChordRest())
+            {
+                chosen = engraving::toChordRest(el);
+                break;
+            }
+        }
+    }
+
+    if (!chosen)
+    {
+        out.error = "no chord/rest at that beat on the requested staff/voice";
+        return RV::make_ok(out);
+    }
+
+    notation->interaction()->select({ chosen }, engraving::SelectType::SINGLE);
+    out.ok = true;
+    out.found = true;
+    fillReadback();
+
+    return RV::make_ok(out);
+}
+
+muse::RetVal<MeasureTicksCommand::Output> ImportPdfController::measureTicks()
+{
+    using RV = muse::RetVal<MeasureTicksCommand::Output>;
+
+    MeasureTicksCommand::Output out;
+
+    const notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
+    engraving::Score* score = (notation && notation->elements()) ? notation->elements()->msScore() : nullptr;
+    if (!score)
+    {
+        //! No score open is NOT an error -- an agent can poll (ok=true, hasScore=false).
+        out.ok = true;
+        out.measuresJson = "[]";
+        return RV::make_ok(out);
+    }
+
+    out.ok = true;
+    out.hasScore = true;
+
+    QJsonArray rows;
+    int32_t index0 = 0;
+    for (const engraving::Measure* m = score->firstMeasure(); m; m = m->nextMeasure(), ++index0)
+    {
+        const engraving::Fraction len = m->ticks();
+        const engraving::Fraction sig = m->timesig();
+        const bool irregular = (len != sig);
+        const IrregularExclusion reason = irregular ? irregularExclusionReason(m) : IrregularExclusion::None;
+        const bool flagged = irregular && (reason == IrregularExclusion::None);
+
+        QJsonObject e;
+        e["measureIndex0"] = index0;
+        e["displayedMeasureNumber"] = editorDisplayNumber(m);
+        e["actualTicks"] = QString::fromStdString(len.toString().toStdString());
+        e["nominalTicks"] = QString::fromStdString(sig.toString().toStdString());
+        e["actualTickCount"] = static_cast<int>(len.ticks());
+        e["nominalTickCount"] = static_cast<int>(sig.ticks());
+        e["delta"] = static_cast<int>(len.ticks()) - static_cast<int>(sig.ticks());
+        e["irregular"] = irregular;
+        e["flagged"] = flagged;
+        e["exclusionReason"] = QString::fromUtf8(irregular ? exclusionReasonName(reason) : "none");
+        rows.push_back(e);
+    }
+
+    out.measureCount = static_cast<int>(rows.size());
+    out.measuresJson = QString::fromUtf8(QJsonDocument(rows).toJson(QJsonDocument::Compact)).toStdString();
 
     return RV::make_ok(out);
 }

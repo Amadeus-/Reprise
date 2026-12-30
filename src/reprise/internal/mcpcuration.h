@@ -77,6 +77,12 @@ inline const std::set<std::string>& mcpAllowlistPaths()
         "reprise/timing-problems",
         // 0.33.0 read-only: the correction keypad's Modify/Insert mode + the live note-input state (toggle/leak-guard verification)
         "reprise/keypad-state",
+        // MCP-coverage gaps #2/#3a/#4a/#5: the autonomous proof-loop DRIVE/OBSERVE surface -- unified navigator action
+        // (fix/trim/ignore/restore/collapse/expand), curated keypad action, musical selection, per-measure ticks
+        "reprise/navigator-action",   // POWERFUL: mutating (fix/trim), --test-gated
+        "reprise/keypad-action",      // POWERFUL: mutating, --test-gated
+        "reprise/select",             // changes the selection only, --test-gated
+        "score/measure-ticks",        // read-only per-measure actual-vs-nominal ticks (positive length confirmation)
         // the OMR entry point (drivable headlessly with a "path" arg)
         "reprise/import-pdf",
         // 0.19.9 Tools action: re-open the "Confirm import details" dialog on the current .repr scan (drivable headlessly)

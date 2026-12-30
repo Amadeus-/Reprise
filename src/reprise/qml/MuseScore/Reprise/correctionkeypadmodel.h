@@ -33,6 +33,8 @@
 #include "notation/inotationnoteinput.h"
 #include "project/iprojectsession.h"
 
+#include "internal/iproofingviewcontrol.h"
+
 namespace mu::reprise {
 //! View-model behind the Reprise Sibelius-style correction keypad (0.31.0) -- a right-column proofing dock of clickable
 //! duration / dot / rest / tie / accidental / tuplet / voice buttons that CORRECT the current score selection against the
@@ -106,6 +108,9 @@ class CorrectionKeypadModel : public QObject, public muse::Contextable, public m
     //! exposes isRangeSelection()/isMeasureSelected() but not the start/end measure bases, so the precise guard needs the
     //! score's Selection directly -- reached the same way the bad-timing navigator reaches it (project session -> notation).
     muse::ContextInject<mu::project::IProjectSession> projectSession = { this };
+    //! App-lifetime bridge the dev reprise.keypad-action MCP handler reaches the live keypad through: the model self-
+    //! registers here on init() and unregisters in its dtor (the same decoupled idiom the navigator/confirm models use).
+    muse::GlobalInject<mu::reprise::IProofingViewControl> proofingViewControl;
 
 public:
     explicit CorrectionKeypadModel(QObject* parent = nullptr);

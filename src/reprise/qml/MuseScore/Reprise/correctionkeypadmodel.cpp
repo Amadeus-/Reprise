@@ -56,6 +56,13 @@ CorrectionKeypadModel::~CorrectionKeypadModel()
     //! never leave the editor stranded in insert-entry. When the notation is already gone (full app/project shutdown),
     //! noteInput() returns null and this is a safe no-op -- the input state dies with the score being discarded anyway.
     endInsertModeIfActive();
+
+    //! Unregister from the MCP bridge so a torn-down keypad is never driven by reprise.keypad-action (QPointer-guarded, so
+    //! unregister only clears the slot when it still points at us). Guarded on m_inited: we only ever registered in init().
+    if (m_inited && proofingViewControl())
+    {
+        proofingViewControl()->unregisterKeypad(this);
+    }
 }
 
 void CorrectionKeypadModel::init()
@@ -93,6 +100,13 @@ void CorrectionKeypadModel::init()
         {
             refresh();
         });
+    }
+
+    //! Publish this live keypad to the MCP bridge so the dev reprise.keypad-action handler can drive it by meta-call (the
+    //! same decoupled self-register idiom the navigator/confirm view-models use). Unregistered in the dtor.
+    if (proofingViewControl())
+    {
+        proofingViewControl()->registerKeypad(this);
     }
 
     refresh();

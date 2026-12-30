@@ -895,6 +895,257 @@ struct KeypadStateCommand {
     };
 };
 
+//! NOTE Reprise dev MCP/API "drive" tool (MCP-coverage gap #2): the UNIFIED bad-timing-navigator action -- ONE clean
+//! agent command for Fix (regularize) / Trim (to time signature) / Ignore / Restore / Collapse / Expand, so the
+//! autonomous load->proof->verify loop no longer needs the split proofing-debug-regularize + proofing-debug-navigator
+//! dev tools OR the REPRISE_TEST_MODE BadTimingNavigator.testTrim QML forwarder. Addressable TWO ways: by `measureIndex0`
+//! (0-based POSITIONAL measure index, pickup = 0 -- the SAME key reprise.timing-problems reports per row, so a tester can
+//! drive the exact bar it just read) OR by `row` (the navigator list row). Supply one; measureIndex0 wins if both are
+//! given. SAFE-ONLY where it mutates, mirroring the model: `fix` extends an UNDER-full bar to its time signature filling
+//! with rests (refused on an over-full/exactly-nominal bar); `trim` removes only an OVER-full bar's excess [nominal-end..
+//! measure-end). `fix` runs the measure-positional adjustToLen path directly (panel-INDEPENDENT -- works even if the
+//! proofing panel is not loaded); `trim`/`ignore`/`restore`/`collapse`/`expand` drive the LIVE BadTimingNavigatorModel by
+//! meta-call (so the navigator panel must be open, and the addressed row must exist). Undo-safe where it mutates. Runs on
+//! the Qt GUI thread. ok=false + error on no score / unknown action / out-of-range / panel-not-open / unresolvable row.
+struct NavigatorActionCommand {
+    static const inline auto id = muse::rcommand::Command("command://reprise/navigator-action");
+    static const inline auto title = muse::MnemonicString("reprise", "Navigator action");
+    static const inline auto description
+        = muse::TranslatableString("reprise", "Drive a bad-timing navigator action (fix/trim/ignore/restore/collapse/expand) by measure index or row");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::None;
+
+    std::string action;       // required: fix | trim | ignore | restore | collapse | expand
+    int measureIndex0 = -1;   // 0-based POSITIONAL measure index (pickup = 0); -1 = address by row instead
+    int row = -1;             // navigator list row (0-based); used only when measureIndex0 < 0
+
+    static const inline auto input = std::tuple {
+        muse::rcommand::Field{ "action", &NavigatorActionCommand::action,
+                               "What to do: 'fix' (regularize an under-full bar) | 'trim' (trim an over-full bar) | 'ignore' | "
+                               "'restore' | 'collapse' | 'expand'",
+                               muse::rcommand::Presence::Required },
+        muse::rcommand::Field{ "measureIndex0", &NavigatorActionCommand::measureIndex0,
+                               "0-based POSITIONAL measure index (pickup = 0; the key reprise.timing-problems reports). "
+                               "-1 to address by row instead (optional; default -1)",
+                               muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "row", &NavigatorActionCommand::row,
+                               "Navigator list row, 0-based (used only when measureIndex0 < 0) (optional; default -1)",
+                               muse::rcommand::Presence::Optional },
+    };
+
+    struct Output {
+        bool ok = false;
+        bool applied = false;     // whether the action actually changed state (e.g. fix refused on a non-under-full bar -> false)
+        std::string action;
+        int measureIndex0 = -1;   // the resolved positional measure index the action hit (-1 if unresolved)
+        int row = -1;             // the resolved navigator row the action hit (-1 for the panel-independent fix path)
+        std::string before;       // fix/trim: the measure's actual length before, as a fraction
+        std::string after;        // fix/trim: the measure's actual length after
+        std::string timesig;      // fix/trim: the measure's nominal time signature
+        int count = 0;            // navigator total records after the action (active + ignored; 0 if panel not open)
+        int activeCount = 0;      // navigator active (non-ignored) record count after the action -- the header badge N
+        int problemCount = 0;     // scanScoreForBadTiming size after the action -- the headline Timing-problems count
+        std::string error;
+    };
+
+    using O = NavigatorActionCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether the action resolved + ran (a score exists, action known, target resolved)" },
+        muse::rcommand::Field{ "applied", &O::applied, "Whether state actually changed (fix/trim refuse a non-matching bar -> false)" },
+        muse::rcommand::Field{ "action", &O::action, "The requested action (echoed back)" },
+        muse::rcommand::Field{ "measureIndex0", &O::measureIndex0, "The resolved positional measure index the action hit (-1 if unresolved)" },
+        muse::rcommand::Field{ "row", &O::row, "The resolved navigator list row (-1 for the panel-independent fix path)" },
+        muse::rcommand::Field{ "before", &O::before, "fix/trim: the measure's actual length before, as a fraction (empty otherwise)" },
+        muse::rcommand::Field{ "after", &O::after, "fix/trim: the measure's actual length after (empty otherwise)" },
+        muse::rcommand::Field{ "timesig", &O::timesig, "fix/trim: the measure's nominal time signature (empty otherwise)" },
+        muse::rcommand::Field{ "count", &O::count, "Navigator total records after the action (active + ignored; 0 if panel not open)" },
+        muse::rcommand::Field{ "activeCount", &O::activeCount, "Navigator active (non-ignored) record count after the action" },
+        muse::rcommand::Field{ "problemCount", &O::problemCount, "scanScoreForBadTiming size after the action (the headline count)" },
+        muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
+    };
+};
+
+//! NOTE Reprise dev MCP/API "drive" tool (MCP-coverage gap #3a): the UNIFIED Correction-keypad action -- a CURATED keypad
+//! vocabulary mapped to the EXACT note-entry command-ids a keypad-button click dispatches, so the autonomous proof loop can
+//! correct a selection WITHOUT the REPRISE_TEST_MODE CorrectionKeypad.testDispatch / testRemoveBeats forwarders. Drives the
+//! LIVE CorrectionKeypadModel (it self-registers with IProofingViewControl on init(), the same idiom the navigator/confirm
+//! models use), so the Correction keypad tab must be loaded. GATED on the SAME guards the pad enforces: every EDITING action
+//! (durations/dot/tie/accidentals/triplet/tuplet-dialog/voices, and 'rest' in Modify mode) requires canEdit (a note or rest
+//! selected) so a call can NEVER fall into muse's "nothing selected -> auto-start note-input" trap; 'remove-beats' requires
+//! canRemoveBeats (a within-measure selection). The Insert-pen actions ('insert-on'/'insert-off'/'pen-rest'/'place') are NOT
+//! gated on canEdit (Insert is enterable with no selection). Because the keypad dispatches through ICommandDispatcher, the
+//! effect is QUEUED (runs after this handler returns) -- so `applied` means "dispatched", and the agent confirms the result
+//! with a follow-up state query (reprise.select / score.get-selection / reprise.timing-problems). ok=false + error when the
+//! keypad is not open, the action is unknown, or a gate is closed.
+struct KeypadActionCommand {
+    static const inline auto id = muse::rcommand::Command("command://reprise/keypad-action");
+    static const inline auto title = muse::MnemonicString("reprise", "Keypad action");
+    static const inline auto description
+        = muse::TranslatableString("reprise", "Drive a correction-keypad action (duration/dot/rest/tie/accidental/tuplet/voice/remove-beats/insert pen)");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::None;
+
+    std::string action;    // required: see the field doc for the full curated vocabulary
+
+    static const inline auto input = std::tuple {
+        muse::rcommand::Field{ "action", &KeypadActionCommand::action,
+                               "One of: dur-whole|dur-half|dur-quarter|dur-eighth|dur-16th|dur-32nd (set duration); dot "
+                               "(toggle single dot); rest (toggle rest in Modify, arm/disarm the pen rest in Insert); tie; "
+                               "flat|natural|sharp|dflat|dsharp (accidental); triplet; tuplet-dialog; voice-1|voice-2|voice-3|"
+                               "voice-4; remove-beats; insert-on|insert-off (Modify/Insert toggle); pen-rest (arm/disarm pen "
+                               "rest in Insert); place (drop the armed pen at the input cursor, Insert mode)",
+                               muse::rcommand::Presence::Required },
+    };
+
+    struct Output {
+        bool ok = false;
+        bool applied = false;          // whether the action was dispatched/driven (gate open)
+        std::string action;
+        std::string command;           // the muse command-id dispatched (empty for the non-dispatch actions)
+        bool canEdit = false;          // the keypad gate state at call time
+        bool canRemoveBeats = false;
+        bool insertMode = false;       // whether the keypad was in Insert mode at call time
+        std::string error;
+    };
+
+    using O = KeypadActionCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether the keypad was open + the action known (the gate state is in canEdit/canRemoveBeats)" },
+        muse::rcommand::Field{ "applied", &O::applied, "Whether the action was dispatched/driven (false when a required gate was closed)" },
+        muse::rcommand::Field{ "action", &O::action, "The requested action (echoed back)" },
+        muse::rcommand::Field{ "command", &O::command, "The muse command-id dispatched (empty for insert-on/off/pen-rest/place/remove-beats)" },
+        muse::rcommand::Field{ "canEdit", &O::canEdit, "The keypad edit gate at call time (a note or rest is selected)" },
+        muse::rcommand::Field{ "canRemoveBeats", &O::canRemoveBeats, "The remove-beats gate at call time (a within-measure selection)" },
+        muse::rcommand::Field{ "insertMode", &O::insertMode, "Whether the keypad was in Insert mode at call time" },
+        muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
+    };
+};
+
+//! NOTE Reprise dev MCP/API "drive" tool (MCP-coverage gap #4a): make a MUSICALLY-ADDRESSED selection, so the proof loop can
+//! set up a selection for keypad-action without note-ordinal addressing (proofing-debug-select-note picks the Nth note in tick
+//! order; this picks by beat/staff/voice). With no `beat`, selects the WHOLE measure (a range) -- or the measure range
+//! [measure..measureEnd] when measureEnd is given. With a `beat` (1-based, in the measure's time-signature beat unit -- e.g.
+//! beat 3 in 4/4 = the third quarter), selects the chord/rest sounding at that beat on the given staff/voice (SINGLE). Then it
+//! reads the resulting selection back RICH -- the primary element's type, positional measureIndex0, editor-displayed number,
+//! beat, staff, voice, isRest, durationType, dots and absolute tick, plus a range's span -- so a tester can confirm EXACTLY
+//! what got selected (gap #4b, without leaning on the thinner score.get-selection). Runs on the Qt GUI thread. ok=false + error
+//! on no score / out-of-range measure / no chord-rest at that beat+staff+voice.
+struct SelectCommand {
+    static const inline auto id = muse::rcommand::Command("command://reprise/select");
+    static const inline auto title = muse::MnemonicString("reprise", "Select");
+    static const inline auto description
+        = muse::TranslatableString("reprise", "Make a musical selection by measure (and optional beat/staff/voice or measure range) and read it back");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::None;
+
+    int measure = 0;        // required: 0-based POSITIONAL measure index (pickup = 0)
+    int measureEnd = -1;    // optional: end measure for a measure-range select (>= measure); -1 = single measure
+    int beat = -1;          // optional: 1-based beat in the timesig beat unit; -1 = whole measure (not a single CR)
+    int staff = 0;          // optional: 0-based staff index (default 0)
+    int voice = -1;         // optional: 0-based voice; -1 = first voice that has a chord/rest at the beat
+
+    static const inline auto input = std::tuple {
+        muse::rcommand::Field{ "measure", &SelectCommand::measure,
+                               "0-based POSITIONAL measure index to select in (pickup/anacrusis = 0)",
+                               muse::rcommand::Presence::Required },
+        muse::rcommand::Field{ "measureEnd", &SelectCommand::measureEnd,
+                               "End measure for a measure-RANGE select, 0-based (>= measure). -1 = single measure (optional; default -1)",
+                               muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "beat", &SelectCommand::beat,
+                               "1-based beat in the measure's time-signature beat unit (e.g. 3 in 4/4 = the 3rd quarter). "
+                               "-1 = select the whole measure instead of one chord/rest (optional; default -1)",
+                               muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "staff", &SelectCommand::staff,
+                               "0-based staff index (optional; default 0)", muse::rcommand::Presence::Optional },
+        muse::rcommand::Field{ "voice", &SelectCommand::voice,
+                               "0-based voice; -1 = first voice with a chord/rest at the beat (optional; default -1)",
+                               muse::rcommand::Presence::Optional },
+    };
+
+    struct Output {
+        bool ok = false;
+        bool found = false;
+        std::string error;
+        std::string state;             // "none" | "single" | "range" | "list"
+        int elementCount = 0;
+        //! The PRIMARY selected element (the single CR, or a range's start CR): the rich read-back a tester asserts against.
+        std::string type;              // the element's type name (e.g. "Chord" / "Rest")
+        int measureIndex0 = -1;        // positional measure index of the primary element (pickup = 0)
+        int displayedMeasureNumber = 0;// editor-displayed number (excludes a leading pickup; pickup = 0)
+        int beat = -1;                 // resolved 1-based beat of the primary CR (-1 if not a single CR / off a beat boundary)
+        std::string beatInMeasure;     // the primary CR's rtick within the measure, as a fraction (e.g. "1/2")
+        int staff = -1;
+        int voice = -1;
+        bool isRest = false;
+        std::string durationType;      // "whole" | "half" | "quarter" | "eighth" | "16th" | "32nd" | "64th" | "measure" | ...
+        int dots = 0;
+        std::string tick;              // the primary CR's ABSOLUTE tick, as a fraction
+        //! Range-only: the span + end measure.
+        int spanTicks = 0;             // (tickEnd - tickStart) in MuseScore ticks (range only; 0 otherwise)
+        int endMeasureIndex0 = -1;     // positional index of the range's end measure (range only; -1 otherwise)
+    };
+
+    using O = SelectCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether the selection was made (score open, measure in range, a CR found for a beat)" },
+        muse::rcommand::Field{ "found", &O::found, "Whether the requested target resolved to a selectable element" },
+        muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
+        muse::rcommand::Field{ "state", &O::state, "Resulting selection state: none | single | range | list" },
+        muse::rcommand::Field{ "elementCount", &O::elementCount, "Number of selected elements" },
+        muse::rcommand::Field{ "type", &O::type, "Primary selected element's type name (e.g. Chord / Rest)" },
+        muse::rcommand::Field{ "measureIndex0", &O::measureIndex0, "Positional measure index of the primary element (pickup = 0)" },
+        muse::rcommand::Field{ "displayedMeasureNumber", &O::displayedMeasureNumber, "Editor-displayed measure number (excludes a leading pickup; pickup = 0)" },
+        muse::rcommand::Field{ "beat", &O::beat, "Resolved 1-based beat of the primary chord/rest (-1 when not a single CR / off a beat)" },
+        muse::rcommand::Field{ "beatInMeasure", &O::beatInMeasure, "The primary chord/rest's rtick within its measure, as a fraction" },
+        muse::rcommand::Field{ "staff", &O::staff, "Primary element's 0-based staff index" },
+        muse::rcommand::Field{ "voice", &O::voice, "Primary element's 0-based voice" },
+        muse::rcommand::Field{ "isRest", &O::isRest, "Whether the primary element is a rest" },
+        muse::rcommand::Field{ "durationType", &O::durationType, "Primary chord/rest's duration type (whole/half/quarter/eighth/16th/32nd/64th/measure/...)" },
+        muse::rcommand::Field{ "dots", &O::dots, "Primary chord/rest's augmentation-dot count" },
+        muse::rcommand::Field{ "tick", &O::tick, "Primary chord/rest's ABSOLUTE tick, as a fraction" },
+        muse::rcommand::Field{ "spanTicks", &O::spanTicks, "Range only: (tickEnd - tickStart) in MuseScore ticks (0 for a single selection)" },
+        muse::rcommand::Field{ "endMeasureIndex0", &O::endMeasureIndex0, "Range only: positional index of the range's end measure (-1 for a single selection)" },
+    };
+};
+
+//! NOTE Reprise dev MCP/API READ-ONLY query (MCP-coverage gap #5): per-measure ACTUAL-vs-NOMINAL ticks for EVERY measure.
+//! reprise.timing-problems lists ONLY irregular measures, so it can report a problem's absence (the row disappears when a bar
+//! becomes regular) but NOT a POSITIVE per-measure length -- a tester cannot read "measure 5 is now exactly 4/4 (1920 ticks)".
+//! This dumps all measures (index0 positional pickup=0, editor-displayed number, actual length, nominal time signature, both as
+//! fraction + raw tick count, the signed tick delta, and the irregular/flagged pair from the SAME irregularExclusionReason the
+//! navigator uses) so a fix/trim can be confirmed to have produced the EXACT expected length. Named score.* to group with
+//! score.get-counts / score.get-health. Pure read; never mutates. ok + hasScore=false (not an error) with no score open.
+struct MeasureTicksCommand {
+    static const inline auto id = muse::rcommand::Command("command://score/measure-ticks");
+    static const inline auto title = muse::MnemonicString("score", "Measure ticks");
+    static const inline auto description
+        = muse::TranslatableString("score", "Per-measure actual-vs-nominal ticks for every measure (positive length confirmation)");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::ReadOnly;
+
+    struct Output {
+        bool ok = false;
+        bool hasScore = false;
+        int measureCount = 0;
+        std::string measuresJson;      // JSON array (string) -- see the field doc for the per-measure shape
+    };
+
+    using O = MeasureTicksCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether the query ran (true even when no score is open)" },
+        muse::rcommand::Field{ "hasScore", &O::hasScore, "Whether a score is currently open" },
+        muse::rcommand::Field{ "measureCount", &O::measureCount, "Number of measures (the row count)" },
+        muse::rcommand::Field{ "measuresJson", &O::measuresJson,
+                               "JSON array, one object per measure: "
+                               "[{measureIndex0,displayedMeasureNumber,actualTicks,nominalTicks,actualTickCount,nominalTickCount,"
+                               "delta,irregular,flagged,exclusionReason}] where measureIndex0 is the 0-based positional key "
+                               "(pickup = 0); displayedMeasureNumber excludes a leading pickup (pickup = 0); actualTicks/nominalTicks "
+                               "are fraction strings; actualTickCount/nominalTickCount are raw MuseScore ticks; delta = actual - nominal "
+                               "ticks; irregular = actualTicks != nominalTicks; flagged = irregular AND not excused; exclusionReason is "
+                               "none|leading-pickup|completion-pair|final-bar|section-final" },
+    };
+};
+
 //! NOTE Reprise dev MCP/API "drive" tool: navigate the app shell to a named screen IN-PROCESS, with no foreground
 //! activation and no synthetic mouse input (the Firefox-bridge model). The handler runs synchronously on the Qt GUI
 //! thread (the same dispatch path the capture tools use), calling interactive()->open(UriQuery(...)) for the resolved
