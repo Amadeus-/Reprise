@@ -61,6 +61,81 @@ Item {
         }
 
         property Component delegate
+
+        // Reprise 0.36.0: model role this column sorts on when its header is clicked (empty = header not sortable).
+        property string sortRole: ""
+    }
+
+    // Reprise 0.36.0: Scans list sort state. Default is Modified DESCENDING (most-recently-modified at the top),
+    // which replaces the former MRU (most-recently-opened) order. Bound into the proxy's SorterValue below.
+    property string sortRoleName: "mtimeMs"
+    property bool sortAscending: false
+
+    // Reprise 0.36.0: toggle sort for a header click. Same column -> flip direction; new column -> switch to it with a
+    // sensible initial direction (names A->Z ascending; modified/size most-recent/largest first, i.e. descending).
+    function toggleSort(role) {
+        if (!role) {
+            return
+        }
+
+        if (root.sortRoleName === role) {
+            root.sortAscending = !root.sortAscending
+        } else {
+            root.sortRoleName = role
+            root.sortAscending = (role === "nameSortKey")
+        }
+    }
+
+    // Reprise 0.36.0: a clickable column header that shows an asc/desc arrow when it is the active sort column.
+    component SortHeader : Item {
+        id: sortHeader
+
+        property string headerText
+        property string role
+
+        readonly property bool active: Boolean(sortHeader.role) && root.sortRoleName === sortHeader.role
+
+        implicitHeight: headerRow.implicitHeight
+
+        RowLayout {
+            id: headerRow
+
+            anchors.fill: parent
+            spacing: 4
+
+            StyledTextLabel {
+                id: headerLabel
+
+                text: sortHeader.headerText
+
+                font: Qt.font(Object.assign({}, ui.theme.bodyBoldFont, { capitalization: Font.AllUppercase }))
+                horizontalAlignment: Text.AlignLeft
+            }
+
+            StyledIconLabel {
+                id: sortArrow
+
+                visible: sortHeader.active
+                iconCode: root.sortAscending ? IconCode.SMALL_ARROW_UP : IconCode.SMALL_ARROW_DOWN
+                font.pixelSize: 12
+
+                Layout.alignment: Qt.AlignVCenter
+            }
+
+            // Spacer so the clickable area spans the full column width while text + arrow stay left-packed.
+            Item {
+                Layout.fillWidth: true
+            }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+
+            enabled: Boolean(sortHeader.role)
+            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+
+            onClicked: root.toggleSort(sortHeader.role)
+        }
     }
 
     SortFilterProxyModel {
@@ -74,6 +149,17 @@ Item {
                 roleName: "name"
                 roleValue: root.searchText
                 compareType: CompareType.Contains
+            }
+        ]
+
+        // Reprise 0.36.0: single active role-sorter driven by the header sort state. SorterValue compares via
+        // QVariant::compare, so the numeric roles (mtimeMs / fileSizeBytes) sort numerically and the name key
+        // (nameSortKey, case-folded) sorts alphabetically. Changing roleName/sortOrder live re-sorts the list.
+        sorters: [
+            SorterValue {
+                roleName: root.sortRoleName
+                sortOrder: root.sortAscending ? Qt.AscendingOrder : Qt.DescendingOrder
+                enabled: true
             }
         ]
     }
@@ -151,35 +237,23 @@ Item {
 
                     spacing: view.columnSpacing
 
-                    StyledTextLabel {
+                    // Reprise 0.36.0: the Name header is sortable (role "nameSortKey").
+                    SortHeader {
                         Layout.fillWidth: true
 
-                        text: qsTrc("project", "Name")
-
-                        // It is not possible to set the `font` and `font.capitalization` properties at the same time.
-                        // The following alternatives do not work:
-                        // - font: { let f = ui.theme.bodyBoldFont; f.capitalization = Font.AllUppercase; return f }
-                        //
-                        // - font: ui.theme.bodyBoldFont
-                        //   Component.onCompleted: { font.capitalization = Font.AllUppercase }
-                        //   (breaks updating the font when changed in Preferences > Appearance
-                        //
-                        // - Qt.font(Object.assign(ui.theme.bodyBoldFont, { capitalization: Font.AllUppercase }))
-                        //   (complains that ui.theme.bodyBoldFont is const and cannot be modified)
-                        font: Qt.font(Object.assign({}, ui.theme.bodyBoldFont, { capitalization: Font.AllUppercase }))
-                        horizontalAlignment: Text.AlignLeft
+                        headerText: qsTrc("project", "Name")
+                        role: "nameSortKey"
                     }
 
                     Repeater {
                         model: root.columns
 
-                        delegate: StyledTextLabel {
+                        // Reprise 0.36.0: each data column's header is clickable when its ColumnItem declares a sortRole.
+                        delegate: SortHeader {
                             Layout.preferredWidth: modelData.width(parent.width)
 
-                            text: modelData.header
-
-                            font: Qt.font(Object.assign({}, ui.theme.bodyBoldFont, { capitalization: Font.AllUppercase }))
-                            horizontalAlignment: Text.AlignLeft
+                            headerText: modelData.header
+                            role: modelData.sortRole
                         }
                     }
                 }

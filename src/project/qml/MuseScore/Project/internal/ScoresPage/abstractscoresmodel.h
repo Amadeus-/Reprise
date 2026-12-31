@@ -55,7 +55,13 @@ protected:
         NameRole = Qt::UserRole + 1,
         IsNoResultsFoundRole,
         ProcessingStatusRole,
-        ScoreRole
+        ScoreRole,
+        // Reprise 0.36.0: dedicated sort keys for the Scans list column-header sorting. The display values
+        // (timeSinceModified / fileSize) are formatted strings that sort wrongly, so sorting keys off these
+        // numeric/normalized roles instead: a case-folded name key, the file mtime in epoch ms, and the raw byte size.
+        NameSortKeyRole,
+        MtimeMsRole,
+        FileSizeBytesRole
     };
 
     static const QString NAME_KEY;
@@ -67,6 +73,10 @@ protected:
     static const QString PATH_KEY;
     static const QString SUFFIX_KEY;
     static const QString FILE_SIZE_KEY;
+    // Reprise 0.36.0: sort keys backing the Scans list header sorting (see Roles above).
+    static const QString NAME_SORT_KEY;
+    static const QString MTIME_MS_KEY;
+    static const QString FILE_SIZE_BYTES_KEY;
     static const QString THUMBNAIL_URL_KEY;
     static const QString TIME_SINCE_MODIFIED_KEY;
     static const QString IS_CREATE_NEW_KEY;

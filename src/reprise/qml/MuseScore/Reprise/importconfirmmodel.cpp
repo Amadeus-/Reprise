@@ -1908,15 +1908,19 @@ void ImportConfirmModel::saveConfirmedProject()
     //! dir/base/canonicalPath/prevPath are plain copies), so it runs correctly after this model is gone.
     RepriseConfirmDialogConfig cfg;
     cfg.title = muse::qtrc("reprise", "A saved score with this name already exists");
-    //! Reprise 0.35.2: the message is a StyledText rich-text string (RepriseConfirmDialog.qml renders it as Text.StyledText).
-    //! The two lines are separated by <br><br> (a literal "\n" is NOT honored in StyledText), and the three action-words are
-    //! bolded with <b>…</b> to map each to its button: "save"/"new, separate copy" -> Save as new copy, "replace" -> Replace,
-    //! "cancel" -> Cancel. Line 1 is generic (no filename interpolation).
+    //! Reprise 0.36.0: the message is a RichText rich-text string (RepriseConfirmDialog.qml renders it as Text.RichText, so a
+    //! true <ul><li> bulleted list with a hanging indent is honored). An intro line names the three options, then each option is
+    //! a bullet whose action-word(s) are bolded with <b>…</b> to map it to its button: "Cancel" -> Cancel, "Replace" -> Replace,
+    //! "Save"/"as new copy" -> Save as new copy. The Cancel parenthetical is italicized with <i>…</i>. Generic (no filename).
     cfg.message = muse::qtrc("reprise",
-                             "Your Scores folder already has a saved Reprise file for this scan.<br><br>"
-                             "Do you want to <b>save</b> this import as a <b>new, separate copy</b> or <b>replace</b> the "
-                             "existing import with this version? (Choosing <b>cancel</b> will simply open this import without "
-                             "saving it, allowing you to then save it as a different name.)");
+                             "Your scores folder already has a saved Reprise file for this scan. You may choose from the "
+                             "following three options:"
+                             "<ul>"
+                             "<li><b>Cancel</b> the save process <i>(i.e., open this import without saving it, allowing you to "
+                             "then save it as a different name.)</i></li>"
+                             "<li><b>Replace</b> the existing import with this new version</li>"
+                             "<li><b>Save</b> this import <b>as new copy</b></li>"
+                             "</ul>");
 
     //! "Cancel" (non-destructive, writes NOTHING): the imported score stays open as an unsaved working score (consistent with the
     //! "import opens unsaved" model); the user can Save / Save As later.

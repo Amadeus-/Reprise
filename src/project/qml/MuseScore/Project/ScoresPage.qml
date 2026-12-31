@@ -208,7 +208,8 @@ FocusScope {
         anchors.topMargin: 24
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: buttonsPanel.top
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: prv.sideMargin
 
         sourceComponent: newAndRecentComp
     }
@@ -242,52 +243,6 @@ FocusScope {
 
             onViewOnlineRequested: function(scoreId) {
                 Qt.callLater(scoresPageModel.viewOnline, scoreId)
-            }
-        }
-    }
-
-    Rectangle {
-        id: buttonsPanel
-
-        anchors.bottom: parent.bottom
-
-        height: 100
-        width: parent.width
-
-        color: ui.theme.backgroundSecondaryColor
-
-        NavigationPanel {
-            id: navBottomPanel
-            name: "RecentScoresBottom"
-            section: navSec
-            direction: NavigationPanel.Horizontal
-            order: 5
-
-            //: accessibility name for the panel at the bottom of the "Scans" page
-            accessible.name: qsTrc("project", "Scans actions")
-        }
-
-        Row {
-            anchors.right : parent.right
-            anchors.rightMargin: prv.sideMargin
-            anchors.verticalCenter: parent.verticalCenter
-
-            spacing: 12
-
-            FlatButton {
-                navigation.name: "NewScore"
-                navigation.panel: navBottomPanel
-                navigation.column: 1
-
-                text: qsTrc("project", "New Scan")
-                accentButton: true
-
-                //! FIX 1: greyed while a recognition is already active, so a second import cannot be launched.
-                enabled: scoresPageModel.importEnabled
-
-                onClicked: {
-                    scoresPageModel.createNewScore()
-                }
             }
         }
     }

@@ -285,11 +285,13 @@ StyledDialogView {
                     Layout.alignment: Qt.AlignVCenter
                     text: confirmDialogModel.message
 
-                    //! GENERIC rich-text: render the message as StyledText so a consumer's config string may carry <b>…</b> bold
-                    //! runs (and <br> line breaks). Safe for a plain no-markup message too -- StyledText only treats <, > and &
-                    //! specially, which an ordinary message never contains. Benefits every future confirm dialog, not just the
-                    //! re-import collision prompt (its first consumer, whose action-words are bolded to match the buttons).
-                    textFormat: Text.StyledText
+                    //! GENERIC rich-text: render the message as RichText (Qt's QTextDocument HTML subset) so a consumer's config
+                    //! string may carry <b>…</b> bold runs, <i>…</i> italics, <br> line breaks AND a real <ul><li> bulleted list
+                    //! with a proper hanging indent (wrapped list lines align under the text, not the bullet). RichText is a
+                    //! SUPERSET of the former StyledText, so earlier plain / <b> / <br> messages still render identically. Safe for
+                    //! a plain no-markup message too. Benefits every future confirm dialog, not just the re-import collision prompt
+                    //! (its first consumer, whose action-words are bolded to match the buttons and whose options are a bullet list).
+                    textFormat: Text.RichText
 
                     color: root.inkStep
                     font: ui.theme.largeBodyFont

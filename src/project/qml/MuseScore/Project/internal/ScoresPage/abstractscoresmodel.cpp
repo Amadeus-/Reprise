@@ -32,6 +32,10 @@ const QString AbstractScoresModel::PAGES_KEY("pages");
 const QString AbstractScoresModel::PATH_KEY("path");
 const QString AbstractScoresModel::SUFFIX_KEY("suffix");
 const QString AbstractScoresModel::FILE_SIZE_KEY("fileSize");
+// Reprise 0.36.0: sort keys backing the Scans list header sorting.
+const QString AbstractScoresModel::NAME_SORT_KEY("nameSortKey");
+const QString AbstractScoresModel::MTIME_MS_KEY("mtimeMs");
+const QString AbstractScoresModel::FILE_SIZE_BYTES_KEY("fileSizeBytes");
 const QString AbstractScoresModel::THUMBNAIL_URL_KEY("thumbnailUrl");
 const QString AbstractScoresModel::TIME_SINCE_MODIFIED_KEY("timeSinceModified");
 const QString AbstractScoresModel::IS_CREATE_NEW_KEY("isCreateNew");
@@ -64,6 +68,10 @@ QVariant AbstractScoresModel::data(const QModelIndex& index, int role) const
     case IsNoResultsFoundRole: return item[IS_NO_RESULTS_FOUND_KEY];
     case ProcessingStatusRole: return item[PROCESSING_STATUS_KEY];
     case ScoreRole: return item;
+    // Reprise 0.36.0: numeric/normalized sort keys for the Scans list header sorting.
+    case NameSortKeyRole: return item[NAME_SORT_KEY];
+    case MtimeMsRole: return item[MTIME_MS_KEY];
+    case FileSizeBytesRole: return item[FILE_SIZE_BYTES_KEY];
     }
 
     return QVariant();
@@ -80,7 +88,11 @@ QHash<int, QByteArray> AbstractScoresModel::roleNames() const
         { NameRole, NAME_KEY.toUtf8() },
         { IsNoResultsFoundRole, IS_NO_RESULTS_FOUND_KEY.toUtf8() },
         { ProcessingStatusRole, PROCESSING_STATUS_KEY.toUtf8() },
-        { ScoreRole, "score" }
+        { ScoreRole, "score" },
+        // Reprise 0.36.0: expose the sort keys as roles so the Scans list SortFilterProxyModel's SorterValue can key off them.
+        { NameSortKeyRole, NAME_SORT_KEY.toUtf8() },
+        { MtimeMsRole, MTIME_MS_KEY.toUtf8() },
+        { FileSizeBytesRole, FILE_SIZE_BYTES_KEY.toUtf8() }
     };
 
     return ROLE_NAMES;

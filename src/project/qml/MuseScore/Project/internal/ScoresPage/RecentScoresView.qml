@@ -139,6 +139,9 @@ ScoresView {
                     //: Used as the header of this column in the scores list.
                     header: qsTrc("project", "Modified")
 
+                    // Reprise 0.36.0: sort on the numeric mtime role, not the day-bucketed display text.
+                    sortRole: "mtimeMs"
+
                     width: function (parentWidth) {
                         let parentWidthExclusingSpacing = parentWidth - list.columns.length * list.view.columnSpacing;
                         return 0.25 * parentWidthExclusingSpacing
@@ -177,6 +180,9 @@ ScoresView {
                 ScoresListView.ColumnItem {
                     id: sizeColumn
                     header: qsTrc("global", "Size", "file size")
+
+                    // Reprise 0.36.0: sort on the raw byte-size role, not the formatted size string.
+                    sortRole: "fileSizeBytes"
 
                     width: function (parentWidth) {
                         let parentWidthExclusingSpacing = parentWidth - list.columns.length * list.view.columnSpacing;

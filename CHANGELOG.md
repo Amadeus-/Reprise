@@ -8,6 +8,19 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.36.0] — 2026-12-31
+
+### Added
+- **The Scans list can now be sorted by clicking its column headers.** Click **Name**, **Modified**, or **Size** at the top of the Scans list to sort by that column; click the same header again to flip between ascending and descending. The active column shows a small up/down arrow so you can see how the list is ordered. Name sorts alphabetically (ignoring case), Modified sorts by the file's real modification time, and Size sorts by the true file size — not by the shortened "2 days ago" / "1.2 MB" text, so the order is always correct.
+
+### Changed
+- **The Scans list now shows your most-recently-modified scan at the top by default, instead of the most-recently-opened.** Opening a scan without changing it no longer bumps it to the top of the list; the default order is now Modified (newest first). The grid view follows the same default order, with the **New Scan** card kept at the top. You can still re-sort by any column at any time.
+- **Removed the duplicate "New Scan" button at the bottom of the Scans page, reclaiming vertical space.** The blue **New Scan** button in the bottom-right corner is gone; the **+ New Scan** entry pinned at the top of the list does the same thing, and dropping the bottom bar lets the Scans list show roughly one more row at a glance.
+- **Clearer wording for the re-import name-collision prompt.** When a scan import's save would land on a name your scores folder already holds, the prompt now presents the three choices as a tidy bulleted list — **Cancel** (open the import without saving it so you can save it under a different name), **Replace** the existing import with the new version, or **Save** this import **as new copy** — with the key action words emphasized. Behavior is unchanged; only the message text and layout changed.
+
+### Internal
+- Annotated the Home Scans page view-type default (List) in `projectconfiguration.cpp` as a tracked §8 divergence from upstream (which defaults to Grid), to be re-checked on each upstream sync.
+
 ## [0.35.2] — 2026-12-31
 
 ### Changed
