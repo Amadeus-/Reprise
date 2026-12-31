@@ -731,6 +731,10 @@ void ImportPdfController::init()
     commandDispatcher()->onRequest<ConfirmDialogInvokeCommand>(this, std::function<muse::RetVal<ConfirmDialogInvokeCommand::Output>(const ConfirmDialogInvokeCommand&)>(
                                                                    [this](const ConfirmDialogInvokeCommand& c) { return confirmDialogInvoke(c); }));
 
+    //! Dev "drive" tool (--test gated): observe + answer muse's standard Save/Don't-save/Cancel (etc.) dialog by button role.
+    commandDispatcher()->onRequest<AnswerStandardDialogCommand>(this, std::function<muse::RetVal<AnswerStandardDialogCommand::Output>(const AnswerStandardDialogCommand&)>(
+                                                                    [this](const AnswerStandardDialogCommand& c) { return answerStandardDialog(c); }));
+
     //! Success auto-close of the recognition progress popup. The popup (ImportProgressModel) asks for its own window to
     //! be closed via the shared tracker; we do the actual close + settle from HERE, where the controller safely outlives
     //! the transient popup. Deferred to a fresh event-loop turn so the popup's own call stack (the asking QTimer lambda)
@@ -2716,12 +2720,39 @@ muse::RetVal<KeypadStateCommand::Output> ImportPdfController::keypadState() cons
         }
     }
 
-    //! canEdit / hasSelection mirror the keypad's selection gate: a note or rest selected, and any selection present.
+    //! hasSelection mirrors "any selection present".
     const engraving::Selection& sel = score->selection();
     out.hasSelection = !sel.isNone();
-    const engraving::ChordRest* cr = sel.cr();
-    const engraving::EngravingItem* el = sel.element();
-    out.canEdit = (cr != nullptr) || (el && (el->isNote() || el->isRest()));
+
+    //! Reprise (R1): canEdit MUST derive from the SAME predicate the Modify keypad ACTION-gate uses, so this read tool and the
+    //! gate can never disagree (the old loose `cr != nullptr` form reported canEdit=true for a whole-measure / range selection
+    //! that the keypad then refused -- the R1 false alarm). The keypad model's own `canEdit` property IS
+    //! commandsController()->isNoteOrRestSelected(); when the correction keypad panel is open, read it directly (identical to
+    //! what keypadAction's gate reads). When the panel is NOT open, replicate isNoteOrRestSelected() EXACTLY: true in note-input
+    //! mode, else true only when a NOTE or REST is among the selected elements (engraving Selection::elementsSelected
+    //! (NOTE_REST_TYPES)) -- NOT merely "a chord/rest is reachable from the selection".
+    QObject* kp = proofingViewControl() ? proofingViewControl()->keypadModel() : nullptr;
+    if (kp)
+    {
+        out.canEdit = kp->property("canEdit").toBool();
+    }
+    else
+    {
+        bool noteOrRest = niActive;
+        if (!noteOrRest)
+        {
+            for (const engraving::EngravingItem* e : sel.elements())
+            {
+                if (e && (e->isNote() || e->isRest()))
+                {
+                    noteOrRest = true;
+                    break;
+                }
+            }
+        }
+
+        out.canEdit = noteOrRest;
+    }
 
     return RV::make_ok(out);
 }
@@ -3120,6 +3151,27 @@ muse::RetVal<NavigatorActionCommand::Output> ImportPdfController::navigatorActio
         out.before = m->ticks().toString().toStdString();
         out.timesig = m->timesig().toString().toStdString();
 
+        //! Reprise (R3): REFUSE fix on an EXCUSED irregular bar (a legit leading pickup / completing final bar / section-final
+        //! bar / completion pair). adjustToLen would PAD such a bar up to the nominal time signature -- destroying a bar that is
+        //! SUPPOSED to be short/long. The proofing navigator already HIDES Fix on excused bars (scanScoreForBadTiming excludes
+        //! them, so they have no list row), so a real user can never reach this; this guard closes only the MCP/by-measureIndex0
+        //! back door, which resolves the measure positionally and bypasses the navigator model entirely. Uses the SAME
+        //! irregularExclusionReason() the navigator walk + reprise.timing-problems use, so "excused" means exactly what they report.
+        const IrregularExclusion fixExclusion = irregularExclusionReason(m);
+        if (fixExclusion != IrregularExclusion::None)
+        {
+            out.after = out.before;
+            out.error = std::string("refused: measure ") + std::to_string(measureIndex0) + " is an excused irregular bar ("
+                        + exclusionReasonName(fixExclusion) + ") -- fix would pad a legitimate pickup/final/section bar";
+            if (navModel)
+            {
+                out.count = navModel->property("count").toInt();
+                out.activeCount = navModel->property("activeCount").toInt();
+            }
+            out.problemCount = static_cast<int>(scanScoreForBadTiming(score).size());
+            return RV::make_ok(out);
+        }
+
         if (m->ticks() < m->timesig())
         {
             const engraving::Fraction startTick = m->tick();
@@ -3205,6 +3257,29 @@ muse::RetVal<NavigatorActionCommand::Output> ImportPdfController::navigatorActio
     if (a == "trim")
     {
         engraving::Measure* m = measureAtIndex(measureIndex0);
+
+        //! Reprise (R3): REFUSE trim on an EXCUSED irregular bar, for the same reason fix refuses -- never alter a legitimate
+        //! pickup / completing final / section-final / completion-pair bar. In practice an excused bar has no navigator row
+        //! (scanScoreForBadTiming excludes it), so trim-by-row already never reaches one; this is the belt-and-braces guard for
+        //! the MCP by-measureIndex0 path, using the SAME irregularExclusionReason() gate as the fix path above.
+        if (m)
+        {
+            const IrregularExclusion trimExclusion = irregularExclusionReason(m);
+            if (trimExclusion != IrregularExclusion::None)
+            {
+                out.ok = true;
+                out.before = m->ticks().toString().toStdString();
+                out.timesig = m->timesig().toString().toStdString();
+                out.after = out.before;
+                out.error = std::string("refused: measure ") + std::to_string(measureIndex0) + " is an excused irregular bar ("
+                            + exclusionReasonName(trimExclusion) + ") -- trim would alter a legitimate pickup/final/section bar";
+                out.count = navModel->property("count").toInt();
+                out.activeCount = navModel->property("activeCount").toInt();
+                out.problemCount = static_cast<int>(scanScoreForBadTiming(score).size());
+                return RV::make_ok(out);
+            }
+        }
+
         engraving::Fraction startTick;
         if (m)
         {
@@ -3550,7 +3625,27 @@ muse::RetVal<SelectCommand::Output> ImportPdfController::select(const SelectComm
         return RV::make_ok(out);
     }
 
-    notation->interaction()->select({ chosen }, engraving::SelectType::SINGLE);
+    //! Reprise (R1): a real notehead click selects a NOTE, not the Chord container. The Modify correction-keypad edit-gate
+    //! (isNoteOrRestSelected) needs a Note or a Rest -- a selected Chord fails it. So when the resolved chord/rest is a Chord,
+    //! select its TOP note (upNote, falling back to the first note) instead -- the SAME chord -> note resolution
+    //! proofing-debug-select-note makes. A Rest is already note-or-rest, so it selects as-is.
+    engraving::EngravingItem* toSelect = chosen;
+    if (chosen->isChord())
+    {
+        engraving::Chord* ch = engraving::toChord(chosen);
+        engraving::Note* topNote = ch->upNote();
+        if (!topNote && !ch->notes().empty())
+        {
+            topNote = ch->notes().front();
+        }
+
+        if (topNote)
+        {
+            toSelect = topNote;
+        }
+    }
+
+    notation->interaction()->select({ toSelect }, engraving::SelectType::SINGLE);
     out.ok = true;
     out.found = true;
     fillReadback();
@@ -3910,6 +4005,227 @@ muse::RetVal<ConfirmDialogInvokeCommand::Output> ImportPdfController::confirmDia
     //! the action already ran above (so there is nothing to strand). This destroys the model, whose dtor unregisters it.
     forceCloseAndSettle(muse::UriQuery("musescore://reprise/confirm-dialog"), nullptr);
 
+    out.ok = true;
+
+    return RV::make_ok(out);
+}
+
+//! If `w`'s QOBJECT parent is a live muse StandardDialog, return that dialog object, else nullptr.
+//!
+//! muse's StandardDialog.qml is StyledDialogView -> DialogView -> WindowView (a QObject, NOT a scene QQuickItem). WindowView::
+//! initView() creates the dialog's QQuickView and calls `m_view->QObject::setParent(this)`, so the window's QOBJECT parent IS the
+//! DialogView. The authoritative "this is a muse StandardDialog" signal is that parent exposing BOTH `customButtons` (StandardDialog
+//! QML property) AND `ret` (DialogView C++ Q_PROPERTY) -- which also excludes the fork's OWN StyledDialogView dialogs (import
+//! options/progress/confirm: they declare neither).
+//!
+//! CRITICAL (the Rev-2 bug): a QWindow* must be narrowed to QObject before parent() is read, because QWindow::parent(Visibility)
+//! SHADOWS QObject::parent() and returns the parent WINDOW -- null for a transient-only modal like this one -- NOT the QObject
+//! parent. The old `QWindow* tw; tw->parent()` therefore always got nullptr and every detection failed with "class QQuickView".
+static QObject* asMuseStandardDialog(QWindow* w)
+{
+    if (!w)
+    {
+        return nullptr;
+    }
+
+    //! Read the QOBJECT parent explicitly (static_cast to the QObject base selects QObject::parent(), not QWindow::parent()).
+    QObject* p = static_cast<QObject*>(w)->parent();
+    if (!p)
+    {
+        return nullptr;
+    }
+
+    const QMetaObject* mo = p->metaObject();
+    if (!mo || mo->indexOfProperty("customButtons") < 0 || mo->indexOfProperty("ret") < 0)
+    {
+        return nullptr;
+    }
+
+    return p;
+}
+
+muse::RetVal<AnswerStandardDialogCommand::Output> ImportPdfController::answerStandardDialog(const AnswerStandardDialogCommand& cmd)
+{
+    using RV = muse::RetVal<AnswerStandardDialogCommand::Output>;
+
+    AnswerStandardDialogCommand::Output out;
+    out.role = cmd.role;
+
+    //! dev/--test-only; mutating (it resolves a modal that blocks close/switch). A single --test gate, like the other automation
+    //! drive tools: the real release protection is that the whole MCP surface is off outside --test (mcpcuration + RControlModule).
+    if (!qEnvironmentVariableIsSet("REPRISE_TEST_MODE"))
+    {
+        out.error = "dev-only tool: refused outside --test mode";
+        return RV::make_ok(out);
+    }
+
+    //! Resolve the live muse StandardDialog ROBUSTLY (see asMuseStandardDialog for the structure + the narrow-to-QObject rule).
+    //! Stage 1: the interactive stack's top window -- the StandardDialog's QQuickView is pushed there by onOpen when warning()/
+    //! question() opens it, so its QOBJECT parent is normally the dialog. Stage 2 (fallback): scan every top-level window for a
+    //! StandardDialog-parented one, preferring a VISIBLE window; this covers the cases where topWindow() is momentarily off-stack
+    //! (project-open/close churn) or resolves a stale/hidden window. Under --test the modal is parked OFF any physical screen but
+    //! stays logically shown, so isVisible() is still true there; the firstAny tail only matters if a backend reports it hidden.
+    QWindow* mw = mainWindow() ? mainWindow()->qWindow() : nullptr;
+    QWindow* tw = interactive() ? interactive()->topWindow() : nullptr;
+
+    QObject* dlg = nullptr;
+    if (tw && tw != mw)
+    {
+        dlg = asMuseStandardDialog(tw);
+    }
+
+    if (!dlg)
+    {
+        QObject* firstAny = nullptr;
+        const QList<QWindow*> windows = QGuiApplication::topLevelWindows();
+        for (QWindow* w : windows)
+        {
+            if (!w || w == mw)
+            {
+                continue;
+            }
+
+            QObject* d = asMuseStandardDialog(w);
+            if (!d)
+            {
+                continue;
+            }
+
+            if (!firstAny)
+            {
+                firstAny = d;
+            }
+
+            if (w->isVisible())
+            {
+                dlg = d;
+                break;
+            }
+        }
+
+        if (!dlg)
+        {
+            dlg = firstAny;
+        }
+    }
+
+    if (!dlg)
+    {
+        out.error = std::string("no muse standard dialog is open (top window class ")
+                    + (tw ? (tw->metaObject() ? tw->metaObject()->className() : "?") : "none") + ")";
+        return RV::make_ok(out);
+    }
+
+    out.found = true;
+    out.dialogTitle = dlg->property("title").toString().toStdString();
+
+    //! OBSERVE: serialize the dialog's buttons (customButtons -- the list of { text, buttonId, role, isAccent, isLeftSide } maps
+    //! makeQuery/StandardDialogPanel build) to a JSON-array string, flagging the default (defaultButtonId). Collect the available
+    //! Button ids so an invoke can verify the requested role is actually present on THIS dialog.
+    const int defaultButtonId = dlg->property("defaultButtonId").toInt();
+    QJsonArray arr;
+    std::set<int> available;
+    const QVariantList customButtons = dlg->property("customButtons").toList();
+    for (const QVariant& v : customButtons)
+    {
+        const QVariantMap m = v.toMap();
+        const int bid = m.value("buttonId").toInt();
+        available.insert(bid);
+
+        QJsonObject o;
+        o["buttonId"] = bid;
+        o["text"] = m.value("text").toString();
+        o["role"] = m.value("role").toInt();
+        o["isAccent"] = m.value("isAccent").toBool();
+        o["isDefault"] = (bid == defaultButtonId);
+        arr.append(o);
+    }
+
+    //! A standard dialog with NO custom buttons falls back to a single OK (makeQuery pushes Ok into the plain `buttons` list);
+    //! surface it too so observe + invoke still work for that shape.
+    const QVariantList plainButtons = dlg->property("buttons").toList();
+    for (const QVariant& v : plainButtons)
+    {
+        const int bid = v.toInt();
+        if (available.insert(bid).second)
+        {
+            QJsonObject o;
+            o["buttonId"] = bid;
+            o["text"] = QString();
+            o["role"] = static_cast<int>(muse::IInteractive::ButtonRole::CustomRole);
+            o["isAccent"] = false;
+            o["isDefault"] = (bid == defaultButtonId);
+            arr.append(o);
+        }
+    }
+
+    out.buttonsJson = QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact)).toStdString();
+
+    //! Observe-only when no role is given -- report the buttons, invoke nothing.
+    if (cmd.role.empty())
+    {
+        out.ok = true;
+        return RV::make_ok(out);
+    }
+
+    //! Normalize the SEMANTIC role: lowercase ASCII with spaces / hyphens / underscores / apostrophes stripped ("Don't save" ->
+    //! "dontsave"), then map to a muse IInteractive::Button id.
+    std::string key;
+    for (char c : cmd.role)
+    {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        if (uc == ' ' || c == '-' || c == '_' || c == '\'')
+        {
+            continue;
+        }
+
+        key += static_cast<char>((uc >= 'A' && uc <= 'Z') ? (uc + 32) : uc);
+    }
+
+    using B = muse::IInteractive::Button;
+    int targetBtn = -1;
+    if (key == "save")          { targetBtn = static_cast<int>(B::Save); }
+    else if (key == "dontsave") { targetBtn = static_cast<int>(B::DontSave); }
+    else if (key == "cancel")   { targetBtn = static_cast<int>(B::Cancel); }
+    else if (key == "ok")       { targetBtn = static_cast<int>(B::Ok); }
+    else if (key == "discard")  { targetBtn = static_cast<int>(B::Discard); }
+    else if (key == "yes")      { targetBtn = static_cast<int>(B::Yes); }
+    else if (key == "no")       { targetBtn = static_cast<int>(B::No); }
+    else if (key == "close")    { targetBtn = static_cast<int>(B::Close); }
+    else if (key == "continue") { targetBtn = static_cast<int>(B::Continue); }
+    else if (key == "apply")    { targetBtn = static_cast<int>(B::Apply); }
+    else if (key == "retry")    { targetBtn = static_cast<int>(B::Retry); }
+    else if (key == "ignore")   { targetBtn = static_cast<int>(B::Ignore); }
+
+    if (targetBtn < 0)
+    {
+        out.error = "unknown role '" + cmd.role
+                    + "' (expected save|dontSave|cancel|ok|discard|yes|no|close|continue|apply|retry|ignore)";
+        return RV::make_ok(out);
+    }
+
+    if (available.find(targetBtn) == available.end())
+    {
+        out.error = "role '" + cmd.role + "' (button id " + std::to_string(targetBtn)
+                    + ") is not among this dialog's buttons -- see buttonsJson";
+        return RV::make_ok(out);
+    }
+
+    //! INVOKE programmatically, exactly as StandardDialogPanel.onClicked does: set `ret` = { errcode:0, value:{ buttonId,
+    //! showAgain:true }} then hide(). hide() -> WindowView::close() -> the window Hide event -> `closed` -> the QML provider's
+    //! onClose(objectId, ret), which resolves the pending warning()/question() promise with this buttonId. This is the dialog's
+    //! OWN result path -- never synthetic input, never a bare window-close (which would strand the pending promise).
+    QVariantMap value;
+    value["buttonId"] = targetBtn;
+    value["showAgain"] = true;
+    QVariantMap ret;
+    ret["errcode"] = 0;
+    ret["value"] = value;
+    dlg->setProperty("ret", ret);
+    QMetaObject::invokeMethod(dlg, "hide");
+
+    out.invoked = true;
+    out.buttonId = targetBtn;
     out.ok = true;
 
     return RV::make_ok(out);

@@ -145,6 +145,8 @@ inline const std::set<std::string>& mcpAllowlistPaths()
         // dev tools (0.35.1) for the GENERIC reusable branded confirm dialog: read its state / invoke a button by id
         "reprise/confirm-dialog-get-state",
         "reprise/confirm-dialog-invoke",
+        // dev tool: observe + answer muse's STANDARD dialog (dirty-close Save/Don't-save/Cancel, etc.) by button role -- --test-gated
+        "reprise/answer-standard-dialog",
         // dev "drive" tool: select a measure by global index and report its proofing-map rect (A3 follow band)
         "reprise/proofing-debug-goto",
         // dev "drive" tool: select a note by measure/staff/index and report its head box (B2 magnifier)

@@ -121,6 +121,9 @@ static const std::vector<CommandInfo> s_commandInfos = {
     makeCommandInfo<ConfirmDialogGetStateCommand>(),
     makeCommandInfo<ConfirmDialogInvokeCommand>(),
 
+    // Reprise dev MCP/API "drive" tool (--test gated): observe + answer muse's standard Save/Don't-save/Cancel dialog by role
+    makeCommandInfo<AnswerStandardDialogCommand>(),
+
     // Reprise dev MCP/API tool: select a measure by global index and report its proofing-map rect (drives the A3 band)
     makeCommandInfo<ProofingDebugGotoCommand>(),
 
