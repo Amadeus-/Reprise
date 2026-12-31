@@ -246,10 +246,11 @@ Ret NotationProject::doLoad(const muse::io::path_t& path, const OpenParams& open
         return ret;
     }
 
-    return doLoadByReader(reader, path, openParams);
+    return doLoadByReader(reader, path, openParams, templateOptions);
 }
 
-Ret NotationProject::doLoadByReader(MscReader& reader, const muse::io::path_t& path, const OpenParams& openParams)
+Ret NotationProject::doLoadByReader(MscReader& reader, const muse::io::path_t& path, const OpenParams& openParams,
+                                    const ProjectCreateOptions* templateOptions)
 {
     TRACEFUNC;
 

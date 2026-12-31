@@ -164,8 +164,10 @@ private:
     muse::Ret doImport(const muse::io::path_t& path, const OpenParams& params);
 
     // Reprise .repr: shared post-read engraving/audio/view setup, factored out of doLoad so both the file reader (doLoad)
-    // and the in-memory score.mscz reader (doLoadRepr) run the identical body.
-    muse::Ret doLoadByReader(engraving::MscReader& reader, const muse::io::path_t& path, const OpenParams& params);
+    // and the in-memory score.mscz reader (doLoadRepr) run the identical body. templateOptions is threaded through from
+    // doLoad (null for a plain/.repr open) so the upstream template-options block stays in this shared body.
+    muse::Ret doLoadByReader(engraving::MscReader& reader, const muse::io::path_t& path, const OpenParams& params,
+                             const ProjectCreateOptions* templateOptions = nullptr);
     // Reprise .repr: open a bundle -> score.mscz (in-memory MscReader) + extract original to a real temp path + restore map.
     muse::Ret doLoadRepr(const muse::io::path_t& path, const OpenParams& params);
     // Reprise .repr: assemble the bundle (score.mscz + original + proofingmap.json + manifest.json) and atomically write it.
