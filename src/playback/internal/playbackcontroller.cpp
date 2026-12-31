@@ -47,6 +47,7 @@
 #include "project/inotationproject.h"
 
 #include "../playbacktypes.h"
+#include "../playbackret.h"
 #include "onlinesoundscontroller.h"
 
 using namespace muse;
@@ -179,41 +180,41 @@ void PlaybackController::updateCurrentTempo()
     m_currentTempoChanged.notify();
 }
 
-bool PlaybackController::isPlayAllowed() const
+muse::RetCode PlaybackController::isPlayAllowed() const
 {
     if (!m_isPlaybackInited) {
-        return false;
+        return NotInitedCode;
     }
 
     if (!m_notation) {
-        return false;
+        return NotProjectOpenedCode;
     }
 
     if (!m_masterNotation) {
-        return false;
+        return NotProjectOpenedCode;
     }
 
     const MasterScore* masterScore = m_masterNotation->masterScore();
     if (!masterScore) {
-        return false;
+        return NotProjectOpenedCode;
     }
 
     if (!masterScore->firstMeasure()) {
-        return false;
+        return ProjectIsEmptyCode;
     }
 
     if (!m_notation->hasVisibleParts()) {
-        return false;
+        return ProjectIsEmptyCode;
     }
 
     if (!isLoaded()) {
-        return false;
+        return ProjectIsNotLoadedCode;
     }
 
-    return true;
+    return muse::OkCode;
 }
 
-Channel<bool> PlaybackController::isPlayAllowedChanged() const
+Channel<muse::RetCode> PlaybackController::isPlayAllowedChanged() const
 {
     return m_isPlayAllowedChanged;
 }
@@ -686,11 +687,6 @@ muse::Ret PlaybackController::togglePlay()
 {
     if (isPlaying()) {
         return pause();
-    }
-
-    if (isPaused()) {
-        doResume();
-        return make_ok();
     }
 
     return play();

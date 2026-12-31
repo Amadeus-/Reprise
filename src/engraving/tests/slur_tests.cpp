@@ -32,6 +32,7 @@
 #include "engraving/dom/note.h"
 #include "engraving/dom/segment.h"
 #include "engraving/dom/slur.h"
+#include "engraving/editing/editbarline.h"
 #include "engraving/editing/editslur.h"
 #include "engraving/editing/edittie.h"
 #include "engraving/editing/noteinput.h"
@@ -166,7 +167,7 @@ TEST_F(Engraving_SlurTests, addSlurFromNoteInVoice2)
 {
     MasterScore* score = ScoreRW::readScore(SLUR_DATA_DIR + "addSlurs.mscx");
     ASSERT_TRUE(score);
-    Measure* m4 = score->crMeasure(3);
+    Measure* m4 = score->measureAtIdx(3);
     const std::vector<Chord*> voice2 = addVoice2Quarters(score, m4);
     ASSERT_TRUE(voice2[1] && voice2[2]);
 
@@ -187,7 +188,7 @@ TEST_F(Engraving_SlurTests, addSlursToRangeInTwoVoices)
 {
     MasterScore* score = ScoreRW::readScore(SLUR_DATA_DIR + "addSlurs.mscx");
     ASSERT_TRUE(score);
-    Measure* m4 = score->crMeasure(3);
+    Measure* m4 = score->measureAtIdx(3);
     const std::vector<Chord*> voice2 = addVoice2Quarters(score, m4);
     ASSERT_TRUE(voice2[0] && voice2[3]);
 
@@ -378,7 +379,7 @@ TEST_F(Engraving_SlurTests, addOutgoingSlurToEndRepeat)
     ASSERT_TRUE(score);
     Measure* m1 = score->firstMeasure();
     score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving slur tests"), [&](Transaction& tx) {
-        score->undoChangeBarLineType(tx, endBarLine(m1), BarLineType::END_REPEAT, true);
+        EditBarLine::undoChangeBarLineType(tx, score, endBarLine(m1), BarLineType::END_REPEAT, true);
     });
     ASSERT_EQ(endBarLine(m1)->barLineType(), BarLineType::END_REPEAT);
 

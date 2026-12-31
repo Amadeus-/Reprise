@@ -75,8 +75,8 @@ protected:
             m_score->appendPart(part);
             m_score->appendStaff(Factory::createStaff(part));
         }
-        ASSERT_TRUE(edit([&](Transaction&) {
-            m_score->appendMeasures(NUM_MEASURES);
+        ASSERT_TRUE(edit([&](Transaction& tx) {
+            m_score->appendMeasures(tx, NUM_MEASURES);
             setPageWidth(m_score.get());
         }));
         ASSERT_EQ(system(1), system(4));
@@ -92,7 +92,7 @@ protected:
 
     Measure* measure(int number, const Score* score = nullptr) const
     {
-        return (score ? score : m_score.get())->crMeasure(number - 1);
+        return (score ? score : m_score.get())->measureAtIdx(number - 1);
     }
 
     System* system(int measureNumber, const Score* score = nullptr) const
@@ -531,7 +531,7 @@ protected:
 
     Measure* measure(int number, const Score* score = nullptr) const
     {
-        Measure* m = m_score->crMeasure(number - 1);
+        Measure* m = m_score->measureAtIdx(number - 1);
         return score ? score->tick2measure(m->tick()) : m;
     }
 

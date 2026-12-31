@@ -5,7 +5,7 @@
  * MuseScore Studio
  * Music Composition & Notation
  *
- * Copyright (C) 2026 MuseScore Limited
+ * Copyright (C) 2026 MuseScore Limited and others
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 3 as
@@ -19,22 +19,16 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-#include "mlscoremodule.h"
 
-#include "internal/mlscoreconfiguration.h"
+#pragma once
 
-using namespace mu::iex::mlscore;
+#include "global/types/retcode.h"
 
-std::string MlScoreModule::moduleName() const
-{
-    return "iex_mlscore";
-}
-
-void MlScoreModule::registerExports()
-{
-    globalIoc()->registerExport<IMlScoreConfiguration>(moduleName(), new MlScoreConfiguration());
-}
-
-void MlScoreModule::resolveImports()
-{
+namespace mu::playback {
+inline constexpr muse::RetCode NotInitedCode("playback/not-inited");
+inline constexpr muse::RetCode NotProjectOpenedCode("playback/project-not-opened");
+inline constexpr muse::RetCode ProjectIsEmptyCode("playback/project-is-empty");
+inline constexpr muse::RetCode ProjectIsNotLoadedCode("playback/project-is-not-loaded");
+inline constexpr muse::RetCode EditingElementCode("playback/editing-element");
+inline constexpr muse::RetCode NoSelectionCode("playback/no-selection");
 }

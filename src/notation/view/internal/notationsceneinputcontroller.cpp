@@ -1139,17 +1139,19 @@ void NotationSceneInputController::hoverMoveEvent(const HoverEvent& event)
         return;
     }
 
-    const PointF oldPos = m_view->toLogical(event.oldPosition);
+    // Hover events are also sent on redraw, when the mouse hasn't moved
+    const bool moved = !m_lastHoverPos.isNull() && m_lastHoverPos != event.position;
+    m_lastHoverPos = event.position;
+    if (!moved) {
+        return;
+    }
+
     PointF pos = m_view->toLogical(event.position);
 
     const ShadowNote* shadowNote = viewInteraction()->shadowNote();
     if (shadowNote && m_scene->isElementPopupOpen(elementPopupType(shadowNote->type()))) {
         // Lock the X position to the shadow note X (prevents the popup from jumping horizontally to other input positions)
         pos.setX(shadowNote->canvasX());
-    }
-
-    if (oldPos == pos) {
-        return;
     }
 
     viewInteraction()->showShadowNoteForPosition(pos);
@@ -1161,6 +1163,7 @@ void NotationSceneInputController::hoverMoveEvent(const HoverEvent& event)
 
 void NotationSceneInputController::hoverLeaveEvent(const HoverEvent&)
 {
+    m_lastHoverPos = PointF();
     viewInteraction()->hideShadowNote();
 
     // Reprise: the mouse left the view -- clear the hover-follow so the proofing band stops tracking a stale measure.

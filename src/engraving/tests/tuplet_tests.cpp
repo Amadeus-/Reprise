@@ -122,9 +122,9 @@ bool Engraving_TupletTests::createTuplet(int n, ChordRest* cr)
     if (ot) {
         tuplet->setTuplet(ot);
     }
-    cr->score()->startCmd(TranslatableString::untranslatable("Engraving tuplet tests"));
-    cr->score()->cmdCreateTuplet(cr, tuplet);
-    cr->score()->endCmd();
+    cr->score()->transactionManager()->transaction(TranslatableString::untranslatable("Engraving tuplet tests"), [&](Transaction& tx) {
+        EditTuplet::createTuplet(tx, cr->score(), cr, tuplet);
+    });
     return true;
 }
 
@@ -157,7 +157,7 @@ void Engraving_TupletTests::addQuarterTriplet(MasterScore* score, track_idx_t tr
     score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction& tx) {
         NoteVal nval(55);
         Note* note = NoteInput::addPitch(tx, score, nval, false);
-        score->addTuplet(tx, note->chord(), Fraction(3, 2), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
+        EditTuplet::addTuplet(tx, score, note->chord(), Fraction(3, 2), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
     });
     const Segment* start = score->firstMeasure()->findSegment(SegmentType::ChordRest, Fraction(0, 1));
     const ChordRest* first = start ? toChordRest(start->element(track)) : nullptr;
@@ -233,9 +233,9 @@ static PendingTuplet tupletCommand(const Fraction& ratio, bool autoBaseLen, bool
 muse::Ret Engraving_TupletTests::insertTuplet(Score* score, const Fraction& ratio, bool autoBaseLen, bool durationAsSubdivision)
 {
     return score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction& tx) {
-        if (Tuplet* inserted = NoteInput::insertTuplet(tx, score, tupletCommand(ratio, autoBaseLen, durationAsSubdivision))) {
-            score->selectNewTuplet(inserted);
-        }
+        EditTuplet::addTupletAtInputPosition(tx, score, ratio, TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET, autoBaseLen,
+                                             durationAsSubdivision ? TupletSelectedDuration::SUBDIVISION
+                                             : TupletSelectedDuration::TUPLET_LENGTH);
     });
 }
 
@@ -401,10 +401,7 @@ void Engraving_TupletTests::enterLongNotes(const muse::io::path_t& file, const s
     ASSERT_TRUE(score);
 
     for (const LongNoteEntry& e : entries) {
-        Measure* m = score->firstMeasure();
-        for (int i = 0; i < e.bar; ++i) {
-            m = m->nextMeasure();
-        }
+        Measure* m = score->measureAtIdx(e.bar);
         Segment* s = m->first(SegmentType::ChordRest);
         for (int i = 0; i < e.chordRest; ++i) {
             s = s->next(SegmentType::ChordRest);
@@ -524,10 +521,12 @@ TEST_F(Engraving_TupletTests, nestedTupletStartDoesNotSplitTuplet)
         return s ? toChordRest(s->element(0)) : nullptr;
     };
     score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction& tx) {
-        score->addTuplet(tx, crAt(Fraction(1, 4)), Fraction(3, 2), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
+        EditTuplet::addTuplet(tx, score, crAt(Fraction(1, 4)), Fraction(3, 2), TupletNumberType::SHOW_NUMBER,
+                              TupletBracketType::AUTO_BRACKET);
     });
     score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction& tx) {
-        score->addTuplet(tx, crAt(Fraction(1, 4)), Fraction(3, 2), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
+        EditTuplet::addTuplet(tx, score, crAt(Fraction(1, 4)), Fraction(3, 2), TupletNumberType::SHOW_NUMBER,
+                              TupletBracketType::AUTO_BRACKET);
     });
     ASSERT_EQ(rhythm(m1), "4 3:2[ 3:2[8 r8 r8] r4 r4] 4");
 
@@ -584,7 +583,7 @@ TEST_F(Engraving_TupletTests, insertTimeMovesLaterTuplets)
     score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction& tx) {
         NoteVal nval(55);
         Note* note = NoteInput::addPitch(tx, score, nval, false);
-        score->addTuplet(tx, note->chord(), Fraction(3, 2), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
+        EditTuplet::addTuplet(tx, score, note->chord(), Fraction(3, 2), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
     });
     Measure* m1 = score->firstMeasure();
     ChordRest* first = toChordRest(m1->findSegment(SegmentType::ChordRest, Fraction(1, 4))->element(1));
@@ -613,8 +612,8 @@ TEST_F(Engraving_TupletTests, insertTimeMovesLaterTuplets)
     EXPECT_EQ(tuplet->tick(), Fraction(2, 4));
 
     // deleting the triplet leaves a rest in its place
-    score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction&) {
-        score->cmdDeleteTuplet(tuplet, true);
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction& tx) {
+        EditTuplet::deleteTuplet(tx, score, tuplet, true);
     });
     EXPECT_TRUE(score->sanityCheck());
     Segment* segment = m1->findSegment(SegmentType::ChordRest, Fraction(2, 4));
@@ -648,7 +647,7 @@ TEST_F(Engraving_TupletTests, insertTimeThenDeleteTupletKeepsMeasureComplete)
     Chord* second = toChord(m1->findSegment(SegmentType::ChordRest, Fraction(1, 4))->element(0));
     ASSERT_TRUE(second);
     score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction& tx) {
-        score->addTuplet(tx, second, Fraction(3, 2), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
+        EditTuplet::addTuplet(tx, score, second, Fraction(3, 2), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
     });
     ChordRest* tupletFirst = toChordRest(m1->findSegment(SegmentType::ChordRest, Fraction(1, 4))->element(0));
     ASSERT_TRUE(tupletFirst && tupletFirst->tuplet());
@@ -666,8 +665,8 @@ TEST_F(Engraving_TupletTests, insertTimeThenDeleteTupletKeepsMeasureComplete)
     ASSERT_EQ(m1->ticks(), Fraction(5, 4));
 
     // deleting the triplet leaves a rest on beat 3 and the first quarter on beat 2
-    score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction&) {
-        score->cmdDeleteTuplet(tuplet, true);
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction& tx) {
+        EditTuplet::deleteTuplet(tx, score, tuplet, true);
     });
     EXPECT_TRUE(score->sanityCheck());
     ChordRest* beat2 = toChordRest(m1->findSegment(SegmentType::ChordRest, Fraction(1, 4))->element(0));
@@ -798,7 +797,7 @@ TEST_F(Engraving_TupletTests, insertMeasureMovesOuterTuplets)
     };
     for (const Fraction& tick : { Fraction(0, 1), Fraction(0, 1), Fraction(1, 6), Fraction(2, 6) }) {
         score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction& tx) {
-            score->addTuplet(tx, crAt(tick), Fraction(3, 2), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
+            EditTuplet::addTuplet(tx, score, crAt(tick), Fraction(3, 2), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
         });
     }
     ASSERT_TRUE(crAt(Fraction(0, 1))->tuplet());
@@ -815,8 +814,8 @@ TEST_F(Engraving_TupletTests, insertMeasureMovesOuterTuplets)
     EXPECT_EQ(outer->tick(), Fraction(1, 1));
 
     // deleting the outer triplet leaves a half rest in its place
-    score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction&) {
-        score->cmdDeleteTuplet(outer, true);
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction& tx) {
+        EditTuplet::deleteTuplet(tx, score, outer, true);
     });
     EXPECT_TRUE(score->sanityCheck());
     ChordRest* rest = crAt(Fraction(1, 1));
@@ -1145,22 +1144,13 @@ static ChordRest* chordRestAt(Measure* measure, size_t index)
     return nullptr;
 }
 
-static Measure* measureAt(Score* score, int index)
-{
-    Measure* m = score->firstMeasure();
-    for (int i = 0; m && i < index; ++i) {
-        m = m->nextMeasure();
-    }
-    return m;
-}
-
 static bool addTuplet(ChordRest* cr, const Fraction& ratio, const TDuration& baseLen)
 {
     Tuplet* tuplet = nullptr;
 
     Score* score = cr->score();
     score->transactionManager()->transaction(TranslatableString::untranslatable("Add tuplet"), [&](Transaction& tx) {
-        tuplet = score->addTuplet(tx, cr, ratio, baseLen, TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
+        tuplet = EditTuplet::addTuplet(tx, score, cr, ratio, baseLen, TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
     });
 
     return tuplet;
@@ -1170,7 +1160,7 @@ TEST_F(Engraving_TupletTests, addTupletLongerThanChordRest)
 {
     MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
     ASSERT_TRUE(score);
-    Measure* m1 = measureAt(score, 0);
+    Measure* m1 = score->measureAtIdx(0);
 
     // 3 eighths in the time of 5, over the first five eighths of m1
     ASSERT_TRUE(addTuplet(chordRestAt(m1, 0), Fraction(3, 5), DurationType::V_EIGHTH));
@@ -1186,7 +1176,7 @@ TEST_F(Engraving_TupletTests, addTupletShorterThanChordRest)
 {
     MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
     ASSERT_TRUE(score);
-    Measure* m2 = measureAt(score, 1);
+    Measure* m2 = score->measureAtIdx(1);
 
     // an eighth triplet on the half note of m2: the remaining quarter becomes a rest
     ASSERT_TRUE(addTuplet(chordRestAt(m2, 0), Fraction(3, 2), DurationType::V_EIGHTH));
@@ -1202,7 +1192,7 @@ TEST_F(Engraving_TupletTests, addTupletShorterDotted)
 {
     MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
     ASSERT_TRUE(score);
-    Measure* m2 = measureAt(score, 1);
+    Measure* m2 = score->measureAtIdx(1);
 
     // 2 dotted sixteenths in the time of 3 on the half note of m2: the tuplet's 9/32 isn't a
     // single note value, and the remaining 7/32 becomes rests
@@ -1223,9 +1213,9 @@ TEST_F(Engraving_TupletTests, addTupletNested)
     ASSERT_TRUE(score);
 
     // 3 eighths in the time of 5, over the last five elements of the 9:8 tuplet in m3 (#18980)
-    ASSERT_TRUE(addTuplet(chordRestAt(measureAt(score, 2), 4), Fraction(3, 5), DurationType::V_EIGHTH));
+    ASSERT_TRUE(addTuplet(chordRestAt(score->measureAtIdx(2), 4), Fraction(3, 5), DurationType::V_EIGHTH));
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 2)), "9:8[8 8 8 8 3:5[8 r8 r8]]");
+    EXPECT_EQ(rhythm(score->measureAtIdx(2)), "9:8[8 8 8 8 3:5[8 r8 r8]]");
 
     // the nested tuplet survives a save and reload
     ASSERT_TRUE(ScoreRW::saveScore(score, "addTuplet-nested.mscx"));
@@ -1233,7 +1223,7 @@ TEST_F(Engraving_TupletTests, addTupletNested)
     score = ScoreRW::readScore("addTuplet-nested.mscx", true);
     ASSERT_TRUE(score);
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 2)), "9:8[8 8 8 8 3:5[8 r8 r8]]");
+    EXPECT_EQ(rhythm(score->measureAtIdx(2)), "9:8[8 8 8 8 3:5[8 r8 r8]]");
     delete score;
 }
 
@@ -1241,15 +1231,16 @@ TEST_F(Engraving_TupletTests, addTupletKeepsSelection)
 {
     MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
     ASSERT_TRUE(score);
-    Measure* m1 = measureAt(score, 0);
+    Measure* m1 = score->measureAtIdx(0);
     Note* note = toChord(chordRestAt(m1, 7))->upNote();
     score->select(note);
     score->inputState().setDuration(DurationType::V_QUARTER);
 
-    // the caller decides what to select, e.g. note input calls selectNewTuplet()
+    // the caller decides what to select, e.g. addTupletAtInputPosition() selects where input continues
     Tuplet* tuplet = nullptr;
     score->transactionManager()->transaction(TranslatableString::untranslatable("Add tuplet"), [&](Transaction& tx) {
-        tuplet = score->addTuplet(tx, chordRestAt(m1, 0), Fraction(3, 2), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
+        tuplet = EditTuplet::addTuplet(tx, score, chordRestAt(m1, 0), Fraction(3, 2),
+                                       TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
     });
     ASSERT_TRUE(tuplet);
     EXPECT_EQ(rhythm(m1), "3:2[16 r16 r16] 8 8 8 8 8 8 8");
@@ -1278,8 +1269,8 @@ TEST_F(Engraving_TupletTests, addTupletKeepsTabString)
     score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving tuplet tests"), [&](Transaction& tx) {
         NoteInput::addFret(tx, score, 8);
     });
-    ASSERT_TRUE(addTuplet(chordRestAt(measureAt(score, 0), 0), Fraction(3, 2), DurationType::V_QUARTER));
-    const Chord* chord = toChord(chordRestAt(measureAt(score, 0), 0));
+    ASSERT_TRUE(addTuplet(chordRestAt(score->measureAtIdx(0), 0), Fraction(3, 2), DurationType::V_QUARTER));
+    const Chord* chord = toChord(chordRestAt(score->measureAtIdx(0), 0));
     ASSERT_TRUE(chord->tuplet());
     EXPECT_EQ(chord->upNote()->string(), 1);
     EXPECT_EQ(chord->upNote()->fret(), 8);
@@ -1316,7 +1307,7 @@ TEST_F(Engraving_TupletTests, addTuplets)
 {
     MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
     ASSERT_TRUE(score);
-    Measure* m1 = measureAt(score, 0);
+    Measure* m1 = score->measureAtIdx(0);
 
     // 3 eighths, selected from last to first: the tuplets come back in score order
     score->select(toChord(chordRestAt(m1, 5))->upNote(), SelectType::SINGLE);
@@ -1345,11 +1336,11 @@ TEST_F(Engraving_TupletTests, addTupletsKeepsRange)
 {
     MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
     ASSERT_TRUE(score);
-    Measure* m1 = measureAt(score, 0);
+    Measure* m1 = score->measureAtIdx(0);
 
     score->select(chordRestAt(m1, 0), SelectType::RANGE);
     score->select(chordRestAt(m1, 1), SelectType::RANGE);
-    ASSERT_EQ(score->getSelectedChordRests().size(), 2);
+    ASSERT_EQ(score->selection().chordRests().size(), 2);
     EXPECT_EQ(addTuplets(score, Fraction(3, 2)).size(), 2);
     EXPECT_TRUE(score->sanityCheck());
     EXPECT_EQ(rhythm(m1), "3:2[16 r16 r16] 3:2[16 r16 r16] 8 8 8 8 8 8");
@@ -1360,7 +1351,7 @@ TEST_F(Engraving_TupletTests, addTupletsKeepsRange)
     EXPECT_EQ(selection.tickEnd(), Fraction(1, 4));
     EXPECT_EQ(selection.staffStart(), 0);
     EXPECT_EQ(selection.staffEnd(), 1);
-    EXPECT_EQ(score->getSelectedChordRests().size(), 6);
+    EXPECT_EQ(score->selection().chordRests().size(), 6);
 
     delete score;
 }
@@ -1370,12 +1361,12 @@ TEST_F(Engraving_TupletTests, addTupletsRangeAcrossStaves)
     MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
     ASSERT_TRUE(score);
     addSecondStaff(score, /*linked*/ false);
-    Measure* m1 = measureAt(score, 0);
+    Measure* m1 = score->measureAtIdx(0);
 
     // the first 2 eighths of m1 and the measure rest below them
     score->selection().setRange(chordRestAt(m1, 0)->segment(), chordRestAt(m1, 2)->segment(), 0, 2);
     score->selection().updateSelectedElements();
-    ASSERT_EQ(score->getSelectedChordRests().size(), 3);
+    ASSERT_EQ(score->selection().chordRests().size(), 3);
     const std::vector<Tuplet*> tuplets = addTuplets(score, Fraction(3, 2));
     EXPECT_TRUE(score->sanityCheck());
 
@@ -1398,18 +1389,45 @@ TEST_F(Engraving_TupletTests, addTupletsRangeAcrossStaves)
     delete score;
 }
 
+TEST_F(Engraving_TupletTests, addTupletsTooShort)
+{
+    MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
+    ASSERT_TRUE(score);
+    Measure* m1 = score->measureAtIdx(0);
+
+    score->startCmd(TranslatableString::untranslatable("Engraving tuplet tests"));
+    score->changeCRlen(chordRestAt(m1, 1), TDuration(DurationType::V_1024TH));
+    score->endCmd();
+    const std::string rhythmBefore = rhythm(m1);
+
+    // a 1024th can't be divided, so nothing is, not even the eighth selected with it
+    score->select(chordRestAt(m1, 0), SelectType::SINGLE);
+    score->select(chordRestAt(m1, 1), SelectType::ADD);
+    std::vector<Tuplet*> tuplets;
+    const muse::Ret ret
+        = score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving tuplet tests"), [&](Transaction& tx) {
+        tuplets = EditTuplet::addTuplets(tx, score, Fraction(3, 2), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET,
+                                         /*autoBaseLen*/ true);
+    });
+    EXPECT_TRUE(tuplets.empty());
+    EXPECT_EQ(editErrorFromRet(ret), EditError::TUPLET_NOTE_VALUE_TOO_SHORT);
+    EXPECT_EQ(rhythm(m1), rhythmBefore);
+
+    delete score;
+}
+
 TEST_F(Engraving_TupletTests, addTupletsLinkedStaff)
 {
     MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
     ASSERT_TRUE(score);
     addSecondStaff(score, /*linked*/ true);
-    Measure* m1 = measureAt(score, 0);
+    Measure* m1 = score->measureAtIdx(0);
 
     // the first eighth of m1 on both staves: one tuplet, which the linked staff gets too
     Segment* first = m1->first(SegmentType::ChordRest);
     score->select(first->cr(0), SelectType::RANGE);
     score->select(first->cr(VOICES), SelectType::RANGE);
-    ASSERT_EQ(score->getSelectedChordRests().size(), 2);
+    ASSERT_EQ(score->selection().chordRests().size(), 2);
     EXPECT_EQ(addTuplets(score, Fraction(3, 2)).size(), 1);
     EXPECT_TRUE(score->sanityCheck());
     EXPECT_EQ(rhythm(m1), "3:2[16 r16 r16] 8 8 8 8 8 8 8");
@@ -1433,15 +1451,15 @@ TEST_F(Engraving_TupletTests, canAddTuplet)
     const TDuration eighth(DurationType::V_EIGHTH);
 
     // fits exactly up to the barline
-    EXPECT_TRUE(score->canAddTuplet(chordRestAt(measureAt(score, 3), 3), Fraction(3, 5), eighth));
+    EXPECT_TRUE(EditTuplet::canAddTuplet(chordRestAt(score->measureAtIdx(3), 3), Fraction(3, 5), eighth));
     // would cross the barline
-    EXPECT_FALSE(score->canAddTuplet(chordRestAt(measureAt(score, 3), 4), Fraction(3, 5), eighth));
+    EXPECT_FALSE(EditTuplet::canAddTuplet(chordRestAt(score->measureAtIdx(3), 4), Fraction(3, 5), eighth));
     // fits exactly up to the end of the parent tuplet
-    EXPECT_TRUE(score->canAddTuplet(chordRestAt(measureAt(score, 2), 4), Fraction(3, 5), eighth));
+    EXPECT_TRUE(EditTuplet::canAddTuplet(chordRestAt(score->measureAtIdx(2), 4), Fraction(3, 5), eighth));
     // would cross the end of the parent tuplet
-    EXPECT_FALSE(score->canAddTuplet(chordRestAt(measureAt(score, 2), 5), Fraction(3, 5), eighth));
+    EXPECT_FALSE(EditTuplet::canAddTuplet(chordRestAt(score->measureAtIdx(2), 5), Fraction(3, 5), eighth));
     // invalid ratio
-    EXPECT_FALSE(score->canAddTuplet(chordRestAt(measureAt(score, 0), 0), Fraction(0, 5), eighth));
+    EXPECT_FALSE(EditTuplet::canAddTuplet(chordRestAt(score->measureAtIdx(0), 0), Fraction(0, 5), eighth));
 
     delete score;
 }
@@ -1452,19 +1470,19 @@ TEST_F(Engraving_TupletTests, canAddTupletInEmptyVoice)
     ASSERT_TRUE(score);
 
     // halfway through m1, where voice 2 is empty
-    const Segment* segment = chordRestAt(measureAt(score, 0), 4)->segment();
+    const Segment* segment = chordRestAt(score->measureAtIdx(0), 4)->segment();
     ASSERT_FALSE(segment->cr(1));
 
     // fits exactly up to the barline
-    EXPECT_TRUE(score->canAddTuplet(segment, 1, Fraction(3, 2), DurationType::V_QUARTER));
+    EXPECT_TRUE(EditTuplet::canAddTuplet(segment, 1, Fraction(3, 2), DurationType::V_QUARTER));
     // would cross the barline
-    EXPECT_FALSE(score->canAddTuplet(segment, 1, Fraction(3, 2), DurationType::V_HALF));
+    EXPECT_FALSE(EditTuplet::canAddTuplet(segment, 1, Fraction(3, 2), DurationType::V_HALF));
     // with a chord/rest in the track, the same as for that chord/rest: would cross the barline
-    EXPECT_FALSE(score->canAddTuplet(chordRestAt(measureAt(score, 3), 4)->segment(), 0, Fraction(3, 5), DurationType::V_EIGHTH));
+    EXPECT_FALSE(EditTuplet::canAddTuplet(chordRestAt(score->measureAtIdx(3), 4)->segment(), 0, Fraction(3, 5), DurationType::V_EIGHTH));
     // invalid ratio
-    EXPECT_FALSE(score->canAddTuplet(segment, 1, Fraction(0, 2), DurationType::V_QUARTER));
+    EXPECT_FALSE(EditTuplet::canAddTuplet(segment, 1, Fraction(0, 2), DurationType::V_QUARTER));
     // no track
-    EXPECT_FALSE(score->canAddTuplet(segment, muse::nidx, Fraction(3, 2), DurationType::V_QUARTER));
+    EXPECT_FALSE(EditTuplet::canAddTuplet(segment, muse::nidx, Fraction(3, 2), DurationType::V_QUARTER));
 
     delete score;
 }
@@ -1480,15 +1498,15 @@ TEST_F(Engraving_TupletTests, canAddTupletInEmptyVoiceDotted)
     doubleDottedEighth.setDots(2);
 
     // halfway through m1, where voice 2 is empty
-    const Segment* segment = chordRestAt(measureAt(score, 0), 4)->segment();
+    const Segment* segment = chordRestAt(score->measureAtIdx(0), 4)->segment();
     // 3 dotted eighths in the time of 2: 3/8 fits
-    EXPECT_TRUE(score->canAddTuplet(segment, 1, Fraction(3, 2), dottedEighth));
+    EXPECT_TRUE(EditTuplet::canAddTuplet(segment, 1, Fraction(3, 2), dottedEighth));
     // 2 dotted eighths in the time of 3: 9/16 would cross the barline
-    EXPECT_FALSE(score->canAddTuplet(segment, 1, Fraction(2, 3), dottedEighth));
+    EXPECT_FALSE(EditTuplet::canAddTuplet(segment, 1, Fraction(2, 3), dottedEighth));
     // 3 double-dotted eighths in the time of 2: 7/16 fits
-    EXPECT_TRUE(score->canAddTuplet(segment, 1, Fraction(3, 2), doubleDottedEighth));
+    EXPECT_TRUE(EditTuplet::canAddTuplet(segment, 1, Fraction(3, 2), doubleDottedEighth));
     // 2 double-dotted eighths in the time of 3: 21/32 would cross the barline
-    EXPECT_FALSE(score->canAddTuplet(segment, 1, Fraction(2, 3), doubleDottedEighth));
+    EXPECT_FALSE(EditTuplet::canAddTuplet(segment, 1, Fraction(2, 3), doubleDottedEighth));
 
     delete score;
 }
@@ -1497,7 +1515,7 @@ TEST_F(Engraving_TupletTests, canAddTupletInsideLongerChordRest)
 {
     MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
     ASSERT_TRUE(score);
-    Measure* m1 = measureAt(score, 0);
+    Measure* m1 = score->measureAtIdx(0);
 
     // voice 2 of m1: 3 quarter rests in the time of 2 over the first half
     Segment* first = m1->first(SegmentType::ChordRest);
@@ -1513,9 +1531,9 @@ TEST_F(Engraving_TupletTests, canAddTupletInsideLongerChordRest)
     ASSERT_FALSE(segment->cr(1));
 
     // 3 eighths in the time of 2 fit in the tuplet
-    EXPECT_TRUE(score->canAddTuplet(segment, 1, Fraction(3, 2), DurationType::V_EIGHTH));
+    EXPECT_TRUE(EditTuplet::canAddTuplet(segment, 1, Fraction(3, 2), DurationType::V_EIGHTH));
     // 4 quarters in the time of 3 would cross the end of the tuplet, though not the barline
-    EXPECT_FALSE(score->canAddTuplet(segment, 1, Fraction(4, 3), DurationType::V_QUARTER));
+    EXPECT_FALSE(EditTuplet::canAddTuplet(segment, 1, Fraction(4, 3), DurationType::V_QUARTER));
 
     delete score;
 }
@@ -1528,11 +1546,11 @@ TEST_F(Engraving_TupletTests, tupletEndTick)
     const TDuration eighth(DurationType::V_EIGHTH);
 
     // 3 eighths in the time of 2, from the start of m1
-    EXPECT_EQ(score->tupletEndTick(chordRestAt(measureAt(score, 0), 0), Fraction(3, 2), eighth), Fraction(1, 4));
+    EXPECT_EQ(EditTuplet::tupletEndTick(chordRestAt(score->measureAtIdx(0), 0), Fraction(3, 2), eighth), Fraction(1, 4));
     // 3 eighths in the time of 5, from halfway through m1: it ends after the barline
-    EXPECT_EQ(score->tupletEndTick(chordRestAt(measureAt(score, 0), 4), Fraction(3, 5), eighth), Fraction(9, 8));
+    EXPECT_EQ(EditTuplet::tupletEndTick(chordRestAt(score->measureAtIdx(0), 4), Fraction(3, 5), eighth), Fraction(9, 8));
     // 3 eighths in the time of 5 in the 9:8 tuplet of m3: it ends with the 9:8 tuplet
-    EXPECT_EQ(score->tupletEndTick(chordRestAt(measureAt(score, 2), 4), Fraction(3, 5), eighth), measureAt(score, 2)->endTick());
+    EXPECT_EQ(EditTuplet::tupletEndTick(chordRestAt(score->measureAtIdx(2), 4), Fraction(3, 5), eighth), score->measureAtIdx(2)->endTick());
 
     delete score;
 }
@@ -1548,37 +1566,45 @@ TEST_F(Engraving_TupletTests, tupletEndTickDotted)
     doubleDottedEighth.setDots(2);
 
     // from the start of m1
-    ChordRest* first = chordRestAt(measureAt(score, 0), 0);
+    ChordRest* first = chordRestAt(score->measureAtIdx(0), 0);
     // 2 dotted eighths in the time of 3: 9/16
-    EXPECT_EQ(score->tupletEndTick(first, Fraction(2, 3), dottedEighth), Fraction(9, 16));
+    EXPECT_EQ(EditTuplet::tupletEndTick(first, Fraction(2, 3), dottedEighth), Fraction(9, 16));
     // 2 double-dotted eighths in the time of 3: 21/32
-    EXPECT_EQ(score->tupletEndTick(first, Fraction(2, 3), doubleDottedEighth), Fraction(21, 32));
+    EXPECT_EQ(EditTuplet::tupletEndTick(first, Fraction(2, 3), doubleDottedEighth), Fraction(21, 32));
 
     delete score;
 }
 
-// Checks and adds tuplets that use the selected durations as the subdivision, as the tuplet commands do
-static std::vector<Tuplet*> addTupletsWithSelectedDurations(Score* score, const Fraction& ratio)
+// Adds tuplets that use the selected durations as the subdivision, as the tuplet commands do
+static std::vector<Tuplet*> addTupletsWithSelectedDurations(Score* score, const Fraction& ratio, muse::Ret* ret = nullptr)
 {
-    if (!EditTuplet::checkAddTupletsWithSelectedDurations(score, ratio)) {
-        return {};
-    }
-
     std::vector<Tuplet*> tuplets;
-    const muse::Ret ret
+    const muse::Ret result
         = score->transactionManager()->transaction(TranslatableString::untranslatable("Engraving tuplet tests"), [&](Transaction& tx) {
         tuplets = EditTuplet::addTuplets(tx, score, ratio, TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET,
                                          /*autoBaseLen*/ true, TupletSelectedDuration::SUBDIVISION);
     });
-    EXPECT_TRUE(ret);
+    if (ret) {
+        *ret = result;
+    } else {
+        EXPECT_TRUE(result);
+    }
     return tuplets;
+}
+
+// The error addTupletsWithSelectedDurations() fails with, checking that it changes nothing
+static std::optional<EditError> addTupletsWithSelectedDurationsError(Score* score, const Fraction& ratio)
+{
+    muse::Ret ret;
+    EXPECT_TRUE(addTupletsWithSelectedDurations(score, ratio, &ret).empty());
+    return editErrorFromRet(ret);
 }
 
 TEST_F(Engraving_TupletTests, addTupletsWithSelectedDurations)
 {
     MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
     ASSERT_TRUE(score);
-    Measure* m1 = measureAt(score, 0);
+    Measure* m1 = score->measureAtIdx(0);
 
     // the first 3 eighths of m1: the first tuplet replaces the second eighth, so it gets no tuplet of its own
     score->select(chordRestAt(m1, 0), SelectType::SINGLE);
@@ -1602,7 +1628,7 @@ TEST_F(Engraving_TupletTests, addTupletsWithSelectedDurationsInRange)
 {
     MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
     ASSERT_TRUE(score);
-    Measure* m1 = measureAt(score, 0);
+    Measure* m1 = score->measureAtIdx(0);
 
     // a range of 1 eighth
     score->select(chordRestAt(m1, 0), SelectType::RANGE);
@@ -1643,13 +1669,11 @@ TEST_F(Engraving_TupletTests, addTupletsWithSelectedDurationsNoSpace)
 {
     MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
     ASSERT_TRUE(score);
-    Measure* m1 = measureAt(score, 0);
+    Measure* m1 = score->measureAtIdx(0);
 
     // the last eighth's tuplet would cross the barline: nothing fits
     score->select(chordRestAt(m1, 7), SelectType::SINGLE);
-    EXPECT_EQ(editErrorFromRet(EditTuplet::checkAddTupletsWithSelectedDurations(score, Fraction(3, 2))),
-              EditError::NO_SPACE_FOR_TUPLET);
-    EXPECT_TRUE(addTupletsWithSelectedDurations(score, Fraction(3, 2)).empty());
+    EXPECT_EQ(addTupletsWithSelectedDurationsError(score, Fraction(3, 2)), EditError::NO_SPACE_FOR_TUPLET);
     EXPECT_EQ(rhythm(m1), "8 8 8 8 8 8 8 8");
 
     // the first one fits, the last one is left out
@@ -1661,11 +1685,9 @@ TEST_F(Engraving_TupletTests, addTupletsWithSelectedDurationsNoSpace)
     score->undoRedo(true, nullptr);
 
     // would cross the end of the 9:8 tuplet of m3
-    Measure* m3 = measureAt(score, 2);
+    Measure* m3 = score->measureAtIdx(2);
     score->select(chordRestAt(m3, 8), SelectType::SINGLE);
-    EXPECT_EQ(editErrorFromRet(EditTuplet::checkAddTupletsWithSelectedDurations(score, Fraction(3, 2))),
-              EditError::NO_SPACE_FOR_TUPLET);
-    EXPECT_TRUE(addTupletsWithSelectedDurations(score, Fraction(3, 2)).empty());
+    EXPECT_EQ(addTupletsWithSelectedDurationsError(score, Fraction(3, 2)), EditError::NO_SPACE_FOR_TUPLET);
 
     delete score;
 }
@@ -1674,7 +1696,7 @@ TEST_F(Engraving_TupletTests, addTupletsWithSelectedDurationsInRangeNoSpace)
 {
     MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
     ASSERT_TRUE(score);
-    Measure* m1 = measureAt(score, 0);
+    Measure* m1 = score->measureAtIdx(0);
 
     TDuration dottedHalf(DurationType::V_HALF);
     dottedHalf.setDots(1);
@@ -1700,9 +1722,7 @@ TEST_F(Engraving_TupletTests, addTupletsWithSelectedDurationsInRangeNoSpace)
     ASSERT_EQ(rhythm(m1), "2. 4");
     score->select(chordRestAt(m1, 0), SelectType::RANGE);
     score->select(chordRestAt(m1, 1), SelectType::RANGE);
-    EXPECT_EQ(editErrorFromRet(EditTuplet::checkAddTupletsWithSelectedDurations(score, Fraction(3, 2))),
-              EditError::NO_SPACE_FOR_TUPLET);
-    EXPECT_TRUE(addTupletsWithSelectedDurations(score, Fraction(3, 2)).empty());
+    EXPECT_EQ(addTupletsWithSelectedDurationsError(score, Fraction(3, 2)), EditError::NO_SPACE_FOR_TUPLET);
     EXPECT_EQ(rhythm(m1), "2. 4");
 
     delete score;
@@ -1713,11 +1733,11 @@ TEST_F(Engraving_TupletTests, addTupletsWithSelectedDurationsRangeAcrossStaves)
     MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
     ASSERT_TRUE(score);
     addSecondStaff(score, /*linked*/ false);
-    Measure* m1 = measureAt(score, 0);
+    Measure* m1 = score->measureAtIdx(0);
 
     // m1 on both staves: the eighths of the first staff get a tuplet on every other eighth, and the measure rest of the
     // second staff is left as it is
-    score->selection().setRange(chordRestAt(m1, 0)->segment(), chordRestAt(measureAt(score, 1), 0)->segment(), 0, 2);
+    score->selection().setRange(chordRestAt(m1, 0)->segment(), chordRestAt(score->measureAtIdx(1), 0)->segment(), 0, 2);
     score->selection().updateSelectedElements();
     const std::vector<Tuplet*> tuplets = addTupletsWithSelectedDurations(score, Fraction(3, 2));
     EXPECT_TRUE(score->sanityCheck());
@@ -1736,27 +1756,23 @@ TEST_F(Engraving_TupletTests, addTupletsWithSelectedDurationsMeasureRest)
 {
     MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "empty.mscx");
     ASSERT_TRUE(score);
-    Measure* m1 = measureAt(score, 0);
+    Measure* m1 = score->measureAtIdx(0);
 
     // a measure rest has no duration to use as the subdivision, so it gets no tuplet, alone or in a range
     score->select(chordRestAt(m1, 0), SelectType::SINGLE);
-    EXPECT_EQ(editErrorFromRet(EditTuplet::checkAddTupletsWithSelectedDurations(score, Fraction(3, 2))),
-              EditError::NO_SPACE_FOR_TUPLET);
-    EXPECT_TRUE(addTupletsWithSelectedDurations(score, Fraction(3, 2)).empty());
+    EXPECT_EQ(addTupletsWithSelectedDurationsError(score, Fraction(3, 2)), EditError::NO_SPACE_FOR_TUPLET);
 
     score->select(chordRestAt(m1, 0), SelectType::RANGE);
-    score->select(chordRestAt(measureAt(score, 1), 0), SelectType::RANGE);
-    EXPECT_EQ(editErrorFromRet(EditTuplet::checkAddTupletsWithSelectedDurations(score, Fraction(3, 2))),
-              EditError::NO_SPACE_FOR_TUPLET);
-    EXPECT_TRUE(addTupletsWithSelectedDurations(score, Fraction(3, 2)).empty());
+    score->select(chordRestAt(score->measureAtIdx(1), 0), SelectType::RANGE);
+    EXPECT_EQ(addTupletsWithSelectedDurationsError(score, Fraction(3, 2)), EditError::NO_SPACE_FOR_TUPLET);
     EXPECT_EQ(rhythm(m1), "R");
-    EXPECT_EQ(rhythm(measureAt(score, 1)), "R");
+    EXPECT_EQ(rhythm(score->measureAtIdx(1)), "R");
 
     // with the selected duration as the tuplet length, each is divided
     EXPECT_EQ(addTuplets(score, Fraction(3, 2)).size(), 2);
     EXPECT_TRUE(score->sanityCheck());
     EXPECT_EQ(rhythm(m1), "3:2[r2 r2 r2]");
-    EXPECT_EQ(rhythm(measureAt(score, 1)), "3:2[r2 r2 r2]");
+    EXPECT_EQ(rhythm(score->measureAtIdx(1)), "3:2[r2 r2 r2]");
 
     delete score;
 }
@@ -1766,13 +1782,13 @@ TEST_F(Engraving_TupletTests, addTupletsWithSelectedDurationsLinkedStaff)
     MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
     ASSERT_TRUE(score);
     addSecondStaff(score, /*linked*/ true);
-    Measure* m1 = measureAt(score, 0);
+    Measure* m1 = score->measureAtIdx(0);
 
     // the first eighth of m1 on both staves: the tuplet on the first staff replaces the linked one
     Segment* first = m1->first(SegmentType::ChordRest);
     score->select(first->cr(0), SelectType::RANGE);
     score->select(first->cr(VOICES), SelectType::RANGE);
-    ASSERT_EQ(score->getSelectedChordRests().size(), 2);
+    ASSERT_EQ(score->selection().chordRests().size(), 2);
     EXPECT_EQ(addTupletsWithSelectedDurations(score, Fraction(3, 2)).size(), 1);
     EXPECT_TRUE(score->sanityCheck());
     EXPECT_EQ(rhythm(m1), "3:2[8 r8 r8] 8 8 8 8 8 8");
@@ -1790,7 +1806,7 @@ TEST_F(Engraving_TupletTests, addTupletsWithSelectedDurationsDotted)
 {
     MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
     ASSERT_TRUE(score);
-    Measure* m1 = measureAt(score, 0);
+    Measure* m1 = score->measureAtIdx(0);
 
     TDuration dottedQuarter(DurationType::V_QUARTER);
     dottedQuarter.setDots(1);
@@ -1812,9 +1828,7 @@ TEST_F(Engraving_TupletTests, addTupletsWithSelectedDurationsDotted)
 
     // 2 dotted quarters in the time of 3: 9/8 would cross the barline
     score->select(chordRestAt(m1, 0), SelectType::SINGLE);
-    EXPECT_EQ(editErrorFromRet(EditTuplet::checkAddTupletsWithSelectedDurations(score, Fraction(2, 3))),
-              EditError::NO_SPACE_FOR_TUPLET);
-    EXPECT_TRUE(addTupletsWithSelectedDurations(score, Fraction(2, 3)).empty());
+    EXPECT_EQ(addTupletsWithSelectedDurationsError(score, Fraction(2, 3)), EditError::NO_SPACE_FOR_TUPLET);
 
     delete score;
 }
@@ -1823,7 +1837,7 @@ TEST_F(Engraving_TupletTests, addTupletsWithSelectedDurationsDoubleDotted)
 {
     MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
     ASSERT_TRUE(score);
-    Measure* m2 = measureAt(score, 1);
+    Measure* m2 = score->measureAtIdx(1);
 
     TDuration doubleDottedQuarter(DurationType::V_QUARTER);
     doubleDottedQuarter.setDots(2);
@@ -1844,9 +1858,7 @@ TEST_F(Engraving_TupletTests, addTupletsWithSelectedDurationsDoubleDotted)
 
     // 2 double-dotted quarters in the time of 3: 21/16 would cross the barline
     score->select(chordRestAt(m2, 0), SelectType::SINGLE);
-    EXPECT_EQ(editErrorFromRet(EditTuplet::checkAddTupletsWithSelectedDurations(score, Fraction(2, 3))),
-              EditError::NO_SPACE_FOR_TUPLET);
-    EXPECT_TRUE(addTupletsWithSelectedDurations(score, Fraction(2, 3)).empty());
+    EXPECT_EQ(addTupletsWithSelectedDurationsError(score, Fraction(2, 3)), EditError::NO_SPACE_FOR_TUPLET);
 
     delete score;
 }
@@ -1953,7 +1965,8 @@ TEST_F(Engraving_TupletTests, removeTimeMovesLaterTuplets)
         return s ? toChordRest(s->element(0)) : nullptr;
     };
     score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction& tx) {
-        score->addTuplet(tx, crAt(Fraction(1, 4)), Fraction(3, 2), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
+        EditTuplet::addTuplet(tx, score, crAt(Fraction(1, 4)), Fraction(3, 2), TupletNumberType::SHOW_NUMBER,
+                              TupletBracketType::AUTO_BRACKET);
     });
     Tuplet* tuplet = crAt(Fraction(1, 4))->tuplet();
     ASSERT_TRUE(tuplet);
@@ -1973,8 +1986,8 @@ TEST_F(Engraving_TupletTests, removeTimeMovesLaterTuplets)
     EXPECT_EQ(tuplet->tick(), Fraction(0, 1));
 
     // deleting the triplet leaves a rest in its place
-    score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction&) {
-        score->cmdDeleteTuplet(tuplet, true);
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction& tx) {
+        EditTuplet::deleteTuplet(tx, score, tuplet, true);
     });
     EXPECT_TRUE(score->sanityCheck());
     EXPECT_EQ(rhythm(m1), "r4 4 4");
@@ -2006,7 +2019,8 @@ TEST_F(Engraving_TupletTests, removeInsertedTimeMovesNestedTupletsBack)
     };
     for (int i = 0; i < 2; ++i) {
         score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction& tx) {
-            score->addTuplet(tx, crAt(Fraction(1, 4)), Fraction(3, 2), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
+            EditTuplet::addTuplet(tx, score, crAt(Fraction(1, 4)), Fraction(3, 2), TupletNumberType::SHOW_NUMBER,
+                                  TupletBracketType::AUTO_BRACKET);
         });
     }
     ASSERT_EQ(rhythm(m1), "4 3:2[ 3:2[8 r8 r8] r4 r4] 4");
@@ -2036,8 +2050,8 @@ TEST_F(Engraving_TupletTests, removeInsertedTimeMovesNestedTupletsBack)
     EXPECT_EQ(inner->tick(), Fraction(1, 4));
 
     // deleting the outer triplet leaves a rest in its place
-    score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction&) {
-        score->cmdDeleteTuplet(outer, true);
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction& tx) {
+        EditTuplet::deleteTuplet(tx, score, outer, true);
     });
     EXPECT_TRUE(score->sanityCheck());
     EXPECT_EQ(rhythm(m1), "4 r4 r4 4");
@@ -2358,13 +2372,89 @@ TEST_F(Engraving_TupletTests, addTuplet_RatioNotPossible_ReportsTheError)
     Tuplet* tuplet = nullptr;
     const muse::Ret ret = score->transactionManager()->transaction(
         TranslatableString::untranslatable("Tuplet tests"), [&](Transaction& tx) {
-        tuplet = score->addTuplet(tx, quarter, Fraction(7, 3), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
+        tuplet = EditTuplet::addTuplet(tx, score, quarter, Fraction(7, 3), TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
     });
 
     //! [THEN] ...there is no tuplet, and the error tells why
     EXPECT_FALSE(tuplet);
     EXPECT_EQ(editErrorFromRet(ret), EditError::TUPLET_RATIO_NOT_POSSIBLE);
     EXPECT_EQ(rhythm(m1), "4 4 4 4");
+
+    delete score;
+}
+
+// Halves cr and the rests this leaves, up to a 1024th that ends where cr ended
+static ChordRest* shortenToLast1024th(ChordRest* cr)
+{
+    Score* score = cr->score();
+    const Fraction endTick = cr->endTick();
+    score->transactionManager()->transaction(TranslatableString::untranslatable("Tuplet tests"), [&](Transaction&) {
+        while (cr->durationType() != TDuration(DurationType::V_1024TH)) {
+            score->changeCRlen(cr, cr->ticks() / 2);
+            cr = score->tick2segment(cr->endTick(), false, SegmentType::ChordRest)->cr(cr->track());
+        }
+    });
+    EXPECT_EQ(cr->endTick(), endTick);
+    return cr;
+}
+
+// Re-pitch input at cr, with a quarter chosen: adding a triplet fails and changes nothing
+static void checkNoSpaceForInputTuplet(MasterScore* score, ChordRest* cr)
+{
+    EngravingItem* selected = cr->isChord() ? static_cast<EngravingItem*>(toChord(cr)->upNote()) : cr;
+    score->select(selected);
+    InputState& is = score->inputState();
+    is.setNoteEntryMode(true);
+    is.setNoteEntryMethod(NoteEntryMethod::REPITCH);
+    is.setTrack(cr->track());
+    is.setSegment(cr->segment());
+    is.setDuration(DurationType::V_QUARTER);
+
+    Measure* measure = cr->measure();
+    const std::string rhythmBefore = rhythm(measure);
+    const std::string nextRhythmBefore = rhythm(measure->nextMeasure());
+
+    Tuplet* tuplet = nullptr;
+    const muse::Ret ret = score->transactionManager()->transaction(
+        TranslatableString::untranslatable("Tuplet tests"), [&](Transaction& tx) {
+        tuplet = EditTuplet::addTupletAtInputPosition(tx, score, Fraction(3, 2), TupletNumberType::SHOW_NUMBER,
+                                                      TupletBracketType::AUTO_BRACKET, /*autoBaseLen*/ true);
+    });
+
+    EXPECT_FALSE(tuplet);
+    EXPECT_EQ(editErrorFromRet(ret), EditError::NO_SPACE_FOR_TUPLET);
+    EXPECT_EQ(rhythm(measure), rhythmBefore);
+    EXPECT_EQ(rhythm(measure->nextMeasure()), nextRhythmBefore);
+    EXPECT_EQ(score->selection().element(), selected);
+    EXPECT_TRUE(score->sanityCheck());
+}
+
+TEST_F(Engraving_TupletTests, addTupletAtInputPosition_NoSpaceBeforeBarline_ReportsTheError)
+{
+    //! [GIVEN] An eighth right before a barline: a quarter there would continue in the next measure
+    MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
+    ASSERT_TRUE(score);
+    ChordRest* lastEighth = chordRestAt(score->firstMeasure(), 7);
+
+    checkNoSpaceForInputTuplet(score, lastEighth);
+    //! [GIVEN] The same with a 1024th
+    checkNoSpaceForInputTuplet(score, shortenToLast1024th(lastEighth));
+
+    delete score;
+}
+
+TEST_F(Engraving_TupletTests, addTupletAtInputPosition_NoSpaceInTuplet_ReportsTheError)
+{
+    //! [GIVEN] The last note of a tuplet: a quarter doesn't fit there
+    MasterScore* score = ScoreRW::readScore(TUPLET_DATA_DIR + "addTuplet.mscx");
+    ASSERT_TRUE(score);
+    ChordRest* lastInTuplet = chordRestAt(score->measureAtIdx(2), 8);
+    ASSERT_TRUE(lastInTuplet->tuplet());
+    ASSERT_LT(lastInTuplet->ticks(), Fraction(1, 4));
+
+    checkNoSpaceForInputTuplet(score, lastInTuplet);
+    //! [GIVEN] The same with a 1024th
+    checkNoSpaceForInputTuplet(score, shortenToLast1024th(lastInTuplet));
 
     delete score;
 }
@@ -2380,8 +2470,8 @@ TEST_F(Engraving_TupletTests, addTuplet_NoSpace_ReportsTheError)
     Tuplet* tuplet = nullptr;
     const muse::Ret ret = score->transactionManager()->transaction(
         TranslatableString::untranslatable("Tuplet tests"), [&](Transaction& tx) {
-        tuplet = score->addTuplet(tx, lastQuarter, Fraction(3, 2), TDuration(DurationType::V_QUARTER),
-                                  TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
+        tuplet = EditTuplet::addTuplet(tx, score, lastQuarter, Fraction(3, 2), TDuration(DurationType::V_QUARTER),
+                                       TupletNumberType::SHOW_NUMBER, TupletBracketType::AUTO_BRACKET);
     });
 
     //! [THEN] ...there is no tuplet, and the error tells why
@@ -2456,20 +2546,20 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteValue)
         setPendingTriplet(score, true);
         pressDuration(score, DurationType::V_EIGHTH);
         EXPECT_TRUE(score->sanityCheck());
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[8 r8 r8] r4 r2");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[8 r8 r8] r4 r2");
         EXPECT_FALSE(is.pendingTuplet());
         EXPECT_EQ(is.tick(), Fraction(1, 12));
         EXPECT_EQ(is.duration().type(), DurationType::V_EIGHTH);
 
         pressDuration(score, DurationType::V_EIGHTH);
         pressDuration(score, DurationType::V_EIGHTH);
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[8 8 8] r4 r2");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[8 8 8] r4 r2");
 
         // undoing the first note takes the tuplet away too, and the tuplet waits again
         score->undoRedo(true, nullptr);
         score->undoRedo(true, nullptr);
         score->undoRedo(true, nullptr);
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "R");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "R");
         EXPECT_TRUE(is.pendingTupletHere());
 
         delete score;
@@ -2492,14 +2582,14 @@ TEST_F(Engraving_TupletTests, pendingTupletUndoAfterEscape)
         for (int i = 0; i < 3; ++i) {
             score->undoRedo(true, nullptr);
         }
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "R");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "R");
         EXPECT_FALSE(is.pendingTuplet());
 
         // a tuplet that waits after Escape comes back
         setPendingTriplet(score, true);
         pressDuration(score, DurationType::V_EIGHTH);
         score->undoRedo(true, nullptr);
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "R");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "R");
         EXPECT_TRUE(is.pendingTupletHere());
 
         delete score;
@@ -2523,9 +2613,9 @@ TEST_F(Engraving_TupletTests, pendingTupletUndoAfterCancelAndRedo)
 
         // after a redo, undo brings the wait back
         score->undoRedo(false, nullptr);
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[8 r8 r8] r4 r2");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[8 r8 r8] r4 r2");
         score->undoRedo(true, nullptr);
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "R");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "R");
         EXPECT_TRUE(is.pendingTupletHere());
 
         // but not after Escape
@@ -2533,7 +2623,7 @@ TEST_F(Engraving_TupletTests, pendingTupletUndoAfterCancelAndRedo)
         is.setPendingTuplet(std::nullopt);
         score->undoRedo(false, nullptr);
         score->undoRedo(true, nullptr);
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "R");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "R");
         EXPECT_FALSE(is.pendingTuplet());
 
         delete score;
@@ -2582,7 +2672,7 @@ TEST_F(Engraving_TupletTests, pendingTupletRatios)
             setPendingTuplet(score, c.ratio, c.durationAsSubdivision);
             pressDuration(score, c.duration);
             EXPECT_TRUE(score->sanityCheck());
-            EXPECT_EQ(rhythm(measureAt(score, 0)), c.expected);
+            EXPECT_EQ(rhythm(score->measureAtIdx(0)), c.expected);
             EXPECT_FALSE(is.pendingTuplet());
             EXPECT_EQ(is.duration().type(), c.inputDuration);
             EXPECT_EQ(is.duration().dots(), 0);
@@ -2603,14 +2693,14 @@ TEST_F(Engraving_TupletTests, pendingTupletRest)
         is.setRest(true);
         pressDuration(score, DurationType::V_EIGHTH);
         EXPECT_TRUE(score->sanityCheck());
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[r8 r8 r8] r4 r2");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[r8 r8 r8] r4 r2");
         EXPECT_FALSE(is.pendingTuplet());
         EXPECT_EQ(is.tick(), Fraction(1, 12));
 
         // notes after the rest go into the tuplet
         is.setRest(false);
         pressDuration(score, DurationType::V_EIGHTH);
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[r8 8 r8] r4 r2");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[r8 8 r8] r4 r2");
 
         delete score;
     }
@@ -2627,10 +2717,10 @@ TEST_F(Engraving_TupletTests, pendingTupletMixedDurations)
         pressDuration(score, DurationType::V_EIGHTH);
         pressDuration(score, DurationType::V_QUARTER);
         EXPECT_TRUE(score->sanityCheck());
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[8 4] r4 r2");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[8 4] r4 r2");
         pressDuration(score, DurationType::V_EIGHTH);
         EXPECT_TRUE(score->sanityCheck());
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[8 4] 8 r8 r2");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[8 4] 8 r8 r2");
 
         delete score;
     }
@@ -2648,21 +2738,21 @@ TEST_F(Engraving_TupletTests, pendingTupletDoesNotFit)
         pressDuration(score, DurationType::V_QUARTER);
         setPendingTriplet(score, true);
         EXPECT_EQ(editErrorFromRet(pressDuration(score, DurationType::V_QUARTER)), EditError::NO_SPACE_FOR_TUPLET);
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "2 4 r4");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "2 4 r4");
         EXPECT_TRUE(is.pendingTupletHere());
         EXPECT_EQ(is.duration().type(), DurationType::V_QUARTER);
 
         // a rest neither
         is.setRest(true);
         pressDuration(score, DurationType::V_QUARTER);
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "2 4 r4");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "2 4 r4");
         EXPECT_TRUE(is.pendingTupletHere());
         is.setRest(false);
 
         // an eighth triplet fits
         pressDuration(score, DurationType::V_EIGHTH);
         EXPECT_TRUE(score->sanityCheck());
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "2 4 3:2[8 r8 r8]");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "2 4 3:2[8 r8 r8]");
 
         delete score;
     }
@@ -2681,19 +2771,19 @@ TEST_F(Engraving_TupletTests, pendingTupletCannotDivide)
         pending.autoBaseLen = false;
         is.setPendingTuplet(pending);
         EXPECT_EQ(editErrorFromRet(pressDuration(score, DurationType::V_QUARTER)), EditError::TUPLET_RATIO_NOT_POSSIBLE);
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "R");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "R");
         EXPECT_TRUE(is.pendingTupletHere());
 
         // the same for a click
         EXPECT_EQ(editErrorFromRet(clickNote(score, Fraction(0, 1), 1)), EditError::TUPLET_RATIO_NOT_POSSIBLE);
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "R");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "R");
         EXPECT_TRUE(is.pendingTupletHere());
 
         // a dotted quarter can: seven sixteenths in the time of six
         is.setDots(1);
         pressDuration(score, DurationType::V_QUARTER);
         EXPECT_TRUE(score->sanityCheck());
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "7:6[16 r16 r16 r16 r16 r16 r16] r8 r2");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "7:6[16 r16 r16 r16 r16 r16 r16] r8 r2");
 
         delete score;
     }
@@ -2715,8 +2805,8 @@ TEST_F(Engraving_TupletTests, pendingTupletPitchAlreadyInChord)
         setPendingTriplet(score, true);
         pressDuration(score, DurationType::V_EIGHTH);
         EXPECT_TRUE(score->sanityCheck());
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "8 3:2[8 r8 r8] r8 r2");
-        const ChordRest* first = chordRestAt(measureAt(score, 0), 1);
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "8 3:2[8 r8 r8] r8 r2");
+        const ChordRest* first = chordRestAt(score->measureAtIdx(0), 1);
         ASSERT_TRUE(first && first->isChord() && first->tuplet());
         const EngravingItem* selected = score->selection().element();
         ASSERT_TRUE(selected && selected->isNote());
@@ -2732,8 +2822,8 @@ TEST_F(Engraving_TupletTests, pendingTupletPitchAlreadyInChord)
         setPendingTriplet(score, true);
         clickNote(score, Fraction(1, 1), 1);
         EXPECT_TRUE(score->sanityCheck());
-        EXPECT_EQ(rhythm(measureAt(score, 1)), "3:2[8 r8 r8] r4 r2");
-        const ChordRest* clicked = chordRestAt(measureAt(score, 1), 0);
+        EXPECT_EQ(rhythm(score->measureAtIdx(1)), "3:2[8 r8 r8] r4 r2");
+        const ChordRest* clicked = chordRestAt(score->measureAtIdx(1), 0);
         ASSERT_TRUE(clicked && clicked->isChord() && clicked->tuplet());
         EXPECT_EQ(score->selection().element(), toChord(clicked)->upNote());
 
@@ -2753,7 +2843,7 @@ TEST_F(Engraving_TupletTests, pendingTupletMovedAway)
         is.setSegment(score->tick2segment(Fraction(1, 1), false, SegmentType::ChordRest));
         EXPECT_FALSE(is.pendingTupletHere());
         pressDuration(score, DurationType::V_EIGHTH);
-        EXPECT_EQ(rhythm(measureAt(score, 1)), "8 r8 r4 r2");
+        EXPECT_EQ(rhythm(score->measureAtIdx(1)), "8 r8 r4 r2");
         EXPECT_FALSE(is.pendingTuplet());
 
         delete score;
@@ -2771,18 +2861,18 @@ TEST_F(Engraving_TupletTests, pendingTupletFollowsDottedPreviousNote)
         pressDuration(score, DurationType::V_QUARTER);
         pressDuration(score, DurationType::V_QUARTER);
         setPendingTriplet(score, true);
-        const EngravingItem* secondNote = toChord(chordRestAt(measureAt(score, 0), 1))->upNote();
+        const EngravingItem* secondNote = toChord(chordRestAt(score->measureAtIdx(0), 1))->upNote();
         ASSERT_EQ(score->selection().element(), secondNote);
         score->transactionManager()->transaction(TranslatableString::untranslatable("Pending tuplet tests"), [&](Transaction& tx) {
             NoteInput::toggleDots(tx, score, 1, true /*toggleForSelectionOnly*/);
         });
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "4 4. r8 r4");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "4 4. r8 r4");
         EXPECT_EQ(is.tick(), Fraction(5, 8));
         EXPECT_TRUE(is.pendingTupletHere());
 
         pressDuration(score, DurationType::V_EIGHTH);
         EXPECT_TRUE(score->sanityCheck());
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "4 4. 3:2[8 r8 r8] r8");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "4 4. 3:2[8 r8 r8] r8");
 
         delete score;
     }
@@ -2878,13 +2968,13 @@ TEST_F(Engraving_TupletTests, pendingTupletNested)
         for (int i = 0; i < 3; ++i) {
             pressDuration(score, DurationType::V_QUARTER);
         }
-        ASSERT_EQ(rhythm(measureAt(score, 0)), "3:2[4 4 4] r2");
+        ASSERT_EQ(rhythm(score->measureAtIdx(0)), "3:2[4 4 4] r2");
 
         // on its last quarter, another quarter triplet doesn't fit: nothing is entered, it keeps waiting
         is.setSegment(score->tick2segment(Fraction(1, 3), false, SegmentType::ChordRest));
         setPendingTriplet(score, true);
         EXPECT_EQ(editErrorFromRet(pressDuration(score, DurationType::V_QUARTER)), EditError::NO_SPACE_FOR_TUPLET);
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[4 4 4] r2");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[4 4 4] r2");
         EXPECT_TRUE(is.pendingTupletHere());
 
         // on its second quarter, an eighth triplet replaces it
@@ -2892,7 +2982,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNested)
         setPendingTriplet(score, true);
         pressDuration(score, DurationType::V_EIGHTH);
         EXPECT_TRUE(score->sanityCheck());
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[4 3:2[8 r8 r8] 4] r2");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[4 3:2[8 r8 r8] 4] r2");
         EXPECT_EQ(is.tick(), Fraction(2, 9));
 
         delete score;
@@ -2925,7 +3015,7 @@ TEST_F(Engraving_TupletTests, pendingTupletOtherVoiceSelected)
         setPendingTriplet(score, true);
         pressDuration(score, DurationType::V_EIGHTH);
         EXPECT_TRUE(score->sanityCheck());
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[8 r8 r8] r4 r2");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[8 r8 r8] r4 r2");
         EXPECT_EQ(is.track(), 0);
         EXPECT_EQ(is.tick(), Fraction(1, 12));
 
@@ -2955,10 +3045,10 @@ TEST_F(Engraving_TupletTests, pendingTupletInsideLongerChordRest)
                 EXPECT_TRUE(score->sanityCheck());
                 const std::string first = rest ? "r4" : "4";
                 if (duration == DurationType::V_EIGHTH) {
-                    EXPECT_EQ(rhythm(measureAt(score, 0)), first + " 3:2[8 r8 r8] r2");
+                    EXPECT_EQ(rhythm(score->measureAtIdx(0)), first + " 3:2[8 r8 r8] r2");
                     EXPECT_EQ(is.tick(), Fraction(1, 3));
                 } else {
-                    EXPECT_EQ(rhythm(measureAt(score, 0)), first + " 3:2[4 r4 r4] r4");
+                    EXPECT_EQ(rhythm(score->measureAtIdx(0)), first + " 3:2[4 r4 r4] r4");
                     EXPECT_EQ(is.tick(), Fraction(5, 12));
                 }
                 EXPECT_FALSE(is.pendingTuplet());
@@ -2983,18 +3073,18 @@ TEST_F(Engraving_TupletTests, pendingTupletInsideLongerChordRestInTuplet)
             pressDuration(score, DurationType::V_QUARTER);
         }
         enterVoice2Quarters(score);
-        ASSERT_EQ(rhythm(measureAt(score, 0)), "3:2[4 4 4] r2");
+        ASSERT_EQ(rhythm(score->measureAtIdx(0)), "3:2[4 4 4] r2");
 
         // the tuplet waits on beat 2, inside the second quarter: it fits up to the end of the quarter triplet
         is.setSegment(score->tick2segment(Fraction(1, 4), false, SegmentType::ChordRest));
         ASSERT_FALSE(is.cr());
         setPendingTriplet(score, true);
         EXPECT_EQ(editErrorFromRet(pressDuration(score, DurationType::V_QUARTER)), EditError::NO_SPACE_FOR_TUPLET);
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[4 4 4] r2");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[4 4 4] r2");
         EXPECT_TRUE(is.pendingTupletHere());
         pressDuration(score, DurationType::V_EIGHTH);
         EXPECT_TRUE(score->sanityCheck());
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[4 8 3:2[8 r8 r8] 8] r2");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[4 8 3:2[8 r8 r8] 8] r2");
         EXPECT_FALSE(is.pendingTuplet());
 
         delete score;
@@ -3017,7 +3107,7 @@ TEST_F(Engraving_TupletTests, pendingTupletDrums)
     setPendingTriplet(score, true);
     pressDuration(score, DurationType::V_EIGHTH);
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[8 r8 r8] r4 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[8 r8 r8] r4 r2");
 
     // a bass drum (voice 2) takes it to its own voice: no empty tuplet in voice 1
     auto crAt = [score](const Fraction& tick, track_idx_t track) -> const ChordRest* {
@@ -3031,7 +3121,7 @@ TEST_F(Engraving_TupletTests, pendingTupletDrums)
     pressDuration(score, DurationType::V_EIGHTH);
     EXPECT_TRUE(score->sanityCheck());
     EXPECT_FALSE(is.pendingTuplet());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[8 r8 r8] r4 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[8 r8 r8] r4 r2");
     const ChordRest* bassDrum = crAt(Fraction(1, 2), 1);
     ASSERT_TRUE(bassDrum && bassDrum->isChord() && bassDrum->tuplet());
     EXPECT_EQ(bassDrum->tuplet()->ratio(), Fraction(3, 2));
@@ -3045,7 +3135,7 @@ TEST_F(Engraving_TupletTests, pendingTupletDrums)
     setPendingTriplet(score, true);
     is.setNotes({ NoteVal(38) });
     EXPECT_EQ(editErrorFromRet(pressDuration(score, DurationType::V_HALF)), EditError::NO_SPACE_FOR_TUPLET);
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[8 r8 r8] r4 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[8 r8 r8] r4 r2");
     EXPECT_TRUE(is.pendingTupletHere());
     is.setNotes({ NoteVal(36) });
     EXPECT_EQ(editErrorFromRet(pressDuration(score, DurationType::V_HALF)), EditError::NO_SPACE_FOR_TUPLET);
@@ -3057,7 +3147,7 @@ TEST_F(Engraving_TupletTests, pendingTupletDrums)
     pressDuration(score, DurationType::V_EIGHTH);
     EXPECT_TRUE(score->sanityCheck());
     EXPECT_FALSE(is.pendingTuplet());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[8 r8 r8] r4 3:2[8 r8 r8] r4");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[8 r8 r8] r4 3:2[8 r8 r8] r4");
     EXPECT_EQ(is.track(), 0);
 
     // picking a drum while the tuplet waits, as in By duration input: the tuplet goes with it, at the same tick
@@ -3098,7 +3188,7 @@ TEST_F(Engraving_TupletTests, pendingTupletDrumPad)
     });
     EXPECT_TRUE(score->sanityCheck());
     EXPECT_FALSE(is.pendingTuplet());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "R");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "R");
     const Segment* s = score->tick2segment(Fraction(0, 1), false, SegmentType::ChordRest);
     ASSERT_TRUE(s && s->element(1) && s->element(1)->isChord());
     const Chord* bassDrum = toChord(s->element(1));
@@ -3253,8 +3343,8 @@ TEST_F(Engraving_TupletTests, pendingTupletTakenUpByNote)
         setPendingTriplet(score, true);
         clickNote(score, Fraction(0, 1), 1);
         EXPECT_TRUE(score->sanityCheck());
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[4 r4 r4] r2");
-        EXPECT_EQ(toChord(chordRestAt(measureAt(score, 0), 0))->upNote()->pitch(), 76);
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[4 r4 r4] r2");
+        EXPECT_EQ(toChord(chordRestAt(score->measureAtIdx(0), 0))->upNote()->pitch(), 76);
         EXPECT_FALSE(is.pendingTuplet());
         EXPECT_EQ(is.tick(), Fraction(1, 6));
 
@@ -3262,7 +3352,7 @@ TEST_F(Engraving_TupletTests, pendingTupletTakenUpByNote)
         is.setSegment(score->tick2segment(Fraction(1, 2), false, SegmentType::ChordRest));
         setPendingTriplet(score, true);
         clickNote(score, Fraction(1, 1), 1);
-        EXPECT_EQ(rhythm(measureAt(score, 1)), "4 r4 r2");
+        EXPECT_EQ(rhythm(score->measureAtIdx(1)), "4 r4 r2");
         EXPECT_FALSE(is.pendingTupletHere());
 
         // where it doesn't fit, nothing is entered and it keeps waiting
@@ -3270,7 +3360,7 @@ TEST_F(Engraving_TupletTests, pendingTupletTakenUpByNote)
         setPendingTriplet(score, true);
         is.setDuration(DurationType::V_HALF);
         EXPECT_EQ(editErrorFromRet(clickNote(score, Fraction(3, 2), 1)), EditError::NO_SPACE_FOR_TUPLET);
-        EXPECT_EQ(rhythm(measureAt(score, 1)), "4 r4 r2");
+        EXPECT_EQ(rhythm(score->measureAtIdx(1)), "4 r4 r2");
         EXPECT_TRUE(is.pendingTupletHere());
 
         // a note name key in Rhythm input goes the same way
@@ -3279,7 +3369,7 @@ TEST_F(Engraving_TupletTests, pendingTupletTakenUpByNote)
             NoteInput::addPitch(tx, score, NoteInputParams { 35 }, false, false);
         });
         EXPECT_TRUE(score->sanityCheck());
-        EXPECT_EQ(rhythm(measureAt(score, 1)), "4 r4 3:2[8 r8 r8] r4");
+        EXPECT_EQ(rhythm(score->measureAtIdx(1)), "4 r4 3:2[8 r8 r8] r4");
         EXPECT_FALSE(is.pendingTuplet());
 
         // an inserted note doesn't take it up: the inserted time is the input duration
@@ -3289,7 +3379,7 @@ TEST_F(Engraving_TupletTests, pendingTupletTakenUpByNote)
             NoteInput::addPitch(tx, score, NoteInputParams { 35 }, false, true);
         });
         EXPECT_TRUE(score->sanityCheck());
-        EXPECT_EQ(rhythm(measureAt(score, 1)), "4 8 r4 3:2[8 r8 r8] r4");
+        EXPECT_EQ(rhythm(score->measureAtIdx(1)), "4 8 r4 3:2[8 r8 r8] r4");
         EXPECT_FALSE(is.pendingTupletHere());
 
         delete score;
@@ -3414,12 +3504,12 @@ TEST_F(Engraving_TupletTests, pendingTupletRepeat)
     ASSERT_TRUE(score);
 
     // [WHEN] R repeats the chord
-    repeatChord(score, toChord(chordRestAt(measureAt(score, 0), 0)));
+    repeatChord(score, toChord(chordRestAt(score->measureAtIdx(0), 0)));
 
     // [THEN] The chord takes up the triplet, sized by the input duration
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "4 3:2[8 r8 r8] r2");
-    const ChordRest* repeated = chordRestAt(measureAt(score, 0), 1);
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "4 3:2[8 r8 r8] r2");
+    const ChordRest* repeated = chordRestAt(score->measureAtIdx(0), 1);
     ASSERT_TRUE(repeated);
     ASSERT_TRUE(repeated->isChord());
     EXPECT_EQ(toChord(repeated)->notes().size(), 2u);
@@ -3440,7 +3530,7 @@ TEST_F(Engraving_TupletTests, pendingTupletMidi)
     // [THEN] It takes up the triplet
     EXPECT_TRUE(ret);
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "4 3:2[8 r8 r8] r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "4 3:2[8 r8 r8] r2");
     EXPECT_FALSE(score->inputState().pendingTuplet());
 
     delete score;
@@ -3458,7 +3548,7 @@ TEST_F(Engraving_TupletTests, pendingTupletMidiDoesNotFit)
     // [THEN] It is refused, and the triplet keeps waiting
     EXPECT_EQ(editErrorFromRet(ret), EditError::NO_SPACE_FOR_TUPLET);
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "4 r4 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "4 r4 r2");
     EXPECT_TRUE(score->inputState().pendingTupletHere());
 
     delete score;
@@ -3475,7 +3565,7 @@ TEST_F(Engraving_TupletTests, pendingTupletMidiUnmappedDrum)
 
     // [THEN] Nothing is entered, and the triplet keeps waiting
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "R");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "R");
     EXPECT_TRUE(score->inputState().pendingTupletHere());
 
     delete score;
@@ -3493,7 +3583,7 @@ TEST_F(Engraving_TupletTests, pendingTupletMidiDrumVoice)
     // [THEN] The bass drum takes up the triplet in voice 2
     EXPECT_TRUE(score->sanityCheck());
     EXPECT_FALSE(score->inputState().pendingTuplet());
-    EXPECT_EQ(rhythm(measureAt(score, 0), 1), "3:2[8 r8 r8] r4 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0), 1), "3:2[8 r8 r8] r4 r2");
     EXPECT_EQ(score->inputState().track(), track_idx_t(1));
 
     delete score;
@@ -3506,13 +3596,13 @@ TEST_F(Engraving_TupletTests, pendingTupletRepeatUnmappedDrum)
     MasterScore* score = drumTripletScore();
     ASSERT_TRUE(score);
     InputState& is = score->inputState();
-    is.setSegment(measureAt(score, 1)->first(SegmentType::ChordRest));
+    is.setSegment(score->measureAtIdx(1)->first(SegmentType::ChordRest));
     enterNote(score, 38);
-    const ChordRest* snare = chordRestAt(measureAt(score, 1), 0);
+    const ChordRest* snare = chordRestAt(score->measureAtIdx(1), 0);
     ASSERT_TRUE(snare);
     ASSERT_TRUE(snare->isChord());
     is.drumset()->drum(38).name.clear();
-    is.setSegment(measureAt(score, 0)->first(SegmentType::ChordRest));
+    is.setSegment(score->measureAtIdx(0)->first(SegmentType::ChordRest));
     setPendingTriplet(score, true);
     ASSERT_TRUE(is.pendingTupletHere());
 
@@ -3521,7 +3611,7 @@ TEST_F(Engraving_TupletTests, pendingTupletRepeatUnmappedDrum)
 
     // [THEN] Nothing is entered, and the triplet keeps waiting
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "R");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "R");
     EXPECT_TRUE(is.pendingTupletHere());
 
     delete score;
@@ -3540,10 +3630,10 @@ TEST_F(Engraving_TupletTests, pendingTupletTie)
     // [THEN] A chord C E, each note tied from the chord before, takes up the triplet
     EXPECT_TRUE(ret);
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "4~ 3:2[8 r8 r8] r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "4~ 3:2[8 r8 r8] r2");
     EXPECT_FALSE(score->inputState().pendingTuplet());
-    const ChordRest* first = chordRestAt(measureAt(score, 0), 0);
-    const ChordRest* tied = chordRestAt(measureAt(score, 0), 1);
+    const ChordRest* first = chordRestAt(score->measureAtIdx(0), 0);
+    const ChordRest* tied = chordRestAt(score->measureAtIdx(0), 1);
     ASSERT_TRUE(first);
     ASSERT_TRUE(first->isChord());
     ASSERT_EQ(toChord(first)->notes().size(), 2u);
@@ -3572,7 +3662,7 @@ TEST_F(Engraving_TupletTests, pendingTupletTieDoesNotFit)
     // [THEN] It is refused, and the triplet keeps waiting
     EXPECT_EQ(editErrorFromRet(ret), EditError::NO_SPACE_FOR_TUPLET);
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "4 r4 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "4 r4 r2");
     EXPECT_TRUE(score->inputState().pendingTupletHere());
 
     delete score;
@@ -3596,10 +3686,10 @@ TEST_F(Engraving_TupletTests, pendingTupletTieOnNote)
 
     // [THEN] A D tied from the D before the input position takes up the triplet; E isn't tied forward
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "4 4~ 3:2[4 r4 r4]");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "4 4~ 3:2[4 r4 r4]");
     EXPECT_FALSE(is.pendingTuplet());
-    const ChordRest* d = chordRestAt(measureAt(score, 0), 1);
-    const ChordRest* tied = chordRestAt(measureAt(score, 0), 2);
+    const ChordRest* d = chordRestAt(score->measureAtIdx(0), 1);
+    const ChordRest* tied = chordRestAt(score->measureAtIdx(0), 2);
     ASSERT_TRUE(d);
     ASSERT_TRUE(d->isChord());
     ASSERT_TRUE(tied);
@@ -3618,8 +3708,8 @@ TEST_F(Engraving_TupletTests, pendingTupletTieAfterGap)
     MasterScore* score = pendingTupletScore(NoteEntryMethod::BY_DURATION);
     ASSERT_TRUE(score);
     InputState& is = score->inputState();
-    Measure* m1 = measureAt(score, 0);
-    Measure* m2 = measureAt(score, 1);
+    Measure* m1 = score->measureAtIdx(0);
+    Measure* m2 = score->measureAtIdx(1);
     ASSERT_TRUE(m1);
     ASSERT_TRUE(m2);
     is.setTrack(1);
@@ -3668,7 +3758,7 @@ TEST_F(Engraving_TupletTests, pendingTupletTieBeyondScore)
     EXPECT_TRUE(ret);
     EXPECT_TRUE(score->sanityCheck());
     ASSERT_EQ(score->nmeasures(), measures + 1);
-    EXPECT_EQ(rhythm(measureAt(score, static_cast <int>(measures) - 1)), "4 4 4 4~");
+    EXPECT_EQ(rhythm(score->measureAtIdx(measures - 1)), "4 4 4 4~");
     EXPECT_EQ(rhythm(score->lastMeasure()), "3:2[8 r8 r8] r4 r2");
     EXPECT_FALSE(score->inputState().pendingTuplet());
 
@@ -3773,8 +3863,8 @@ TEST_F(Engraving_TupletTests, pendingTupletMeasureRepeat)
         InputState& is = score->inputState();
 
         // 1-measure repeats in measures 2 and 3
-        Measure* m2 = measureAt(score, 1);
-        Measure* m3 = measureAt(score, 2);
+        Measure* m2 = score->measureAtIdx(1);
+        Measure* m3 = score->measureAtIdx(2);
         score->transactionManager()->transaction(TranslatableString::untranslatable("Pending tuplet tests"), [&](Transaction& tx) {
             EditMeasureRepeat::addMeasureRepeat(tx, score, m2, 1, 0);
             EditMeasureRepeat::addMeasureRepeat(tx, score, m3, 1, 0);
@@ -3852,10 +3942,10 @@ TEST_F(Engraving_TupletTests, pendingTupletTab)
     setPendingTriplet(score, true);
     addFret(score, 1);
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[4 r4 r4] r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[4 r4 r4] r2");
     EXPECT_FALSE(is.pendingTuplet());
     EXPECT_EQ(is.tick(), Fraction(0, 1));
-    const Chord* chord = toChord(chordRestAt(measureAt(score, 0), 0));
+    const Chord* chord = toChord(chordRestAt(score->measureAtIdx(0), 0));
     ASSERT_EQ(chord->notes().size(), 1u);
     EXPECT_EQ(chord->upNote()->fret(), 1);
 
@@ -3865,7 +3955,7 @@ TEST_F(Engraving_TupletTests, pendingTupletTab)
     is.setString(4);
     addFret(score, 3);
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[4 r4 r4] r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[4 r4 r4] r2");
     EXPECT_EQ(chord->notes().size(), 2u);
 
     delete score;
@@ -3885,8 +3975,8 @@ TEST_F(Engraving_TupletTests, pendingTupletTabSameString)
         setPendingTriplet(score, true);
         addFret(score, 2);
         EXPECT_TRUE(score->sanityCheck());
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[4 r4 r4] r2");
-        const Chord* chord = toChord(chordRestAt(measureAt(score, 0), 0));
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[4 r4 r4] r2");
+        const Chord* chord = toChord(chordRestAt(score->measureAtIdx(0), 0));
         ASSERT_EQ(chord->notes().size(), 1u);
         EXPECT_EQ(chord->upNote()->fret(), 2);
         EXPECT_EQ(chord->upNote()->string(), string);
@@ -3926,7 +4016,7 @@ TEST_F(Engraving_TupletTests, pendingTupletDots)
                 pressDuration(score, DurationType::V_EIGHTH);
                 EXPECT_TRUE(score->sanityCheck());
                 const std::string first = rest ? "r8" : "8";
-                EXPECT_EQ(rhythm(measureAt(score, 0)),
+                EXPECT_EQ(rhythm(score->measureAtIdx(0)),
                           dots == 1 ? "3:2[" + first + ". r8. r8.] r8 r2" : "3:2[" + first + ".. r8.. r8..] r16 r2");
                 EXPECT_FALSE(is.pendingTuplet());
                 EXPECT_EQ(is.duration().dots(), dots);
@@ -3950,7 +4040,7 @@ TEST_F(Engraving_TupletTests, pendingTupletDotWhileWaiting)
             setPendingTriplet(score, true);
             pressDot(score, dots);
             EXPECT_TRUE(is.pendingTupletHere());
-            EXPECT_EQ(rhythm(measureAt(score, 0)), "R");
+            EXPECT_EQ(rhythm(score->measureAtIdx(0)), "R");
             EXPECT_EQ(is.duration().dots(), dots);
             pressDot(score, dots);
             EXPECT_EQ(is.duration().dots(), 0);
@@ -3961,7 +4051,7 @@ TEST_F(Engraving_TupletTests, pendingTupletDotWhileWaiting)
 
             pressDuration(score, DurationType::V_EIGHTH);
             EXPECT_TRUE(score->sanityCheck());
-            EXPECT_EQ(rhythm(measureAt(score, 0)), dots == 1 ? "3:2[8. r8. r8.] r8 r2" : "3:2[8.. r8.. r8..] r16 r2");
+            EXPECT_EQ(rhythm(score->measureAtIdx(0)), dots == 1 ? "3:2[8. r8. r8.] r8 r2" : "3:2[8.. r8.. r8..] r16 r2");
 
             delete score;
         }
@@ -3982,7 +4072,7 @@ TEST_F(Engraving_TupletTests, pendingTupletDottedDivide)
             setPendingTriplet(score, false);
             pressDuration(score, DurationType::V_HALF);
             EXPECT_TRUE(score->sanityCheck());
-            EXPECT_EQ(rhythm(measureAt(score, 0)), dots == 1 ? "3:3[4 r4 r4] r4" : "3:7[8 r8 r8] r8");
+            EXPECT_EQ(rhythm(score->measureAtIdx(0)), dots == 1 ? "3:3[4 r4 r4] r4" : "3:7[8 r8 r8] r8");
             EXPECT_FALSE(is.pendingTuplet());
             EXPECT_EQ(is.duration().type(), dots == 1 ? DurationType::V_QUARTER : DurationType::V_EIGHTH);
             EXPECT_EQ(is.duration().dots(), 0);
@@ -4004,14 +4094,14 @@ TEST_F(Engraving_TupletTests, pendingTupletDottedDoesNotFit)
         setPendingTriplet(score, true);
         is.setDots(1);
         EXPECT_EQ(editErrorFromRet(pressDuration(score, DurationType::V_QUARTER)), EditError::NO_SPACE_FOR_TUPLET);
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "2 r2");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "2 r2");
         EXPECT_TRUE(is.pendingTupletHere());
 
         // a double-dotted eighth triplet fits
         is.setDots(2);
         pressDuration(score, DurationType::V_EIGHTH);
         EXPECT_TRUE(score->sanityCheck());
-        EXPECT_EQ(rhythm(measureAt(score, 0)), "2 3:2[8.. r8.. r8..] r16");
+        EXPECT_EQ(rhythm(score->measureAtIdx(0)), "2 3:2[8.. r8.. r8..] r16");
 
         delete score;
     }
@@ -4032,18 +4122,18 @@ TEST_F(Engraving_TupletTests, pendingTupletDottedUndo)
             pressDuration(score, DurationType::V_EIGHTH);
             pressDuration(score, DurationType::V_EIGHTH);
             pressDuration(score, DurationType::V_EIGHTH);
-            EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[" + dotted + " " + dotted + " " + dotted + "]" + after);
+            EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[" + dotted + " " + dotted + " " + dotted + "]" + after);
 
             // undoing the first note takes the tuplet away too, and the dotted tuplet waits again
             score->undoRedo(true, nullptr);
             score->undoRedo(true, nullptr);
             score->undoRedo(true, nullptr);
-            EXPECT_EQ(rhythm(measureAt(score, 0)), "R");
+            EXPECT_EQ(rhythm(score->measureAtIdx(0)), "R");
             EXPECT_TRUE(is.pendingTupletHere());
             EXPECT_EQ(is.duration().dots(), dots);
             pressDuration(score, DurationType::V_EIGHTH);
             EXPECT_TRUE(score->sanityCheck());
-            EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[" + dotted + " r" + dotted + " r" + dotted + "]" + after);
+            EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[" + dotted + " r" + dotted + " r" + dotted + "]" + after);
 
             delete score;
         }
@@ -4213,7 +4303,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteName)
     ASSERT_TRUE(waitForTuplet(score, true));
 
     // [THEN] Nothing is added: the triplet waits for the next note, with an eighth as its note value
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "R");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "R");
     EXPECT_TRUE(is.pendingTupletHere());
     EXPECT_EQ(is.duration().type(), DurationType::V_EIGHTH);
 
@@ -4231,7 +4321,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameLetter)
 
     // [THEN] The note takes up the triplet
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[8 r8 r8] r4 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[8 r8 r8] r4 r2");
     EXPECT_FALSE(score->inputState().pendingTuplet());
     EXPECT_EQ(score->inputState().tick(), Fraction(1, 12));
 
@@ -4308,7 +4398,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameDivided)
 
     // [THEN] The quarter is divided into three eighths
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[8 r8 r8] r4 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[8 r8 r8] r4 r2");
     EXPECT_EQ(score->inputState().duration().type(), DurationType::V_EIGHTH);
 
     delete score;
@@ -4326,7 +4416,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameDurationForFirstNote)
 
     // [THEN] The quarter is the first note of the eighth triplet, not a quarter triplet
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[4 r8] r4 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[4 r8] r4 r2");
     EXPECT_EQ(score->inputState().duration().type(), DurationType::V_QUARTER);
 
     delete score;
@@ -4344,7 +4434,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameAskedAgain)
 
     // [THEN] An eighth quintuplet replaces the triplet: the same duration keeps what sized it
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "5:4[8 r8 r8 r8 r8] r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "5:4[8 r8 r8 r8 r8] r2");
 
     delete score;
 }
@@ -4361,7 +4451,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameAskedAgainDotted)
 
     // [THEN] A dotted eighth quintuplet replaces the triplet
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "5:4[8. r8. r8. r8. r8.] r4");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "5:4[8. r8. r8. r8. r8.] r4");
     EXPECT_EQ(score->inputState().duration(), TDuration(DurationTypeWithDots(DurationType::V_EIGHTH, 1)));
 
     delete score;
@@ -4380,7 +4470,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameAskedAgainWithNewDuration)
 
     // [THEN] A quarter triplet replaces the eighth triplet
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[4 r4 r4] r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[4 r4 r4] r2");
 
     delete score;
 }
@@ -4398,7 +4488,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameDividedAskedAgain)
 
     // [THEN] The quarter is divided into five instead
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "5:4[16 r16 r16 r16 r16] r4 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "5:4[16 r16 r16 r16 r16] r4 r2");
     EXPECT_EQ(score->inputState().duration().type(), DurationType::V_16TH);
 
     delete score;
@@ -4417,7 +4507,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameDoesNotFit)
 
     // [THEN] It is refused, and the triplet keeps waiting
     EXPECT_EQ(editErrorFromRet(ret), EditError::NO_SPACE_FOR_TUPLET);
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "2 4 r4");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "2 4 r4");
     EXPECT_TRUE(score->inputState().pendingTupletHere());
 
     delete score;
@@ -4437,7 +4527,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameDoesNotFitAskedAgain)
 
     // [THEN] An eighth triplet, which fits, replaces it
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "2 4 3:2[8 r8 r8]");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "2 4 3:2[8 r8 r8]");
 
     delete score;
 }
@@ -4456,7 +4546,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameDoesNotFitUndo)
     score->undoRedo(true, nullptr);
 
     // [THEN] The eighth triplet waits again, not the one that didn't fit
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "2 4 r4");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "2 4 r4");
     EXPECT_TRUE(score->inputState().pendingTupletHere());
     EXPECT_TRUE(NoteInput::pendingTupletFitsHere(score));
 
@@ -4474,7 +4564,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameRest)
 
     // [THEN] The rest takes up the triplet
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[r8 r8 r8] r4 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[r8 r8 r8] r4 r2");
     EXPECT_FALSE(score->inputState().pendingTuplet());
     EXPECT_EQ(score->inputState().tick(), Fraction(1, 12));
 
@@ -4493,7 +4583,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameRestDoesNotFit)
 
     // [THEN] It is refused, and the triplet keeps waiting
     EXPECT_EQ(editErrorFromRet(ret), EditError::NO_SPACE_FOR_TUPLET);
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "2 4 r4");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "2 4 r4");
     EXPECT_TRUE(score->inputState().pendingTupletHere());
 
     delete score;
@@ -4514,8 +4604,8 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameAddToChord)
 
     // [THEN] The triplet keeps waiting after the chord
     EXPECT_TRUE(is.pendingTupletHere());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "8 r8 r4 r2");
-    EXPECT_EQ(toChord(chordRestAt(measureAt(score, 0), 0))->notes().size(), 2u);
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "8 r8 r4 r2");
+    EXPECT_EQ(toChord(chordRestAt(score->measureAtIdx(0), 0))->notes().size(), 2u);
 
     delete score;
 }
@@ -4550,8 +4640,8 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameDrumVoice)
     // [THEN] It takes the triplet to its own voice: no empty triplet in voice 1
     EXPECT_TRUE(score->sanityCheck());
     EXPECT_FALSE(is.pendingTuplet());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "R");
-    EXPECT_EQ(rhythm(measureAt(score, 0), 1), "3:2[8 r8 r8] r4 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "R");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0), 1), "3:2[8 r8 r8] r4 r2");
     EXPECT_EQ(is.track(), 1);
 
     delete score;
@@ -4569,9 +4659,9 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameDotAfterCommand)
 
     // [THEN] The first note is dotted, in the eighth triplet
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[8. r16 r8] r4 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[8. r16 r8] r4 r2");
     EXPECT_EQ(score->inputState().tick(), Fraction(1, 8));
-    const ChordRest* first = chordRestAt(measureAt(score, 0), 0);
+    const ChordRest* first = chordRestAt(score->measureAtIdx(0), 0);
     ASSERT_TRUE(first);
     ASSERT_TRUE(first->tuplet());
     EXPECT_EQ(first->tuplet()->baseLen(), TDuration(DurationType::V_EIGHTH));
@@ -4591,9 +4681,9 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameDoubleDotAfterCommand)
 
     // [THEN] The first note is double-dotted, in the eighth triplet
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[8.. r32 r8] r4 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[8.. r32 r8] r4 r2");
     EXPECT_EQ(score->inputState().tick(), Fraction(7, 48));
-    const ChordRest* first = chordRestAt(measureAt(score, 0), 0);
+    const ChordRest* first = chordRestAt(score->measureAtIdx(0), 0);
     ASSERT_TRUE(first);
     ASSERT_TRUE(first->tuplet());
     EXPECT_EQ(first->tuplet()->baseLen(), TDuration(DurationType::V_EIGHTH));
@@ -4686,7 +4776,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameNestedWaits)
     EXPECT_EQ(is.pendingTuplet()->nested.size(), 1u);
     EXPECT_TRUE(NoteInput::pendingTupletFitsHere(score));
     EXPECT_EQ(is.duration().type(), DurationType::V_EIGHTH);
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "R");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "R");
 
     delete score;
 }
@@ -4704,10 +4794,10 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameNested)
 
     // [THEN] Both tuplets are added with the first note
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[ 3:2[8 8 8] r4 r4] r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[ 3:2[8 8 8] r4 r4] r2");
     EXPECT_FALSE(score->inputState().pendingTuplet());
     EXPECT_EQ(score->inputState().tick(), Fraction(1, 6));
-    const ChordRest* first = chordRestAt(measureAt(score, 0), 0);
+    const ChordRest* first = chordRestAt(score->measureAtIdx(0), 0);
     ASSERT_TRUE(first);
     ASSERT_TRUE(first->tuplet());
     ASSERT_TRUE(first->tuplet()->tuplet());
@@ -4731,7 +4821,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameNestedDotted)
 
     // [THEN] Both dotted tuplets are added with the first note
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[ 3:2[8. 8. 8.] r4. r4.] r4");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[ 3:2[8. 8. 8.] r4. r4.] r4");
     EXPECT_EQ(score->inputState().tick(), Fraction(1, 4));
 
     delete score;
@@ -4751,7 +4841,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameNestedDoubleDotted)
 
     // [THEN] Both double-dotted tuplets are added with the first note
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[ 3:2[8.. 8.. 8..] r4.. r4..] r8");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[ 3:2[8.. 8.. 8..] r4.. r4..] r8");
     EXPECT_EQ(score->inputState().tick(), Fraction(7, 24));
 
     delete score;
@@ -4768,7 +4858,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameNestedUndo)
     score->undoRedo(true, nullptr);
 
     // [THEN] Both tuplets go, and both wait again
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "R");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "R");
     ASSERT_TRUE(score->inputState().pendingTupletHere());
     EXPECT_EQ(score->inputState().pendingTuplet()->nested.size(), 1u);
 
@@ -4824,13 +4914,13 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameNestedUndoAfterEscape)
     ASSERT_TRUE(is.pendingTupletHere());
     ASSERT_TRUE(is.pendingTuplet()->nested.empty());
     enterLetter(score);
-    ASSERT_EQ(rhythm(measureAt(score, 0)), "3:2[4 r4 r4] r2");
+    ASSERT_EQ(rhythm(score->measureAtIdx(0)), "3:2[4 r4 r4] r2");
 
     // [WHEN] The note is undone
     score->undoRedo(true, nullptr);
 
     // [THEN] The outer triplet waits again, without the inner one
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "R");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "R");
     ASSERT_TRUE(is.pendingTupletHere());
     EXPECT_TRUE(is.pendingTuplet()->nested.empty());
 
@@ -4850,7 +4940,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameNestedAskedAgain)
 
     // [THEN] An eighth quintuplet replaces the inner triplet only
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[ 5:4[8 r8 r8 r8 r8] r4] r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[ 5:4[8 r8 r8 r8 r8] r4] r2");
 
     delete score;
 }
@@ -4869,7 +4959,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameNestedAskedAgainNotShorter)
 
     // [THEN] A quarter triplet replaces the inner triplet: it isn't shorter, so it doesn't nest
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[ 3:2[4 r4 r4] r4] r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[ 3:2[4 r4 r4] r4] r2");
 
     delete score;
 }
@@ -4888,7 +4978,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameNestedAskedAgainDoesNotFit)
 
     // [THEN] A half triplet doesn't fit in the quarter triplet: it is refused
     EXPECT_EQ(editErrorFromRet(ret), EditError::NO_SPACE_FOR_TUPLET);
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "R");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "R");
     EXPECT_TRUE(score->inputState().pendingTupletHere());
 
     delete score;
@@ -4908,7 +4998,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameNestedThird)
 
     // [THEN] A 16th triplet goes in the eighth triplet
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[ 3:2[ 3:2[16 r16 r16] r8 r8] r4 r4] r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[ 3:2[ 3:2[16 r16 r16] r8 r8] r4 r4] r2");
 
     delete score;
 }
@@ -4929,7 +5019,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameNestedDivided)
 
     // [THEN] Three 32nds in the time of a 16th go in the first eighth
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[ 3:2[32 r32 r32] r16 r8 r8] r4 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[ 3:2[32 r32 r32] r16 r8 r8] r4 r2");
 
     delete score;
 }
@@ -4949,7 +5039,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameNestedDividedNoteValue)
 
     // [THEN] The first eighth is divided into three 16ths
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[ 3:2[16 r16 r16] r8 r8] r4 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[ 3:2[16 r16 r16] r8 r8] r4 r2");
 
     delete score;
 }
@@ -4969,7 +5059,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameNestedDividedOtherRatio)
 
     // [THEN] The first eighth is divided into five 32nds
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[ 5:4[32 r32 r32 r32 r32] r8 r8] r4 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[ 5:4[32 r32 r32 r32 r32] r8 r8] r4 r2");
 
     delete score;
 }
@@ -4989,7 +5079,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameDottedDoesNotNest)
 
     // [THEN] A dotted eighth isn't shorter than an eighth: its triplet replaces the first
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[8. r8. r8.] r8 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[8. r8. r8.] r8 r2");
 
     delete score;
 }
@@ -5009,7 +5099,7 @@ TEST_F(Engraving_TupletTests, pendingTupletNoteNameDoubleDottedDoesNotNest)
 
     // [THEN] A double-dotted eighth isn't shorter than a dotted one: its triplet replaces the first
     EXPECT_TRUE(score->sanityCheck());
-    EXPECT_EQ(rhythm(measureAt(score, 0)), "3:2[8.. r8.. r8..] r16 r2");
+    EXPECT_EQ(rhythm(score->measureAtIdx(0)), "3:2[8.. r8.. r8..] r16 r2");
 
     delete score;
 }

@@ -2634,7 +2634,8 @@ void Note::setHeadGroup(NoteHeadGroup val)
 int Note::ottaveCapoFret() const
 {
     const Chord* ch = chord();
-    Fraction segmentTick = ch->segment()->tick();
+    const Segment* segment = ch->segment();
+    const Fraction segmentTick = segment ? segment->tick() : Fraction(0, 1);
     const Staff* staff = this->staff();
 
     const CapoParams& capo = staff->capo(segmentTick);
@@ -2793,7 +2794,7 @@ RectF Note::drag(EditData& ed)
         noteEditData->mode = NoteEditData::editModeByDragDirection(delta.x(), delta.y());
     }
 
-    bool isSingleNoteSelection = score()->getSelectedElement() == this;
+    bool isSingleNoteSelection = score()->selection().element() == this;
     if (noteEditData->mode == NoteEditData::EditMode_AddSpacing && isSingleNoteSelection && !(ed.modifiers & ControlModifier)) {
         horizontalDrag(ed);
     } else if (noteEditData->mode == NoteEditData::EditMode_ChangePitch) {

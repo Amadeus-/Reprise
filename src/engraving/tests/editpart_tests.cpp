@@ -64,7 +64,9 @@ protected:
             }
         });
 
-        score->appendMeasures(measureCount);
+        edit(score, [score, measureCount](Transaction& tx) {
+            score->appendMeasures(tx, measureCount);
+        });
 
         // ASSERT_* needs a void function, the tests assert the part count themselves
         const std::vector<Part*>& parts = score->parts();
@@ -2421,7 +2423,7 @@ TEST_F(Engraving_EditPartTests, MoveParts_KeepsCustomVoiceMap)
     ASSERT_EQ(flute1->staff(0)->idx(), 1);
 
     // [GIVEN] From measure 2, the first flute (track 4) is put in voice 2 of the shared staff (track 1)
-    Segment* m2Seg = score->crMeasure(1)->first(SegmentType::ChordRest);
+    Segment* m2Seg = score->measureAtIdx(1)->first(SegmentType::ChordRest);
     ASSERT_TRUE(m2Seg);
     edit(score, [m2Seg, sharedPart](Transaction& tx) {
         EditStaveSharing::setTrackMapping(tx, m2Seg, sharedPart, 4, 1);

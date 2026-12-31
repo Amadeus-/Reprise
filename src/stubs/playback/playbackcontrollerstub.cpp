@@ -23,12 +23,12 @@
 
 using namespace mu::playback;
 
-bool PlaybackControllerStub::isPlayAllowed() const
+muse::RetCode PlaybackControllerStub::isPlayAllowed() const
 {
-    return false;
+    return muse::NotSupportedCode;
 }
 
-muse::async::Channel<bool> PlaybackControllerStub::isPlayAllowedChanged() const
+muse::async::Channel<muse::RetCode> PlaybackControllerStub::isPlayAllowedChanged() const
 {
     return {};
 }

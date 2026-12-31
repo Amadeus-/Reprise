@@ -5,7 +5,7 @@
 # MuseScore Studio
 # Music Composition & Notation
 #
-# Copyright (C) 2021 MuseScore Limited and others
+# Copyright (C) 2026 MuseScore Limited
 #
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License version 3 as
@@ -18,22 +18,12 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-ARTIFACTS_DIR=build.artifacts
-MUSE_APP_BUILD_MODE=dev
 
-while [[ "$#" -gt 0 ]]; do
-    case $1 in
-        -c|--build-mode) MUSE_APP_BUILD_MODE="$2"; shift ;;
-        *) echo "Unknown parameter passed: $1"; exit 1 ;;
-    esac
-    shift
-done
+# Prints the MUSE_APP_BUILD_MODE CMake option value for a build mode of the workflows
 
-if [ -z "$MUSE_APP_BUILD_MODE" ]; then echo "error: not set MUSE_APP_BUILD_MODE"; exit 1; fi
-
-echo "MUSE_APP_BUILD_MODE: $MUSE_APP_BUILD_MODE"
-
-export MUSE_APP_RELEASE_CHANNEL=$(cmake -DMUSE_APP_BUILD_MODE=$MUSE_APP_BUILD_MODE -P version.cmake | sed -n -e 's/^.*MUSE_APP_RELEASE_CHANNEL  *//p')
-
-echo ${MUSE_APP_RELEASE_CHANNEL} > $ARTIFACTS_DIR/env/release_channel.env
-cat $ARTIFACTS_DIR/env/release_channel.env
+case "$1" in
+"devel"|"nightly") echo dev;;
+"testing")         echo testing;;
+"stable")          echo release;;
+*) echo "error: Not valid build mode: '$1', allowed: 'devel', 'nightly', 'testing', 'stable'" >&2; exit 1;;
+esac

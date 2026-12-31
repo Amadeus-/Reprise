@@ -23,7 +23,6 @@ win32install
 win64build
 win64install
 build.xcode
-applebuild
 build.artifacts
 build.symbols
 vtest.artifacts
@@ -41,7 +40,6 @@ DocLib
 *.sfd~
 /.project
 mscore/revision.h
-local_build_revision.env
 .DS_Store
 CMakeLists.txt.user.*
 *.qmlc

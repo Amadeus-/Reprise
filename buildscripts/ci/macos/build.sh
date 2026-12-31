@@ -21,15 +21,17 @@
 echo "Build MuseScore"
 #set -x
 trap 'echo Build failed; exit 1' ERR
-SKIP_ERR=true
 
-ARTIFACTS_DIR=build.artifacts
+BUILD_NUMBER=""
+BUILD_MODE=""
 CRASH_REPORT_URL=""
 BUILD_CRASHPAD_CLIENT="OFF"
+DEBUG_INFO="ON"
 
 while [[ "$#" -gt 0 ]]; do
     case $1 in
         -n|--number) BUILD_NUMBER="$2"; shift ;;
+        --build_mode) BUILD_MODE="$2"; shift ;;
         --crash_log_url) CRASH_REPORT_URL="$2"; BUILD_CRASHPAD_CLIENT=ON; shift ;;
         --debug_info) DEBUG_INFO="$2"; shift ;;
         *) echo "Unknown parameter passed: $1"; exit 1 ;;
@@ -38,33 +40,33 @@ while [[ "$#" -gt 0 ]]; do
 done
 
 if [ -z "$BUILD_NUMBER" ]; then echo "error: not set BUILD_NUMBER"; exit 1; fi
+if [ -z "$BUILD_MODE" ]; then echo "error: not set BUILD_MODE"; exit 1; fi
 
-BUILD_MODE=$(cat $ARTIFACTS_DIR/env/build_mode.env)
-MUSE_APP_BUILD_MODE=dev
-if [ "$BUILD_MODE" == "devel" ]; then MUSE_APP_BUILD_MODE=dev; fi
-if [ "$BUILD_MODE" == "nightly" ]; then MUSE_APP_BUILD_MODE=dev; fi
-if [ "$BUILD_MODE" == "testing" ]; then MUSE_APP_BUILD_MODE=testing; fi
-if [ "$BUILD_MODE" == "stable" ]; then MUSE_APP_BUILD_MODE=release; fi
+MUSE_APP_BUILD_MODE=$(bash ./buildscripts/ci/tools/get_app_build_mode.sh "$BUILD_MODE")
 
+echo "BUILD_MODE: $BUILD_MODE"
 echo "MUSE_APP_BUILD_MODE: $MUSE_APP_BUILD_MODE"
 echo "BUILD_NUMBER: $BUILD_NUMBER"
 echo "CRASH_REPORT_URL: $CRASH_REPORT_URL"
 
 MUSESCORE_REVISION=$(git rev-parse --short=7 HEAD)
 
-CMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
-MUSESCORE_INSTALL_DIR="../applebuild" \
-MUSE_APP_BUILD_MODE=$MUSE_APP_BUILD_MODE \
-MUSESCORE_BUILD_NUMBER=$BUILD_NUMBER \
-MUSESCORE_REVISION=$MUSESCORE_REVISION \
-MUSESCORE_CRASHREPORT_URL=$CRASH_REPORT_URL \
-MUSESCORE_BUILD_CRASHPAD_CLIENT=$BUILD_CRASHPAD_CLIENT \
-MUSESCORE_BUILD_VST_MODULE="ON" \
-MUSESCORE_BUILD_WEBSOCKET="ON" \
-MUSESCORE_DEBUG_INFO=${DEBUG_INFO:-"ON"} \
-bash ./ninja_build.sh -t installrelwithdebinfo
+PRESET=ci-macos
+if [ "$DEBUG_INFO" == "OFF" ]; then PRESET=ci-macos-no-debug-info; fi
 
-bash ./buildscripts/ci/tools/make_release_channel_env.sh -c $MUSE_APP_BUILD_MODE
+cmake --version
+echo "ninja version $(ninja --version)"
+
+# --fresh: switching presets must not leave behind values cached by the previous one
+cmake --fresh --preset "$PRESET" \
+    -DMUSE_APP_BUILD_MODE="$MUSE_APP_BUILD_MODE" \
+    -DCMAKE_BUILD_NUMBER="$BUILD_NUMBER" \
+    -DMUSESCORE_REVISION="$MUSESCORE_REVISION" \
+    -DMUSE_MODULE_DIAGNOSTICS_CRASHPAD_CLIENT="$BUILD_CRASHPAD_CLIENT" \
+    -DMUSE_MODULE_DIAGNOSTICS_CRASHREPORT_URL="$CRASH_REPORT_URL"
+cmake --build build.release
+cmake --install build.release
+
 bash ./buildscripts/ci/tools/make_version_env.sh $BUILD_NUMBER
 bash ./buildscripts/ci/tools/make_revision_env.sh $MUSESCORE_REVISION
 bash ./buildscripts/ci/tools/make_branch_env.sh

@@ -28,8 +28,8 @@ namespace mu::playback {
 class PlaybackControllerStub : public IPlaybackController
 {
 public:
-    bool isPlayAllowed() const override;
-    muse::async::Channel<bool> isPlayAllowedChanged() const override;
+    muse::RetCode isPlayAllowed() const override;
+    muse::async::Channel<muse::RetCode> isPlayAllowedChanged() const override;
 
     bool isPlaying() const override;
     muse::async::Channel<bool> isPlayingChanged() const override;

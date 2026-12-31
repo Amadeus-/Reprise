@@ -98,9 +98,9 @@
 #endif
 
 #ifdef MUSE_MODULE_SHORTCUTS
-#include "framework/shortcuts_v2/shortcutsmodule.h"
+#include "framework/shortcuts/shortcutsmodule.h"
 #else
-#include "framework/stubs/shortcuts_v2/shortcutsstubmodule.h"
+#include "framework/stubs/shortcuts/shortcutsstubmodule.h"
 #endif
 
 #ifdef MUSE_MODULE_TOAST
@@ -192,9 +192,6 @@
 #include "importexport/midi/midimodule.h"
 #else
 #include "stubs/importexport/midi/midimodule.h"
-#endif
-#ifdef MUE_BUILD_IMPEXP_MLSCORE_MODULE
-#include "importexport/mlscore/mlscoremodule.h"
 #endif
 #ifdef MUE_BUILD_IMPEXP_MNX_MODULE
 #include "importexport/mnx/mnxmodule.h"
@@ -418,9 +415,6 @@ std::shared_ptr<muse::IApplication> AppFactory::newGuiApp(const std::shared_ptr<
     app->addModule(new mu::iex::capella::CapellaModule());
 #endif
     app->addModule(new mu::iex::midi::MidiModule());
-#ifdef MUE_BUILD_IMPEXP_MLSCORE_MODULE
-    app->addModule(new mu::iex::mlscore::MlScoreModule());
-#endif
     app->addModule(new mu::iex::mnxio::MnxModule());
 #ifdef MUE_BUILD_IMPEXP_MUSEDATA_MODULE
     app->addModule(new mu::iex::musedata::MuseDataModule());
@@ -554,9 +548,6 @@ static void addConsoleModules(std::shared_ptr<MuseScoreConsoleApp> app)
     app->addModule(new mu::iex::capella::CapellaModule());
 #endif
     app->addModule(new mu::iex::midi::MidiModule());
-#ifdef MUE_BUILD_IMPEXP_MLSCORE_MODULE
-    app->addModule(new mu::iex::mlscore::MlScoreModule());
-#endif
     app->addModule(new mu::iex::mnxio::MnxModule());
 #ifdef MUE_BUILD_IMPEXP_MUSEDATA_MODULE
     app->addModule(new mu::iex::musedata::MuseDataModule());

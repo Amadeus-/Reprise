@@ -159,7 +159,8 @@ private:
 
     muse::Ret loadTemplate(const ProjectCreateOptions& projectOptions);
 
-    muse::Ret doLoad(const muse::io::path_t& path, const OpenParams& params, const std::string& format);
+    muse::Ret doLoad(const muse::io::path_t& path, const OpenParams& params, const std::string& format,
+                     const ProjectCreateOptions* templateOptions = nullptr);
     muse::Ret doImport(const muse::io::path_t& path, const OpenParams& params);
 
     // Reprise .repr: shared post-read engraving/audio/view setup, factored out of doLoad so both the file reader (doLoad)
