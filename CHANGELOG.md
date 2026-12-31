@@ -8,6 +8,12 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.35.2] — 2026-12-31
+
+### Changed
+- **The re-import name-collision prompt has clearer wording, with the key action words emphasized.** When a scan import's save would land on a name your Scores folder already holds, the prompt now reads "Your Scores folder already has a saved Reprise file for this scan." and asks whether you want to **save** it as a **new, separate copy**, **replace** the existing import, or **cancel** (keep the import open unsaved so you can save it under a different name) — with each of those action words shown in bold to match the buttons. Behavior is unchanged; only the message text changed.
+- The reusable branded confirmation dialog now renders its message as rich text, so any confirmation can emphasize words in bold (and break lines) in its message — a generic improvement that benefits all future confirm dialogs.
+
 ## [0.35.1] — 2026-12-30
 
 ### Changed
