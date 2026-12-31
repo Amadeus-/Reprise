@@ -1908,11 +1908,15 @@ void ImportConfirmModel::saveConfirmedProject()
     //! dir/base/canonicalPath/prevPath are plain copies), so it runs correctly after this model is gone.
     RepriseConfirmDialogConfig cfg;
     cfg.title = muse::qtrc("reprise", "A saved score with this name already exists");
+    //! Reprise 0.35.2: the message is a StyledText rich-text string (RepriseConfirmDialog.qml renders it as Text.StyledText).
+    //! The two lines are separated by <br><br> (a literal "\n" is NOT honored in StyledText), and the three action-words are
+    //! bolded with <b>…</b> to map each to its button: "save"/"new, separate copy" -> Save as new copy, "replace" -> Replace,
+    //! "cancel" -> Cancel. Line 1 is generic (no filename interpolation).
     cfg.message = muse::qtrc("reprise",
-                             "Your Scores folder already contains a score named \"%1\".\n\n"
-                             "Save this import as a new, separate copy, replace the existing score, or cancel and keep this "
-                             "import open without saving it yet.")
-                  .arg(base + ".repr");
+                             "Your Scores folder already has a saved Reprise file for this scan.<br><br>"
+                             "Do you want to <b>save</b> this import as a <b>new, separate copy</b> or <b>replace</b> the "
+                             "existing import with this version? (Choosing <b>cancel</b> will simply open this import without "
+                             "saving it, allowing you to then save it as a different name.)");
 
     //! "Cancel" (non-destructive, writes NOTHING): the imported score stays open as an unsaved working score (consistent with the
     //! "import opens unsaved" model); the user can Save / Save As later.
