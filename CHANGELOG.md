@@ -15,6 +15,11 @@ below `1.0.0` is pre-release.
 
 ### Changed
 - **The Scans list now shows your most-recently-modified scan at the top by default, instead of the most-recently-opened.** Opening a scan without changing it no longer bumps it to the top of the list; the default order is now Modified (newest first). The grid view follows the same default order, with the **New Scan** card kept at the top. You can still re-sort by any column at any time.
+- **Removed the duplicate "New Scan" button at the bottom of the Scans page, reclaiming vertical space.** The blue **New Scan** button in the bottom-right corner is gone; the **+ New Scan** entry pinned at the top of the list does the same thing, and dropping the bottom bar lets the Scans list show roughly one more row at a glance.
+- **Clearer wording for the re-import name-collision prompt.** When a scan import's save would land on a name your scores folder already holds, the prompt now presents the three choices as a tidy bulleted list — **Cancel** (open the import without saving it so you can save it under a different name), **Replace** the existing import with the new version, or **Save** this import **as new copy** — with the key action words emphasized. Behavior is unchanged; only the message text and layout changed.
+
+### Internal
+- Annotated the Home Scans page view-type default (List) in `projectconfiguration.cpp` as a tracked §8 divergence from upstream (which defaults to Grid), to be re-checked on each upstream sync.
 
 ## [0.35.2] — 2026-12-31
 
