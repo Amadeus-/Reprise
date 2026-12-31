@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <utility>
+
 #include <QObject>
 #include <QPointer>
 
@@ -163,6 +165,37 @@ public:
         return m_keypad.data();
     }
 
+    void registerConfirmDialog(QObject* model) override
+    {
+        m_confirmDialog = model;
+    }
+
+    void unregisterConfirmDialog(QObject* model) override
+    {
+        if (m_confirmDialog.data() == model)
+        {
+            m_confirmDialog = nullptr;
+        }
+    }
+
+    QObject* confirmDialogModel() const override
+    {
+        return m_confirmDialog.data();
+    }
+
+    void setPendingConfirmDialog(RepriseConfirmDialogConfig config) override
+    {
+        m_pendingConfirmDialog = std::move(config);
+    }
+
+    RepriseConfirmDialogConfig takePendingConfirmDialog() override
+    {
+        RepriseConfirmDialogConfig out = std::move(m_pendingConfirmDialog);
+        m_pendingConfirmDialog = RepriseConfirmDialogConfig();
+
+        return out;
+    }
+
 private:
     //! The live follow band + magnifier view-models (held as QPointers so they auto-null if a model is destroyed by some
     //! other path first). Driven by the dev reprise.proofing-debug-set-zoom handler through the Qt property system.
@@ -191,5 +224,15 @@ private:
     //! The live Correction keypad view-model (CorrectionKeypadModel), held as a QPointer so it auto-nulls if the proofing
     //! tab is torn down before the model unregisters. Driven by the dev reprise.keypad-action handler by meta-call.
     QPointer<QObject> m_keypad;
+
+    //! Reprise 0.35.1 REUSABLE BRANDED CONFIRMATION DIALOG. The live generic confirm dialog view-model (RepriseConfirmDialogModel),
+    //! held as a QPointer so it auto-nulls if the dialog is destroyed by some other path first. Driven by the dev
+    //! reprise.confirm-dialog-get-state / confirm-dialog-invoke handlers. Only one generic confirm dialog is up at a time.
+    QPointer<QObject> m_confirmDialog;
+
+    //! Reprise 0.35.1 -- the APP-LIFETIME pending config handed over by a consumer (setPendingConfirmDialog) and taken by the
+    //! freshly-created QML model in its load() (takePendingConfirmDialog). Holds the per-button std::function actions, so it lives
+    //! here -- not on the transient opener -- which is the lifetime fix (the opener may be gone before the model's load() runs).
+    RepriseConfirmDialogConfig m_pendingConfirmDialog;
 };
 }

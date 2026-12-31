@@ -97,6 +97,11 @@ public:
                                    const std::string& proofingScanSuffix = {},
                                    const std::vector<double>& skewAnglesDeg = {}) = 0;
 
+    // Reprise 0.35.0: read back the original source-scan path recorded by setReprBundleInfo (empty when none). Used by the
+    // post-import Confirm dialog's "Save and Continue" to name the first .repr from the scan's base name (import no longer
+    // auto-persists at recognition, so the save path is built at confirm time -- see ImportConfirmModel::saveConfirmedProject).
+    virtual muse::io::path_t reprOriginalScanPath() const = 0;
+
     // Reprise 0.19.0: record the "Confirm the basics" result so the NEXT save embeds importconfirm.json. Called by the confirm
     // dialog's apply (Save and Continue) BEFORE save(); never on Cancel. Idempotent; carried verbatim across later saves.
     virtual void setImportConfirmState(const reprise::ImportConfirmState& state) = 0;

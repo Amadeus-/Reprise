@@ -62,6 +62,7 @@ target_sources(reprise PRIVATE
     internal/proofingviewstateservice.h
     internal/iproofingviewcontrol.h
     internal/proofingviewcontrol.h
+    internal/repriseconfirmdialogconfig.h
     internal/iaudiverisinfo.h
     internal/audiverisinfoservice.cpp
     internal/audiverisinfoservice.h

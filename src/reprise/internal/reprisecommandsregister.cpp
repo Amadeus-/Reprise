@@ -117,6 +117,10 @@ static const std::vector<CommandInfo> s_commandInfos = {
     makeCommandInfo<ConfirmGetStateCommand>(),
     makeCommandInfo<DismissDialogCommand>(),
 
+    // Reprise 0.35.1 dev MCP/API tools for the GENERIC reusable branded confirm dialog: read its state, invoke a button by id
+    makeCommandInfo<ConfirmDialogGetStateCommand>(),
+    makeCommandInfo<ConfirmDialogInvokeCommand>(),
+
     // Reprise dev MCP/API tool: select a measure by global index and report its proofing-map rect (drives the A3 band)
     makeCommandInfo<ProofingDebugGotoCommand>(),
 

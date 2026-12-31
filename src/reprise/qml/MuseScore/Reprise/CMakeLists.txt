@@ -30,6 +30,8 @@ qt_add_qml_module(reprise_qml
         importerrormodel.h
         importconfirmmodel.cpp
         importconfirmmodel.h
+        repriseconfirmdialogmodel.cpp
+        repriseconfirmdialogmodel.h
         feedbackmodel.cpp
         feedbackmodel.h
         repriseeditimportdetailsmodel.cpp
@@ -60,6 +62,7 @@ qt_add_qml_module(reprise_qml
         ImportProgressDialog.qml
         ImportErrorDialog.qml
         ImportConfirmDialog.qml
+        RepriseConfirmDialog.qml
         FeedbackDialog.qml
         RepriseDialogSurface.qml
         ConfirmField.qml

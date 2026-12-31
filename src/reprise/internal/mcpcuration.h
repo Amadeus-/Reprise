@@ -142,6 +142,9 @@ inline const std::set<std::string>& mcpAllowlistPaths()
         "reprise/confirm-set-field",
         "reprise/confirm-get-state",
         "reprise/dismiss-dialog",
+        // dev tools (0.35.1) for the GENERIC reusable branded confirm dialog: read its state / invoke a button by id
+        "reprise/confirm-dialog-get-state",
+        "reprise/confirm-dialog-invoke",
         // dev "drive" tool: select a measure by global index and report its proofing-map rect (A3 follow band)
         "reprise/proofing-debug-goto",
         // dev "drive" tool: select a note by measure/staff/index and report its head box (B2 magnifier)

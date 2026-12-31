@@ -309,6 +309,17 @@ private:
     //! no Confirm dialog is open.
     muse::RetVal<DismissDialogCommand::Output> dismissDialog(const DismissDialogCommand& cmd);
 
+    //! Reprise 0.35.1 dev MCP/API read-only query: read the LIVE GENERIC reusable branded confirm dialog's title + message +
+    //! buttons through IProofingViewControl::confirmDialogModel() (it self-registers on load()), so a headless agent can verify
+    //! a confirmation before choosing a button -- distinct from confirmGetState(), which drives the post-import Confirm dialog.
+    //! hasModel=false when no generic confirm dialog is open. Runs on the Qt GUI thread.
+    muse::RetVal<ConfirmDialogGetStateCommand::Output> confirmDialogGetState() const;
+
+    //! Reprise 0.35.1 dev MCP/API "drive" tool: choose a button (by id) on the LIVE generic confirm dialog -- resolve its model
+    //! through IProofingViewControl::confirmDialogModel() and invoke(buttonId) by meta-call (running that button's bound action),
+    //! THEN close + settle the dialog window. Runs on the Qt GUI thread. ok=false + error when no generic confirm dialog is open.
+    muse::RetVal<ConfirmDialogInvokeCommand::Output> confirmDialogInvoke(const ConfirmDialogInvokeCommand& cmd);
+
     //! Start folder for the PDF picker: the stored Reprise folder if it still exists, else the Documents folder.
     muse::io::path_t defaultImportPdfDir() const;
     //! Persist the folder of the picked PDF (Reprise-private, independent of File > Open). Non-empty picks only.

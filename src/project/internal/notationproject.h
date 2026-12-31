@@ -148,6 +148,8 @@ public:
                            const std::string& proofingScanSuffix = {},
                            const std::vector<double>& skewAnglesDeg = {}) override;
 
+    muse::io::path_t reprOriginalScanPath() const override;
+
     void setImportConfirmState(const reprise::ImportConfirmState& state) override;
     bool hasImportConfirmState() const override;
     reprise::ImportConfirmState importConfirmState() const override;

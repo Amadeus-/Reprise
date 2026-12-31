@@ -1374,6 +1374,78 @@ struct DismissDialogCommand {
     };
 };
 
+//! NOTE Reprise 0.35.1 read-only MCP/API query for the GENERIC reusable branded confirm dialog (RepriseConfirmDialog -- distinct
+//! from the post-import "Confirm the basics" dialog that confirm-get-state/confirm-set-field drive). Reads the LIVE dialog's
+//! title + message + buttons so a headless agent can verify what a confirmation shows (and which button is the default /
+//! destructive) before invoking one, without a screenshot. Reaches the transient RepriseConfirmDialogModel through
+//! IProofingViewControl::confirmDialogModel() (it self-registers on load()); hasModel=false when no generic confirm dialog is open.
+struct ConfirmDialogGetStateCommand {
+    static const inline auto id = muse::rcommand::Command("command://reprise/confirm-dialog-get-state");
+    static const inline auto title = muse::MnemonicString("reprise", "Confirm dialog get state");
+    static const inline auto description
+        = muse::TranslatableString("reprise", "Read the live reusable branded confirm dialog's title, message and buttons");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::ReadOnly;
+
+    struct Output {
+        bool ok = false;
+        bool hasModel = false;      // whether a live generic confirm dialog is registered (open)
+        std::string title;
+        std::string message;
+        std::string buttonsJson;    // JSON array (string) -- see the field doc for the per-button shape
+        std::string error;
+    };
+
+    using O = ConfirmDialogGetStateCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether the query ran (always true; read hasModel for dialog presence)" },
+        muse::rcommand::Field{ "hasModel", &O::hasModel, "Whether a live generic confirm dialog is open (its view-model is registered)" },
+        muse::rcommand::Field{ "title", &O::title, "The dialog title" },
+        muse::rcommand::Field{ "message", &O::message, "The dialog body message" },
+        muse::rcommand::Field{ "buttonsJson", &O::buttonsJson,
+                               "JSON array of buttons in footer order: [{id,label,isDefault,isDestructive}]; pass an id to "
+                               "confirm-dialog-invoke to choose that button" },
+        muse::rcommand::Field{ "error", &O::error, "Error message (empty on success; names 'no confirm dialog open' when hasModel is false)" },
+    };
+};
+
+//! NOTE Reprise 0.35.1 MCP/API "drive" tool for the GENERIC reusable branded confirm dialog (RepriseConfirmDialog). Choose a
+//! button BY ID (as confirm-dialog-get-state reports them): resolves the live RepriseConfirmDialogModel through
+//! IProofingViewControl::confirmDialogModel() and invokes its invoke(buttonId) by meta-call -- running that button's bound C++
+//! action (e.g. the re-import collision's Save-as-new-copy / Replace / Cancel) -- then closes + settles the dialog window, the
+//! same safe teardown the QML button's root.hide() reaches. NEVER a bare window-close (that would leave the action un-run). NOT
+//! ReadOnly (a button's action may write/save the document). ok=false + error when no generic confirm dialog is open. An unknown
+//! id still closes the dialog (its invoke() is a safe no-op for an unknown id).
+struct ConfirmDialogInvokeCommand {
+    static const inline auto id = muse::rcommand::Command("command://reprise/confirm-dialog-invoke");
+    static const inline auto title = muse::MnemonicString("reprise", "Confirm dialog invoke");
+    static const inline auto description
+        = muse::TranslatableString("reprise", "Choose a button (by id) on the live reusable branded confirm dialog");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::None;
+
+    std::string buttonId;    // required: the button id to invoke (from confirm-dialog-get-state's buttonsJson)
+
+    static const inline auto input = std::tuple {
+        muse::rcommand::Field{ "buttonId", &ConfirmDialogInvokeCommand::buttonId,
+                               "The id of the button to choose (as reported by confirm-dialog-get-state's buttonsJson)",
+                               muse::rcommand::Presence::Required },
+    };
+
+    struct Output {
+        bool ok = false;
+        std::string buttonId;    // the requested id (echoed back)
+        std::string error;
+    };
+
+    using O = ConfirmDialogInvokeCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether a live generic confirm dialog was found and the button invoked" },
+        muse::rcommand::Field{ "buttonId", &O::buttonId, "The requested button id (echoed back)" },
+        muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
+    };
+};
+
 //! NOTE Reprise 0.20.0 dev-only MCP/API hook (gated to REPRISE_TEST_MODE): submit a feedback report END-TO-END through the
 //! LIVE IFeedbackSubmitService with the given canned field values, so a headless --test run can exercise the real multipart
 //! round-trip (and the pre-send DIAG) against the feedback endpoint WITHOUT the native file picker + on-screen dialog (those

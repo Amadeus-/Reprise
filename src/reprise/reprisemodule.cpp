@@ -160,6 +160,11 @@ void RepriseModule::resolveImports()
         //! -- it replaces the clean-import auto-close and the old "Import finished" notice.
         ir->registerQmlUri(Uri("musescore://reprise/importpdf/confirm"), "MuseScore.Reprise", "ImportConfirmDialog");
 
+        //! NOTE: Register the 0.35.1 REUSABLE branded confirmation dialog, a generic Yes/No-style confirm that a consumer
+        //! configures (title + message + buttons, each with a bound C++ action) via RepriseConfirmDialogModel's pending-config
+        //! handoff. Its first consumer is the re-import name-collision prompt (Save as new copy / Replace / Cancel).
+        ir->registerQmlUri(Uri("musescore://reprise/confirm-dialog"), "MuseScore.Reprise", "RepriseConfirmDialog");
+
         //! NOTE: Register the 0.20.0 Feedback dialog, opened by the FeedbackController's "Report a bug" / "Send feedback"
         //! Help-menu handlers with a `mode` query param that presets its Bug/Suggestion toggle.
         ir->registerQmlUri(Uri("musescore://reprise/feedback"), "MuseScore.Reprise", "FeedbackDialog");

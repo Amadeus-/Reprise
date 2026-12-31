@@ -763,6 +763,13 @@ void NotationProject::setReprBundleInfo(const muse::io::path_t& originalScanPath
     m_reprSkewAnglesDeg = skewAnglesDeg;
 }
 
+muse::io::path_t NotationProject::reprOriginalScanPath() const
+{
+    // Reprise 0.35.0: the source scan recorded by setReprBundleInfo. The Confirm dialog's "Save and Continue" names the
+    // first .repr from this path's base name (empty for a non-import project).
+    return m_reprOriginalPath;
+}
+
 void NotationProject::setImportConfirmState(const reprise::ImportConfirmState& state)
 {
     // Reprise 0.19.0: called by the confirm dialog's apply (Save and Continue) BEFORE save(); the next doSaveRepr embeds

@@ -170,11 +170,12 @@ private:
     //! Open the recognised MusicXML through MuseScore's native import (template-matched instruments + transposition stand).
     void openImported(const QString& outputPath);
 
-    //! Reprise Phase C: once the imported score is open in THIS window, auto-save it as a .repr bundle in the Scores
-    //! folder (de-duped name), make that the project's save file, and point the recent entry at it (replacing the
-    //! throwaway stripped-MusicXML temp the open added). Only valid for the in-window open -- a new-window import lives in
-    //! a separate instance whose project is not current here. Best-effort: a failure leaves the score open, just unsaved.
-    void autoSaveImportedAsRepr();
+    //! Reprise 0.35.0: once the imported score is open in THIS window, record the .repr bundle provenance (source scan +
+    //! import options) on the IN-MEMORY project so an explicit Save bundles it. Does NOT write a .repr -- import now opens as
+    //! an unsaved working project; the first on-disk write is the Confirm dialog's "Save and Continue" (the path-build +
+    //! de-dupe + recent-list repoint moved to ImportConfirmModel::saveConfirmedProject). Only meaningful for the in-window
+    //! open -- a new-window import lives in a separate instance whose project is not current here.
+    void recordReprBundleInfo();
 
     //! Declare the import a graceful failure because the recognised score never opened -- the open-scenario promise
     //! resolved with an error Ret, or the generous backstop elapsed with no master ever becoming current. Guarded by
@@ -240,7 +241,9 @@ private:
     bool m_lyricsAboveStaff = false;
 
     //! The scan-geometry-stripped MusicXML temp actually handed to the open scenario -- the recent entry the open adds
-    //! references this path; the .repr auto-save removes it and prepends the .repr instead.
+    //! references this path (it is also the imported project's path() until the first Save). Reprise 0.35.0: the recent-list
+    //! cleanup (drop this temp, prepend the real .repr) now happens at Save-and-Continue in ImportConfirmModel::
+    //! saveConfirmedProject, which reads the pre-save project->path() rather than this member.
     QString m_strippedOpenPath;
     QString m_stageText;
     int m_percent = -1;

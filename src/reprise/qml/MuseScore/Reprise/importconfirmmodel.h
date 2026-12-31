@@ -30,9 +30,11 @@
 #include "modularity/ioc.h"
 #include "async/asyncable.h"
 #include "global/iglobalconfiguration.h"
+#include "interactive/iinteractive.h"
 
 #include "project/iprojectsession.h"
 #include "project/irecentfilescontroller.h"
+#include "project/iprojectconfiguration.h"
 
 #include "notation/iselectinstrumentscenario.h"
 
@@ -135,6 +137,18 @@ class ImportConfirmModel : public QObject, public muse::Contextable, public muse
     //! import model's inject.
     muse::ContextInject<mu::project::IRecentFilesController> recentFilesController = { this };
 
+    //! Reprise 0.35.0: resolves the user's Scores folder (userProjectsPath) so "Save and Continue" can silently target it
+    //! for a freshly-imported project's FIRST .repr write (import no longer auto-persists). GlobalInject, matching the import
+    //! progress model's inject.
+    muse::GlobalInject<mu::project::IProjectConfiguration> projectConfiguration;
+
+    //! Reprise 0.35.1 RE-IMPORT COLLISION PROMPT: the interactive surface saveConfirmedProject() uses to OPEN the reusable
+    //! branded confirm dialog (RepriseConfirmDialogModel::open) for the three-way "a saved score with this name already exists"
+    //! prompt (Save as new copy / Replace / Cancel) when a fresh import's canonical target already exists. Context-scoped, the
+    //! same inject ImportPdfController uses. Under --test the target is redirected to a temp sandbox, so the prompt fires there
+    //! too (headless-testable via the reprise.confirm-dialog-* MCP tools) rather than being skipped.
+    muse::ContextInject<muse::IInteractive> interactive = { this };
+
     //! S1 (instrument selection): the context-scoped instrument-picker scenario. Wired here so the picker can be invoked
     //! from THIS dialog's model context (the same inject PartTreeItem uses) by chooseInstrument(). Resolved lazily (context
     //! attached after the ctor, like the others).
@@ -233,6 +247,28 @@ private:
     //! ones): metaTags + the title-frame Text (Fork A), tempo (Fork C), key sig, pickup, and a native-scoped time-sig re-bar
     //! (Fork B). Returns true if anything was applied (so the caller re-saves the .repr).
     bool applyEditsToScore();
+
+    //! Reprise 0.35.0 IMPORT SAVE-ON-CONFIRM: perform the FIRST on-disk write of a freshly-imported score, here at "Save and
+    //! Continue" (import no longer auto-persists at recognition -- see ImportProgressModel::recordReprBundleInfo). A newly-
+    //! imported project (isNewlyCreated) has no .repr path yet: silently SAVE-AS to the user's Scores folder (userProjectsPath),
+    //! named from the source scan's base name, with the same (N)-increment de-dupe the old auto-save used so a repeated import
+    //! of the same scan never clobbers an existing bundle. An already-saved project (a .repr reopened via Edit-import-details,
+    //! or one the tester explicitly save-as'd via MCP) just re-saves in place. After a successful save the real .repr is
+    //! prepended to the recent list and the throwaway import temp dropped. REPRISE_TEST_MODE: the IMPLICIT Scores-folder target
+    //! is SKIPPED (automated tester imports must never litter the user's Scores dir) -- but an explicit path already on the
+    //! project (a tester save-as) still saves normally. Best-effort: a failure leaves the score open + unsaved.
+    //!
+    //! Reprise 0.35.1 RE-IMPORT COLLISION PROMPT: once the target folder is resolved (redirected to a temp sandbox under --test),
+    //! if the CANONICAL name <dir>/<base>.repr is FREE the save is silent exactly as above (no dialog -- a first import of any
+    //! scan never prompts). If it ALREADY EXISTS, the REUSABLE branded three-way dialog (RepriseConfirmDialogModel::open) branches
+    //! on the button chosen: "Save as new copy" (the safe, accented default -- runs the (N)-increment de-dupe -> <base> (N).repr),
+    //! "Replace" (destructive, non-default -- overwrites <base>.repr in place), or "Cancel" (writes NOTHING; the imported score
+    //! stays open as an unsaved working score). Each button's action is an std::function captured BY VALUE and handed to the
+    //! independent confirm-dialog window via the app-lifetime IProofingViewControl, so it runs correctly even though THIS model is
+    //! destroyed the instant applyAndContinue() returns and the QML does root.hide() -- the lifetime fix that the old
+    //! interactive()->question() prompt lacked (its orphaned promise never presented). A defensive no-dialog-surface fallback
+    //! always picks the SAFE (N) copy, never Replace.
+    void saveConfirmedProject();
 
     //! 0.21.15 INSTRUMENT-NAME PREFERENCE-MEMORY. The absolute path of the global prefs file (<userAppDataPath>/
     //! instrument-name-prefs.json). Empty when IGlobalConfiguration is unresolvable (then the seed/record are safe no-ops).

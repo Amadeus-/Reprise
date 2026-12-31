@@ -27,6 +27,8 @@
 #include <unordered_set>
 #include <utility>
 
+#include <QDir>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -55,10 +57,15 @@
 #include "project/iprojectsession.h"
 #include "project/inotationproject.h"
 #include "project/irecentfilescontroller.h"
+#include "project/iprojectconfiguration.h"
 #include "project/types/projecttypes.h"
 #include "project/types/recentfile.h"
 
 #include "internal/importconfirmstate.h"
+
+//! Reprise 0.35.1: the reusable branded confirm dialog -- its static open() entry + the config/button structs. The re-import
+//! collision prompt below is its first consumer.
+#include "repriseconfirmdialogmodel.h"
 
 #include "engraving/types/fraction.h"
 #include "engraving/types/types.h"
@@ -1732,18 +1739,12 @@ void ImportConfirmModel::applyAndContinue()
 
         project->setImportConfirmState(state);
 
-        const muse::Ret ret = project->save();
-        if (!ret)
-        {
-            LOGW() << "Reprise confirm: re-save of the .repr failed: " << ret.toString();
-        }
-
-        //! Refresh the Scans-home recent card so it re-reads the just-saved score.mscz metadata (the EDITED Title/Composer),
-        //! not the pre-edit values cached when the import auto-save first prepended the entry.
-        if (recentFilesController())
-        {
-            recentFilesController()->prependRecentFile(mu::project::RecentFile(project->path()));
-        }
+        //! Reprise 0.35.0: the FIRST on-disk write of the imported score happens HERE (import no longer auto-persists at
+        //! recognition). saveConfirmedProject() silently SAVE-ASes a fresh import to the Scores folder, re-saves a reopened
+        //! .repr in place, is a no-op for the IMPLICIT Scores-folder target under --test, and repoints the Scans-home recent
+        //! card to the just-saved .repr (so it re-reads the EDITED Title/Composer). setImportConfirmState above ran first, so
+        //! importconfirm.json is embedded by this save.
+        saveConfirmedProject();
     }
 
     //! Release the modal single-import guard (the dtor also does, as a catch-all); the QML then closes the dialog.
@@ -1753,6 +1754,219 @@ void ImportConfirmModel::applyAndContinue()
     }
 
     LOGI() << "Reprise confirm dialog: applyAndContinue (applied=" << applied << ")";
+
+    return;
+}
+
+//! Reprise 0.35.1: write a freshly-imported project to `reprPath` (SaveAs), then repoint the Scans-home recent card to it and
+//! drop the throwaway import temp (`prevPath`). Shared by the NO-collision silent save and both re-import collision-prompt
+//! branches (Save as new copy / Replace), so the save + recent-list repoint stay identical across all three paths. `recentCtrl`
+//! may be null (the repoint is then skipped). Best-effort: a failed save logs and leaves the project open + unsaved. Free
+//! (file-local) so the async collision-prompt resolve callback can call it WITHOUT touching the (by-then-destroyed) model --
+//! it captures only the project + recent-files shared_ptrs (keeping both alive) and the paths, never `this`.
+static void saveImportedProjectTo(const mu::project::INotationProjectPtr& project,
+                                  const std::shared_ptr<mu::project::IRecentFilesController>& recentCtrl,
+                                  const muse::io::path_t& reprPath, const muse::io::path_t& prevPath)
+{
+    if (!project)
+    {
+        return;
+    }
+
+    const muse::Ret ret = project->save(reprPath, mu::project::SaveMode::SaveAs);
+    if (!ret)
+    {
+        LOGW() << "Reprise confirm: save-as of the imported project to the Scores folder failed: " << ret.toString();
+        return;
+    }
+
+    //! Point the recent list at the saved .repr and drop the throwaway import temp the open added (no-op if it was never
+    //! listed, or is the same path).
+    if (recentCtrl)
+    {
+        if (!prevPath.empty() && prevPath != reprPath)
+        {
+            recentCtrl->removeRecentFile(prevPath);
+        }
+        recentCtrl->prependRecentFile(mu::project::RecentFile(reprPath));
+    }
+
+    LOGI() << "Reprise confirm: imported score saved as .repr: " << reprPath.toQString();
+
+    return;
+}
+
+void ImportConfirmModel::saveConfirmedProject()
+{
+    const mu::project::INotationProjectPtr project = projectSession() ? projectSession()->project() : nullptr;
+    if (!project)
+    {
+        return;
+    }
+
+    //! Capture the pre-save path FIRST. For a fresh import this is the throwaway scan-geometry-stripped MusicXML temp the
+    //! open added to the recent list; once the real .repr lands we drop it. For an already-saved project it equals the final
+    //! path and is left untouched (the differs-check below).
+    const muse::io::path_t prevPath = project->path();
+
+    //! A project opened from a .repr (the 0.19.9 Edit-import-details reopen) or one the tester already SAVE-ASed via MCP has
+    //! an explicit path -> re-save in place (this also preserves an explicit MCP save/save-at/save-as target under --test).
+    //! Only a freshly-imported, never-saved project (isNewlyCreated) needs an implicit Scores-folder target built below.
+    if (!project->isNewlyCreated())
+    {
+        const muse::Ret ret = project->save();
+        if (!ret)
+        {
+            LOGW() << "Reprise confirm: re-save of the .repr failed: " << ret.toString();
+            return;
+        }
+
+        if (recentFilesController())
+        {
+            recentFilesController()->prependRecentFile(mu::project::RecentFile(project->path()));
+        }
+
+        return;
+    }
+
+    //! Build the silent Scores-folder target, reusing the old auto-save's logic: userProjectsPath() (fall back to the scan's
+    //! own folder if unconfigured), named from the source scan's base name, de-duped with a (N) increment so a repeat import
+    //! of the SAME scan never clobbers an existing bundle. The .repr suffix is defined canonically in project/internal/reprfile.h.
+    const QString scanPath = project->reprOriginalScanPath().toQString();
+    QString base = QFileInfo(scanPath).completeBaseName();
+    if (base.isEmpty())
+    {
+        base = project->displayName();
+    }
+    if (base.isEmpty())
+    {
+        base = QStringLiteral("Untitled");
+    }
+
+    QString dir = projectConfiguration() ? projectConfiguration()->userProjectsPath().toQString() : QString();
+    if (dir.isEmpty() && !scanPath.isEmpty())
+    {
+        dir = QFileInfo(scanPath).absolutePath();
+    }
+    if (dir.isEmpty())
+    {
+        LOGW() << "Reprise confirm: cannot resolve a Scores folder for the imported save; leaving the project unsaved";
+        return;
+    }
+
+    //! Reprise 0.35.1 SANDBOX REDIRECT (replaces the old REPRISE_TEST_MODE write-SKIP early-return): under automated --test we
+    //! must never litter the user's real Scores folder, yet we DO want the WHOLE save + collision flow to run so the re-import
+    //! collision prompt is headless-testable. So redirect the target dir to a throwaway temp sandbox (%TEMP%/reprise-test-saves);
+    //! everything downstream -- the canonical name, the collision check, the branded prompt, the (N) de-dupe, the save -- then
+    //! operates there, leaving the real Scores folder pristine while collisions fire normally. An EXPLICIT MCP save/save-at/
+    //! save-as to a chosen path is a different code path (the !isNewlyCreated branch above) and is unaffected.
+    if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE"))
+    {
+        dir = QDir::tempPath() + "/reprise-test-saves";
+    }
+
+    QDir().mkpath(dir);
+
+    //! Reprise 0.35.1 RE-IMPORT COLLISION PROMPT. The CANONICAL target is <dir>/<base>.repr (under --test, <dir> is the sandbox
+    //! set above). If it is FREE, save silently exactly as the 0.35.0 path did (a first import of any scan, or any import whose
+    //! name is still free, never prompts -- the old (N) loop would have yielded this same free name on its first check). Only an
+    //! ACTUAL name collision raises the dialog -- including under --test, where it now fires against the sandbox copy.
+    const QString canonicalPath = dir + "/" + base + ".repr";
+    if (!QFileInfo::exists(canonicalPath))
+    {
+        saveImportedProjectTo(project, recentFilesController(), muse::io::path_t(canonicalPath), prevPath);
+        return;
+    }
+
+    //! COLLISION: a .repr of this name already exists in the target folder (a re-import of the same scan, or a name clash). Ask
+    //! the user with the REUSABLE branded three-way confirm dialog (RepriseConfirmDialog). CRITICAL LIFETIME: this model is
+    //! destroyed the instant applyAndContinue() returns and the QML runs root.hide(), so each button's bound action must NEVER
+    //! touch `this`: it captures BY VALUE the project + recent-files shared_ptrs (each copy keeps its target alive past this model)
+    //! and the computed dir/base/paths, and drives the save from those alone. The dialog's OWN model (RepriseConfirmDialogModel)
+    //! holds those actions on the independent confirm-dialog window, so they outlive us. This is exactly why the old
+    //! interactive()->question() path failed here: its promise's onResolve was orphaned the moment our transient parent died on
+    //! root.hide(), so the prompt never presented. "Save as new copy" is the SAFE, accented default; "Replace" is destructive;
+    //! "Cancel" writes nothing.
+    const std::shared_ptr<mu::project::IRecentFilesController> recentCtrl = recentFilesController();
+
+    //! Defensive: if the dialog surfaces are somehow unresolvable, NEVER lose the import -- fall back to the SAFE, non-destructive
+    //! (N)-increment copy (the old 0.35.0 behaviour) rather than prompting or overwriting.
+    if (!interactive() || !proofingViewControl())
+    {
+        QString candidate = canonicalPath;
+        for (int32_t n = 2; QFileInfo::exists(candidate); ++n)
+        {
+            candidate = dir + "/" + base + " (" + QString::number(n) + ").repr";
+        }
+
+        LOGW() << "Reprise confirm: re-import collision but no dialog surface; defaulting to new copy " << candidate;
+        saveImportedProjectTo(project, recentCtrl, muse::io::path_t(candidate), prevPath);
+        return;
+    }
+
+    //! Build the three-button config. Each onInvoke captures by value (project/recentCtrl shared_ptrs keep their targets alive;
+    //! dir/base/canonicalPath/prevPath are plain copies), so it runs correctly after this model is gone.
+    RepriseConfirmDialogConfig cfg;
+    cfg.title = muse::qtrc("reprise", "A saved score with this name already exists");
+    cfg.message = muse::qtrc("reprise",
+                             "Your Scores folder already contains a score named \"%1\".\n\n"
+                             "Save this import as a new, separate copy, replace the existing score, or cancel and keep this "
+                             "import open without saving it yet.")
+                  .arg(base + ".repr");
+
+    //! "Cancel" (non-destructive, writes NOTHING): the imported score stays open as an unsaved working score (consistent with the
+    //! "import opens unsaved" model); the user can Save / Save As later.
+    RepriseConfirmButton cancelBtn;
+    cancelBtn.label = muse::qtrc("reprise", "Cancel");
+    cancelBtn.id = "cancel";
+    cancelBtn.isDefault = false;
+    cancelBtn.isDestructive = false;
+    cancelBtn.onInvoke = []()
+    {
+        LOGI() << "Reprise confirm: re-import collision -- user chose Cancel; leaving the imported score open + unsaved";
+    };
+
+    //! "Replace" (destructive): overwrite the existing <base>.repr in place.
+    RepriseConfirmButton replaceBtn;
+    replaceBtn.label = muse::qtrc("reprise", "Replace");
+    replaceBtn.id = "replace";
+    replaceBtn.isDefault = false;
+    replaceBtn.isDestructive = true;
+    replaceBtn.onInvoke = [project, recentCtrl, canonicalPath, prevPath]()
+    {
+        LOGI() << "Reprise confirm: re-import collision -- user chose Replace; overwriting the existing .repr";
+        saveImportedProjectTo(project, recentCtrl, muse::io::path_t(canonicalPath), prevPath);
+    };
+
+    //! "Save as new copy" (the SAFE, accented default): the SAME (N)-increment de-dupe the 0.35.0 path used -- <base> (2).repr,
+    //! (3)... The canonical name is known taken (that is why we are here), so the loop starts at n = 2.
+    RepriseConfirmButton saveNewCopyBtn;
+    saveNewCopyBtn.label = muse::qtrc("reprise", "Save as new copy");
+    saveNewCopyBtn.id = "save-new-copy";
+    saveNewCopyBtn.isDefault = true;
+    saveNewCopyBtn.isDestructive = false;
+    saveNewCopyBtn.onInvoke = [project, recentCtrl, dir, base, canonicalPath, prevPath]()
+    {
+        QString candidate = canonicalPath;
+        for (int32_t n = 2; QFileInfo::exists(candidate); ++n)
+        {
+            candidate = dir + "/" + base + " (" + QString::number(n) + ").repr";
+        }
+
+        LOGI() << "Reprise confirm: re-import collision -- user chose Save as new copy; writing " << candidate;
+        saveImportedProjectTo(project, recentCtrl, muse::io::path_t(candidate), prevPath);
+    };
+
+    //! Footer order (left -> right): Cancel, Replace, Save as new copy -- so the accented default sits right-most / primary.
+    cfg.buttons.push_back(std::move(cancelBtn));
+    cfg.buttons.push_back(std::move(replaceBtn));
+    cfg.buttons.push_back(std::move(saveNewCopyBtn));
+
+    LOGI() << "Reprise confirm: re-import collision on " << canonicalPath << " -- prompting (new copy / replace / cancel)";
+
+    //! Hand the config to the app-lifetime control + open the independent branded dialog, then RETURN: we may be destroyed
+    //! immediately (root.hide()), but the dialog + its bound actions stand alone.
+    RepriseConfirmDialogModel::open(proofingViewControl(), interactive(), std::move(cfg));
 
     return;
 }
