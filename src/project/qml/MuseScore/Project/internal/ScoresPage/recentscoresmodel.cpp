@@ -21,6 +21,8 @@
  */
 #include "recentscoresmodel.h"
 
+#include <limits>
+
 #include <QDateTime>
 
 #include "translation.h"
@@ -76,11 +78,18 @@ void RecentScoresModel::reloadRecentScores()
     std::vector<QVariantMap> items;
     items.reserve(recentScores.size() + 2);
 
+    // Reprise 0.36.0: the grid view force-includes these special rows (alwaysIncludeIndices) and applies the default
+    // Modified-descending sort, so give them sentinel mtimes that keep them pinned above every real scan: "New Scan"
+    // first, "No results" just below it. The list view excludes both rows from its sorted set, so this is grid-only.
+    const qlonglong NEW_SCAN_MTIME_SENTINEL = std::numeric_limits<qlonglong>::max();
+    const qlonglong NO_RESULTS_MTIME_SENTINEL = std::numeric_limits<qlonglong>::max() - 1;
+
     QVariantMap addItem;
     addItem[NAME_KEY] = muse::qtrc("project", "New Scan");
     addItem[IS_CREATE_NEW_KEY] = true;
     addItem[IS_NO_RESULTS_FOUND_KEY] = false;
     addItem[IS_CLOUD_KEY] = false;
+    addItem[MTIME_MS_KEY] = QVariant::fromValue<qlonglong>(NEW_SCAN_MTIME_SENTINEL);
     items.push_back(addItem);
 
     QVariantMap noResultsFoundItem;
@@ -88,6 +97,7 @@ void RecentScoresModel::reloadRecentScores()
     noResultsFoundItem[IS_CREATE_NEW_KEY] = false;
     noResultsFoundItem[IS_NO_RESULTS_FOUND_KEY] = true;
     noResultsFoundItem[IS_CLOUD_KEY] = false;
+    noResultsFoundItem[MTIME_MS_KEY] = QVariant::fromValue<qlonglong>(NO_RESULTS_MTIME_SENTINEL);
     items.push_back(noResultsFoundItem);
 
     for (const RecentFile& file : recentScores) {
@@ -304,6 +314,14 @@ QVariantMap RecentScoresModel::makeItem(const RecentFile& file) const
     obj[TIME_SINCE_MODIFIED_KEY] = DataFormatter::formatTimeSince(io::FileInfo(file.path).lastModified().date()).toQString();
     obj[IS_CREATE_NEW_KEY] = false;
     obj[IS_NO_RESULTS_FOUND_KEY] = false;
+
+    // Reprise 0.36.0: numeric/normalized sort keys for the Scans list header sorting. The display values
+    // (timeSinceModified is day-bucketed text, fileSize is a formatted string) sort wrongly, so the proxy's
+    // SorterValue keys off these instead: case-folded name, file mtime in epoch ms, raw byte size (0 = unknown).
+    obj[NAME_SORT_KEY] = cleanDisplayName(file).toLower();
+    obj[MTIME_MS_KEY] = QVariant::fromValue<qlonglong>(static_cast<qlonglong>(cardMeta.mtimeMs));
+    obj[FILE_SIZE_BYTES_KEY]
+        = QVariant::fromValue<qlonglong>((fileSize.ret && fileSize.val > 0) ? static_cast<qlonglong>(fileSize.val) : 0);
 
     return obj;
 }

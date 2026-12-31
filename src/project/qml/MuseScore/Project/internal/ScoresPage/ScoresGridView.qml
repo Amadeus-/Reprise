@@ -67,6 +67,18 @@ Item {
                 compareType: CompareType.Contains
             }
         ]
+
+        // Reprise 0.36.0: the grid shares the recent-scans model with the list view, so it follows the same default
+        // order: Modified descending (most-recently-modified first), replacing the former MRU order. The grid has no
+        // column headers, so this is a fixed default (not interactive). The "New Scan" / "No results" special rows are
+        // force-included above (alwaysIncludeIndices) and carry sentinel mtimes so they stay pinned at the top.
+        sorters: [
+            SorterValue {
+                roleName: "mtimeMs"
+                sortOrder: Qt.DescendingOrder
+                enabled: true
+            }
+        ]
     }
 
     SortFilterProxyModel {

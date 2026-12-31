@@ -217,12 +217,22 @@ TEST_F(Project_RecentScoresModelTest, Load_ItemFields)
     EXPECT_FALSE(cloudScore.value("isCreateNew").toBool());
     EXPECT_FALSE(cloudScore.value("isNoResultsFound").toBool());
 
+    // [THEN] Reprise 0.36.0: the numeric/normalized sort roles backing the Scans list header sorting are exposed.
+    // nameSortKey is the case-folded display name; fileSizeBytes is the raw size (0 = unknown); mtimeMs is the file's
+    // real last-modified time in epoch ms (0 here because the mocked path does not exist on disk).
+    EXPECT_EQ(cloudScore.value("nameSortKey").toString(), "my score");
+    EXPECT_EQ(cloudScore.value("fileSizeBytes").toLongLong(), 2048);
+    EXPECT_EQ(cloudScore.value("mtimeMs").toLongLong(), 0);
+
     // [THEN] The suffix is shown for files that aren't .mscz, and an unknown file size is empty
     const QVariantMap localFile = score(3);
     EXPECT_EQ(localFile.value("name").toString(), "b.musicxml");
     EXPECT_EQ(localFile.value("suffix").toString(), "musicxml");
     EXPECT_TRUE(localFile.value("fileSize").toString().isEmpty());
     EXPECT_FALSE(localFile.value("isCloud").toBool());
+
+    // [THEN] Reprise 0.36.0: an unknown file size surfaces as 0 in the numeric sort role.
+    EXPECT_EQ(localFile.value("fileSizeBytes").toLongLong(), 0);
 }
 
 // ==================================================
