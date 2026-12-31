@@ -1446,6 +1446,64 @@ struct ConfirmDialogInvokeCommand {
     };
 };
 
+//! NOTE Reprise dev MCP/API "drive" tool for muse's STANDARD modal dialog (muse://interactive/standard -- the Save / Don't save /
+//! Cancel prompt raised when closing a DIRTY project, and every other IInteractive::warning/question/info/error dialog). The
+//! headless --test window cannot be answered by the synthetic send-mouse / send-key a real click uses (keynav sticks on the default
+//! button), so this answers the dialog PROGRAMMATICALLY through its OWN result mechanism -- exactly as a button click does -- never
+//! by synthetic input. It resolves the live StandardDialog as the QObject parent of interactive()->topWindow() (muse's WindowView
+//! owns its QQuickView as a child and registers THAT as the top window), OBSERVES its buttons (returned in buttonsJson), and -- when
+//! a `role` is given -- INVOKES one by setting the dialog's `ret` to { errcode:0, value:{ buttonId, showAgain:true }} then calling
+//! hide(), the identical path StandardDialogPanel.onClicked runs, which resolves the pending warning()/question() promise with that
+//! button. `role` is a SEMANTIC button name (save | dontSave | cancel | ok | discard | yes | no | close | continue | apply | retry |
+//! ignore), matched to the dialog's buttons by muse IInteractive::Button id; an EMPTY role OBSERVES only (invokes nothing). Dev-only:
+//! REFUSES (ok=false) outside REPRISE_TEST_MODE. found=false when no standard dialog is open; error when the requested role is
+//! unknown or is not among the dialog's buttons. Allowlisted (mcpcuration.h) alongside the other dev dialog-drive tools.
+struct AnswerStandardDialogCommand {
+    static const inline auto id = muse::rcommand::Command("command://reprise/answer-standard-dialog");
+    static const inline auto title = muse::MnemonicString("reprise", "Answer standard dialog");
+    static const inline auto description
+        = muse::TranslatableString("reprise", "Observe and answer muse's standard Save/Don't-save/Cancel (etc.) dialog by button role");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::None;
+
+    std::string role;   // optional: save|dontSave|cancel|ok|discard|yes|no|close|continue|apply|retry|ignore; empty = observe only
+
+    static const inline auto input = std::tuple {
+        muse::rcommand::Field{ "role", &AnswerStandardDialogCommand::role,
+                               "Semantic button to invoke: save | dontSave | cancel | ok | discard | yes | no | close | continue | "
+                               "apply | retry | ignore. Empty = observe the buttons (buttonsJson) without invoking any "
+                               "(optional; default empty)",
+                               muse::rcommand::Presence::Optional },
+    };
+
+    struct Output {
+        bool ok = false;
+        bool found = false;       // whether a muse standard dialog was open (the top window is a StandardDialog)
+        bool invoked = false;     // whether a button was invoked (false when role was empty / observe-only)
+        int buttonId = -1;        // the muse Button id invoked (IInteractive::Button int), -1 if none
+        std::string role;         // the requested role (echoed back)
+        std::string dialogTitle;  // the dialog's window title (context)
+        std::string buttonsJson;  // JSON array of the observed buttons: [{buttonId,text,role,isAccent,isDefault}]
+        std::string error;
+    };
+
+    using O = AnswerStandardDialogCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether the requested operation succeeded: a dialog was observed (empty role) or a "
+                               "button was invoked (role given). false (with found/buttonsJson still set) when the role is unknown "
+                               "or absent, or (found=false) when no standard dialog is open" },
+        muse::rcommand::Field{ "found", &O::found, "Whether a muse standard dialog is open (the top window is a StandardDialog)" },
+        muse::rcommand::Field{ "invoked", &O::invoked, "Whether a button was invoked (false for an empty/observe-only role)" },
+        muse::rcommand::Field{ "buttonId", &O::buttonId, "The muse Button id invoked (IInteractive::Button int; -1 if none)" },
+        muse::rcommand::Field{ "role", &O::role, "The requested role (echoed back)" },
+        muse::rcommand::Field{ "dialogTitle", &O::dialogTitle, "The dialog's window title" },
+        muse::rcommand::Field{ "buttonsJson", &O::buttonsJson,
+                               "JSON array of the dialog's buttons in footer order: [{buttonId,text,role,isAccent,isDefault}] "
+                               "(role is muse's ButtonRole int; buttonId is the IInteractive::Button int to pass as `role`'s target)" },
+        muse::rcommand::Field{ "error", &O::error, "Error message (empty on success; names 'no standard dialog open' when found is false)" },
+    };
+};
+
 //! NOTE Reprise 0.20.0 dev-only MCP/API hook (gated to REPRISE_TEST_MODE): submit a feedback report END-TO-END through the
 //! LIVE IFeedbackSubmitService with the given canned field values, so a headless --test run can exercise the real multipart
 //! round-trip (and the pre-send DIAG) against the feedback endpoint WITHOUT the native file picker + on-screen dialog (those

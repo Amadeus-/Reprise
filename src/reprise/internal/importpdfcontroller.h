@@ -320,6 +320,13 @@ private:
     //! THEN close + settle the dialog window. Runs on the Qt GUI thread. ok=false + error when no generic confirm dialog is open.
     muse::RetVal<ConfirmDialogInvokeCommand::Output> confirmDialogInvoke(const ConfirmDialogInvokeCommand& cmd);
 
+    //! Reprise dev MCP/API "drive" tool (--test gated): observe + answer muse's STANDARD modal dialog (muse://interactive/standard
+    //! -- the dirty-close Save/Don't-save/Cancel prompt + every other IInteractive::warning/question/info/error). Resolves the live
+    //! StandardDialog as topWindow()->parent(), reads its buttons, and (when a role is given) invokes one by setting the dialog's
+    //! `ret` and calling hide() -- the same result path a button click runs, which resolves the pending promise. NEVER synthetic
+    //! input, never a bare window-close. Runs on the Qt GUI thread. found=false when no standard dialog is open.
+    muse::RetVal<AnswerStandardDialogCommand::Output> answerStandardDialog(const AnswerStandardDialogCommand& cmd);
+
     //! Start folder for the PDF picker: the stored Reprise folder if it still exists, else the Documents folder.
     muse::io::path_t defaultImportPdfDir() const;
     //! Persist the folder of the picked PDF (Reprise-private, independent of File > Open). Non-empty picks only.
