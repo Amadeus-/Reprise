@@ -682,6 +682,16 @@ Ret NotationProject::doSaveRepr(const muse::io::path_t& path, bool isAutosave)
 
 void NotationProject::flushReprViewStateOnClose()
 {
+    // Reprise --test: suppress this silent write-on-close flush under REPRISE_TEST_MODE. It persists ONLY ephemeral view state
+    // (followed measure + band/magnifier zoom + navigator state) back into the real on-disk .repr -- nothing the automation
+    // harness ever validates -- but it does so by rewriting the fixture file, which bumps its mtime every time a proofed .repr is
+    // closed. The 0.35.1 --test Scores-dir sandbox redirect intercepts the IMPORT save but NOT this in-place patch (it writes to
+    // the project's own path(), not userProjectsPath()), so test fixtures were still being touched on close. Skipping the flush is
+    // the correct --test behaviour (redirecting it to the sandbox would write a copy nothing ever reads); production is unchanged.
+    if (qEnvironmentVariableIsSet("REPRISE_TEST_MODE")) {
+        return;
+    }
+
     // Reprise 0.18.2 write-on-close: see the header. Only a .repr-backed project with a real file on disk -- a plain score or an
     // unsaved fresh project has no .repr to patch.
     const muse::io::path_t reprPath = path();

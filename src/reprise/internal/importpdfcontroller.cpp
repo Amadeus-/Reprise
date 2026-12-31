@@ -4010,6 +4010,40 @@ muse::RetVal<ConfirmDialogInvokeCommand::Output> ImportPdfController::confirmDia
     return RV::make_ok(out);
 }
 
+//! If `w`'s QOBJECT parent is a live muse StandardDialog, return that dialog object, else nullptr.
+//!
+//! muse's StandardDialog.qml is StyledDialogView -> DialogView -> WindowView (a QObject, NOT a scene QQuickItem). WindowView::
+//! initView() creates the dialog's QQuickView and calls `m_view->QObject::setParent(this)`, so the window's QOBJECT parent IS the
+//! DialogView. The authoritative "this is a muse StandardDialog" signal is that parent exposing BOTH `customButtons` (StandardDialog
+//! QML property) AND `ret` (DialogView C++ Q_PROPERTY) -- which also excludes the fork's OWN StyledDialogView dialogs (import
+//! options/progress/confirm: they declare neither).
+//!
+//! CRITICAL (the Rev-2 bug): a QWindow* must be narrowed to QObject before parent() is read, because QWindow::parent(Visibility)
+//! SHADOWS QObject::parent() and returns the parent WINDOW -- null for a transient-only modal like this one -- NOT the QObject
+//! parent. The old `QWindow* tw; tw->parent()` therefore always got nullptr and every detection failed with "class QQuickView".
+static QObject* asMuseStandardDialog(QWindow* w)
+{
+    if (!w)
+    {
+        return nullptr;
+    }
+
+    //! Read the QOBJECT parent explicitly (static_cast to the QObject base selects QObject::parent(), not QWindow::parent()).
+    QObject* p = static_cast<QObject*>(w)->parent();
+    if (!p)
+    {
+        return nullptr;
+    }
+
+    const QMetaObject* mo = p->metaObject();
+    if (!mo || mo->indexOfProperty("customButtons") < 0 || mo->indexOfProperty("ret") < 0)
+    {
+        return nullptr;
+    }
+
+    return p;
+}
+
 muse::RetVal<AnswerStandardDialogCommand::Output> ImportPdfController::answerStandardDialog(const AnswerStandardDialogCommand& cmd)
 {
     using RV = muse::RetVal<AnswerStandardDialogCommand::Output>;
@@ -4025,26 +4059,60 @@ muse::RetVal<AnswerStandardDialogCommand::Output> ImportPdfController::answerSta
         return RV::make_ok(out);
     }
 
-    //! Resolve the live StandardDialog. muse's WindowView creates its QQuickView with the WindowView (the StyledDialogView-derived
-    //! StandardDialog) as the QQuickView's QObject PARENT, and registers THAT QQuickView as the interactive stack's top window. So
-    //! the dialog object is simply topWindow()->parent(). It carries `ret` (DialogView, a C++ Q_PROPERTY) + `customButtons`
-    //! (StandardDialog, a QML property); the presence of BOTH is the authoritative "this is a muse standard dialog" signal, which
-    //! also excludes the fork's own StyledDialogView dialogs (they declare neither).
-    QWindow* tw = interactive() ? interactive()->topWindow() : nullptr;
+    //! Resolve the live muse StandardDialog ROBUSTLY (see asMuseStandardDialog for the structure + the narrow-to-QObject rule).
+    //! Stage 1: the interactive stack's top window -- the StandardDialog's QQuickView is pushed there by onOpen when warning()/
+    //! question() opens it, so its QOBJECT parent is normally the dialog. Stage 2 (fallback): scan every top-level window for a
+    //! StandardDialog-parented one, preferring a VISIBLE window; this covers the cases where topWindow() is momentarily off-stack
+    //! (project-open/close churn) or resolves a stale/hidden window. Under --test the modal is parked OFF any physical screen but
+    //! stays logically shown, so isVisible() is still true there; the firstAny tail only matters if a backend reports it hidden.
     QWindow* mw = mainWindow() ? mainWindow()->qWindow() : nullptr;
-    if (!tw || tw == mw)
+    QWindow* tw = interactive() ? interactive()->topWindow() : nullptr;
+
+    QObject* dlg = nullptr;
+    if (tw && tw != mw)
     {
-        out.error = "no standard dialog is open (the top window is the main window)";
-        return RV::make_ok(out);
+        dlg = asMuseStandardDialog(tw);
     }
 
-    QObject* dlg = tw->parent();
-    if (!dlg
-        || dlg->metaObject()->indexOfProperty("customButtons") < 0
-        || dlg->metaObject()->indexOfProperty("ret") < 0)
+    if (!dlg)
     {
-        out.error = std::string("the top window is not a muse standard dialog (class ")
-                    + (tw->metaObject() ? tw->metaObject()->className() : "?") + ")";
+        QObject* firstAny = nullptr;
+        const QList<QWindow*> windows = QGuiApplication::topLevelWindows();
+        for (QWindow* w : windows)
+        {
+            if (!w || w == mw)
+            {
+                continue;
+            }
+
+            QObject* d = asMuseStandardDialog(w);
+            if (!d)
+            {
+                continue;
+            }
+
+            if (!firstAny)
+            {
+                firstAny = d;
+            }
+
+            if (w->isVisible())
+            {
+                dlg = d;
+                break;
+            }
+        }
+
+        if (!dlg)
+        {
+            dlg = firstAny;
+        }
+    }
+
+    if (!dlg)
+    {
+        out.error = std::string("no muse standard dialog is open (top window class ")
+                    + (tw ? (tw->metaObject() ? tw->metaObject()->className() : "?") : "none") + ")";
         return RV::make_ok(out);
     }
 
