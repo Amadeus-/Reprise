@@ -7,7 +7,7 @@
 Reprise is a focused music-scanning and correction tool built on
 [MuseScore Studio](https://github.com/musescore/MuseScore). It takes a scanned PDF
 or image of sheet music, runs optical music recognition (OMR) with
-[Audiveris](https://github.com/Audiveris/audiveris), and gives you a streamlined
+[Audiveris](https://github.com/Amadeus-/audiveris), and gives you a streamlined
 workflow to correct the result and export clean **MusicXML** — or hand the score
 onward to MuseScore to finish.
 
@@ -146,7 +146,7 @@ retained in full.
 
 ## Requirements
 
-- **[Audiveris](https://github.com/Audiveris/audiveris)** (installed separately) —
+- **[Audiveris](https://github.com/Amadeus-/audiveris)** —
   performs the PDF optical music recognition. Reprise auto-detects it at its
   default install location.
 - **Tesseract OCR** — **bundled inside Audiveris**, *not* a separate install. The OCR
@@ -155,8 +155,7 @@ retained in full.
 
 ## Audiveris engine (our fork)
 
-Reprise's optical music recognition runs on **our fork of Audiveris** —
-[github.com/Amadeus-/audiveris](https://github.com/Amadeus-/audiveris). Audiveris is licensed
+Reprise's optical music recognition runs on **our fork of [Audiveris](https://github.com/Amadeus-/audiveris)**. Audiveris is licensed
 **AGPL-3.0**, and that fork is the complete **corresponding source** for the Audiveris engine
 Reprise uses. Our fork carries engine improvements not yet in upstream Audiveris (neither its
 release nor its development branch). This is a **living list**, extended as we add fork patches:
@@ -193,7 +192,7 @@ For the underlying build system and dependencies, see MuseScore's
 
 - **[MuseScore Studio](https://github.com/musescore/MuseScore)** — the notation,
   engraving, and playback engine Reprise is built on.
-- **[Audiveris](https://github.com/Audiveris/audiveris)** — optical music
+- **[Audiveris](https://github.com/Amadeus-/audiveris)** — optical music
   recognition.
 - **[Tesseract](https://github.com/tesseract-ocr/tesseract)** — OCR for text and
   lyrics (bundled within Audiveris).
