@@ -173,8 +173,11 @@ release nor its development branch). This is a **living list**, extended as we a
   it to the correct staff of a grand staff.
 - **Footer text** — recognizes bottom-of-page footer lines (licenses, attributions, engraving notes) that
   were previously read as scattered lyrics, and emits them as explicitly-typed footer credits. Reprise
-  places each one in the score's footer frame with its scan alignment (left / center / right) preserved,
-  without disturbing the title, composer, or lyricist.
+  places each one in the score's footer frame, preserving its alignment from where the line sits on the
+  page: alignment is read edge-first — a line flush to the left margin renders left (even when its wide
+  text happens to straddle the page center), a line right-flush renders right, and only a line indented
+  from both margins and sitting roughly page-centered renders centered. The title, composer, and lyricist
+  are left undisturbed.
 
 ## Building & running
 

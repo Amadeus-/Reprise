@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+  <work>
+    <work-title>All Left Footer</work-title>
+  </work>
+  <identification>
+    <encoding>
+      <software>Reprise</software>
+    </encoding>
+  </identification>
+  <credit page="1">
+    <credit-type>footer</credit-type>
+    <credit-words justify="left" halign="left" default-x="110" default-y="96" font-size="8">All-left footer line one</credit-words>
+  </credit>
+  <credit page="1">
+    <credit-type>footer</credit-type>
+    <credit-words justify="left" halign="left" default-x="108" default-y="80" font-size="8">All-left footer line two</credit-words>
+  </credit>
+  <part-list>
+    <score-part id="P1">
+      <part-name>Music</part-name>
+    </score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <key>
+          <fifths>0</fifths>
+        </key>
+        <time>
+          <beats>4</beats>
+          <beat-type>4</beat-type>
+        </time>
+        <clef>
+          <sign>G</sign>
+          <line>2</line>
+        </clef>
+      </attributes>
+      <note>
+        <pitch>
+          <step>C</step>
+          <octave>4</octave>
+        </pitch>
+        <duration>4</duration>
+        <voice>1</voice>
+        <type>whole</type>
+      </note>
+    </measure>
+  </part>
+</score-partwise>

@@ -543,6 +543,109 @@ TEST_F(MusicXml_Tests, repriseFooterStacking) {
     delete score;
 }
 
+//! Reprise 0.38.0 (footer alignment keyed off EMITTED halign, not default-x): these fixtures carry NO <page-layout>, so
+//! the importer's page width is 0 -- exactly the stripped-scan condition under which the old default-x heuristic
+//! collapsed every footer line to "right" (the Wine-Dark-Sea bug). Alignment must now come from the credit-words halign.
+
+//! ALL-LEFT: two halign=left footer lines -> ONE merged LEFT stacked block (the target end-state once Audiveris emits
+//! halign=left for every footer line). Not "right".
+TEST_F(MusicXml_Tests, repriseFooterAllLeft) {
+    MScore::debugMode = true;
+    setValue(PREF_IMPORT_MUSICXML_INFERTEXT, Val(true));
+
+    MasterScore* score = readScore(XML_IO_DATA_DIR + "testRepriseFooterAllLeft.xml");
+    ASSERT_TRUE(score);
+    fixupScore(score);
+    score->doLayout();
+
+    const std::vector<RepriseFrameText> texts = collectRepriseFrameTexts(score);
+    int footerCount = 0;
+    String footerText;
+    AlignH footerAlign = AlignH::RIGHT;   // start at RIGHT so a missing footer can't accidentally read LEFT
+    for (const RepriseFrameText& ft : texts) {
+        if (!ft.firstFrame && ft.style == TextStyleType::DEFAULT) {
+            ++footerCount;
+            footerText = ft.text;
+            footerAlign = ft.alignH;
+        }
+    }
+    EXPECT_EQ(footerCount, 1) << "two same-(left)-alignment lines must merge into ONE footer block";
+    EXPECT_EQ(footerAlign, AlignH::LEFT) << "all-left footer must render LEFT (never a synthesized right)";
+    EXPECT_EQ(footerText.count(String(u"\n")), 1) << "the merged left block must hold two stacked rows";
+    EXPECT_TRUE(footerText.contains(u"All-left footer line one"));
+    EXPECT_TRUE(footerText.contains(u"All-left footer line two"));
+
+    delete score;
+}
+
+//! ALL-RIGHT: two halign=right footer lines -> ONE merged RIGHT stacked block. Genuine right stays right.
+TEST_F(MusicXml_Tests, repriseFooterAllRight) {
+    MScore::debugMode = true;
+    setValue(PREF_IMPORT_MUSICXML_INFERTEXT, Val(true));
+
+    MasterScore* score = readScore(XML_IO_DATA_DIR + "testRepriseFooterAllRight.xml");
+    ASSERT_TRUE(score);
+    fixupScore(score);
+    score->doLayout();
+
+    const std::vector<RepriseFrameText> texts = collectRepriseFrameTexts(score);
+    int footerCount = 0;
+    String footerText;
+    AlignH footerAlign = AlignH::LEFT;
+    for (const RepriseFrameText& ft : texts) {
+        if (!ft.firstFrame && ft.style == TextStyleType::DEFAULT) {
+            ++footerCount;
+            footerText = ft.text;
+            footerAlign = ft.alignH;
+        }
+    }
+    EXPECT_EQ(footerCount, 1) << "two same-(right)-alignment lines must merge into ONE footer block";
+    EXPECT_EQ(footerAlign, AlignH::RIGHT) << "genuinely all-right footer stays RIGHT";
+    EXPECT_EQ(footerText.count(String(u"\n")), 1) << "the merged right block must hold two stacked rows";
+
+    delete score;
+}
+
+//! MIXED left+center: the regression that the all-center fixture missed. A left line + a center line must NEVER
+//! synthesize a spurious "right": the left line gets a LEFT footer text, the center line a CENTER footer text, as two
+//! distinct groups. (With NO page-layout, the OLD default-x heuristic produced ONE merged "right" text for both.)
+TEST_F(MusicXml_Tests, repriseFooterMixedNoSpuriousRight) {
+    MScore::debugMode = true;
+    setValue(PREF_IMPORT_MUSICXML_INFERTEXT, Val(true));
+
+    MasterScore* score = readScore(XML_IO_DATA_DIR + "testRepriseFooterMixed.xml");
+    ASSERT_TRUE(score);
+    fixupScore(score);
+    score->doLayout();
+
+    const std::vector<RepriseFrameText> texts = collectRepriseFrameTexts(score);
+    int footerCount = 0;
+    bool anyRight = false;
+    bool leftLineIsLeft = false;
+    bool centerLineIsCenter = false;
+    for (const RepriseFrameText& ft : texts) {
+        if (ft.firstFrame || ft.style != TextStyleType::DEFAULT) {
+            continue;
+        }
+        ++footerCount;
+        if (ft.alignH == AlignH::RIGHT) {
+            anyRight = true;
+        }
+        if (ft.text.contains(u"Only for performance") && ft.alignH == AlignH::LEFT) {
+            leftLineIsLeft = true;
+        }
+        if (ft.text.contains(u"Performing from or distributing") && ft.alignH == AlignH::HCENTER) {
+            centerLineIsCenter = true;
+        }
+    }
+    EXPECT_FALSE(anyRight) << "a left+center footer mix must NOT synthesize a spurious right-aligned text";
+    EXPECT_TRUE(leftLineIsLeft) << "the emitted-left footer line must render LEFT";
+    EXPECT_TRUE(centerLineIsCenter) << "the emitted-center footer line must render CENTER";
+    EXPECT_EQ(footerCount, 2) << "left + center = two distinct alignment groups (one LEFT text, one CENTER text)";
+
+    delete score;
+}
+
 TEST_F(MusicXml_Tests, accidentals1) {
     musicXmlIoTest("testAccidentals1");
 }

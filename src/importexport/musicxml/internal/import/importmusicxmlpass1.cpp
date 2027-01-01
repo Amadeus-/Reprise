@@ -839,6 +839,33 @@ static Align alignForCreditWords(const CreditWords* const w, const int pageWidth
     return align;
 }
 
+// Reprise §8 divergence (re-check on +Update): a footer credit's horizontal alignment is taken from its EMITTED MusicXML
+// halign (then justify), NOT derived from default-x. The scan-geometry stripper removes <page-layout>, so on a real
+// stripped scan the importer's page width is 0 and alignForCreditWords() would collapse EVERY nonzero default-x to RIGHT
+// -- synthesizing a spurious "right" for a left/center footer (the Wine-Dark-Sea mixed-alignment bug). The emitted
+// halign survives the strip (it is not a position attribute) and is authoritative. Falls back to the default-x heuristic
+// ONLY when a real page width exists AND no halign/justify was emitted; it NEVER synthesizes right from no information.
+static AlignH footerHAlignForCredit(const CreditWords* const w, const int pageWidth)
+{
+    String a = w->hAlign.toLower();
+    if (a.isEmpty()) {
+        a = w->justify.toLower();
+    }
+    if (a == u"left") {
+        return AlignH::LEFT;
+    }
+    if (a == u"center" || a == u"centre") {
+        return AlignH::HCENTER;
+    }
+    if (a == u"right") {
+        return AlignH::RIGHT;
+    }
+    if (pageWidth > 0) {
+        return alignForCreditWords(w, pageWidth, TextStyleType::DEFAULT).horizontal;
+    }
+    return AlignH::LEFT;
+}
+
 //---------------------------------------------------------
 //   creditWordTypeToTid
 //---------------------------------------------------------
@@ -1098,15 +1125,17 @@ static VBox* addCreditWords(Score* score, const CreditWordsList& crWords, const 
     // collected and emitted as ONE multi-line Text per horizontal alignment, merged in document order. A single Text
     // stacks its \n-separated lines, so multiple footer lines that share an alignment render as DISTINCT stacked rows
     // instead of superimposing at the same frame position (every DEFAULT-style frame text otherwise self-anchors to the
-    // same spot in the VBox -> the ~3-lines-collapsed-into-one bug). Each alignment keeps its own L/C/R anchor (from
-    // default-x), so differently-aligned footer items occupy their own column without overlap.
+    // same spot in the VBox -> the ~3-lines-collapsed-into-one bug). The grouping + per-group alignment key off each
+    // credit's EMITTED halign (footerHAlignForCredit), NOT default-x, so a left+center mix never synthesizes a spurious
+    // "right" (the Wine-Dark-Sea bug: stripped scans have no page width, which made the default-x heuristic collapse to
+    // right). Differently-aligned footer items occupy their own column without overlap.
     struct FooterGroup { AlignH h; String text; };
     std::vector<FooterGroup> footerGroups;
     for (const CreditWords* w : words) {
         if (w->type != u"footer") {
             continue;
         }
-        const AlignH h = alignForCreditWords(w, pageSize.width(), TextStyleType::DEFAULT).horizontal;
+        const AlignH h = footerHAlignForCredit(w, pageSize.width());
         FooterGroup* g = nullptr;
         for (FooterGroup& fg : footerGroups) {
             if (fg.h == h) {
