@@ -103,8 +103,10 @@ compatibility.
 - **Fully offline** — no account, sign-in, or network connection required; the
   online/cloud module is compiled out entirely, and every save goes straight to a
   local file (no cloud/computer save-location chooser).
-- **Recognized instruments are kept** — the instruments Audiveris identifies during recognition, and their
-  transposition, are preserved rather than forced to piano, and you can reassign any part in the **Layout** panel.
+- **Recognized instruments are kept** — the instruments Audiveris identifies during recognition are preserved
+  rather than forced to piano, and you can reassign any part's instrument while confirming an import. Reassigning is
+  a pure relabel: it changes only the part's name and its playback sound, and never moves the recognized notes or
+  their pitches — what the page shows is exactly what you get.
 - **Built on MuseScore's editor** — full score editing, **MusicXML / MIDI import and
   export**, and **playback**.
 - **Report a bug or send feedback** — **Help ▸ Report a bug** and **Help ▸ Send feedback** open a short

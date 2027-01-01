@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.39.0] — 2027-01-01
+
+### Changed
+- **Assigning an instrument in the "Confirm import details" dialog is now a pure relabel — it never moves your notes.** Picking an instrument for a part (for example choosing **Piccolo**) now changes only that part's name and its playback sound; the recognized notes stay exactly where Audiveris read them on the page, at the exact pitches shown. Previously, assigning an octave-transposing instrument like piccolo shifted every note down two octaves (and other transposing instruments were re-spelled), because the old behavior tried to treat the picked instrument as a true transposing part. The written notes, key signatures, chord symbols and the scanned clef are all left untouched, the Concert-pitch toggle is a no-op for an imported part, and playback sounds the pitches printed on the page. Trade-off: because an imported part is now always treated as concert/written pitch, a genuinely transposing printed part plays at its written pitch and exports no `<transpose>` — matching the page exactly rather than re-deriving a sounding transposition.
+
 ## [0.37.0] — 2026-12-31
 
 ### Added

@@ -148,11 +148,14 @@ static bool looksLikeInstrumentation(const QString& s)
     return true;
 }
 
-//! S1 (instrument selection): a short human key label for a template's transpose interval, for the row display. The label is
-//! the SOUNDING pitch of a written C -- i.e. the instrument's key ("B-flat" clarinet, "E-flat" alto sax, "F" horn). Derived
-//! from the chromatic semitone offset (negative = sounds below written), pitch-class mapped with a FLAT-preferring spelling
-//! (every ordinary transposing wind is a flat key, and the flat spelling lands all the common cases correctly: Bb=-2, Eb=-9,
+//! S1 (instrument selection): a short human key label for a template's NOMINAL transpose interval, for the row display. The
+//! label is the SOUNDING pitch of a written C -- i.e. the instrument's key ("B-flat" clarinet, "E-flat" alto sax, "F" horn).
+//! Derived from the chromatic semitone offset (negative = sounds below written), pitch-class mapped with a FLAT-preferring
+//! spelling (most transposing winds are flat keys, and the flat spelling lands all the common cases correctly: Bb=-2, Eb=-9,
 //! F=-7, compound Bb tenor sax=-14). A zero interval (concert instrument) yields an empty label (the row shows no key).
+//! 0.39.0: this is purely INFORMATIONAL -- it tells the user what key the picked instrument is traditionally written in.
+//! Assignment is now a pure relabel (see partinstrumentassign.h), so the part itself is NOT transposed; the label does not
+//! imply any pitch change to the scanned notes.
 static QString repriseTransposeLabel(const mu::engraving::Interval& tr)
 {
     return instrumentTransposeLabel(tr.chromatic, tr.isZero());
@@ -1439,12 +1442,12 @@ bool ImportConfirmModel::applyEditsToScore()
 
     //! S1 (instrument selection): assign every part whose FINAL chosen template differs from the importer-detected instrument.
     //! Run as a SEPARATE follow-up step AFTER the "Confirm import details" metadata transaction (and the title-frame refit),
-    //! NEVER nested inside it: the compensation engine (assignInstrumentToPart) opens its OWN undo transactions (replace +
-    //! template clef + per-octave/reduced-interval transpose), and nesting the engine's transactions inside an already-open
-    //! one would corrupt the undo stack -- exactly why "Fit title frame" is also a separate follow-up. A row left at the
-    //! importer-detected instrument (empty chosenTemplateId, or a chosen template that equals the detected one) is NOT
-    //! reassigned -- but its displayed names are still applied below (0.21.14 #4b). The engine resolves
-    //! master/transpose/clef/key internally; here we only map the chosen template id to its template and call it.
+    //! NEVER nested inside it: the relabel (assignInstrumentToPart) opens its OWN undo transaction (replaceInstrument), and
+    //! nesting that transaction inside an already-open one would corrupt the undo stack -- exactly why "Fit title frame" is
+    //! also a separate follow-up. A row left at the importer-detected instrument (empty chosenTemplateId, or a chosen template
+    //! that equals the detected one) is NOT reassigned -- but its displayed names are still applied below (0.21.14 #4b).
+    //! 0.39.0 PURE RELABEL: the assign changes only name + sound/MIDI and leaves the scanned notes/transposition untouched
+    //! (no compensating transpose); here we only map the chosen template id to its template and call it.
     if (m_instruments)
     {
         for (const PartInstrumentRow& r : m_instruments->rows())

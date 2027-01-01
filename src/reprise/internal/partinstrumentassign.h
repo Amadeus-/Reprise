@@ -33,14 +33,19 @@ struct InstrumentTemplate;
 }
 
 namespace mu::reprise {
-//! NOTE Reprise "instrument selection S1" COMPENSATION ENGINE (keystone). Audiveris OMR emits MusicXML with AS-WRITTEN
-//! pitches and NO <transpose>, so muse imports every part NON-transposing (concert == written == printed). When we then
-//! assign a real transposing instrument, muse's replaceInstrument -> Transpose::transpositionChanged recomputes only TPC2
-//! (the WRITTEN pitch) from TPC1 (concert), preserving pitch/tpc1. That leaves concert == printed and written == printed
-//! shifted UP by the instrument interval -- WRONG for us: the printed note on the page IS the written note, and the
-//! sounding note must be the printed note transposed by the instrument interval. So AFTER replaceInstrument we apply a
-//! COMPENSATING real transpose of the part's notes DOWN by the instrument's transpose interval: written returns to the
-//! printed note and concert/sounding drops by the interval. Fork-side; muse\ untouched.
+//! NOTE Reprise "instrument selection S1" PURE RELABEL (keystone, 0.39.0). Audiveris OMR emits MusicXML with AS-WRITTEN
+//! pitches and NO <transpose>, so muse imports every part NON-transposing (concert == written == printed). Assigning an
+//! instrument in the Confirm-import dialog is therefore a PURE RELABEL: it changes ONLY the displayed name and the
+//! sound/MIDI (the template's channels / soundId), and leaves the recognized notes AND their (absent) transposition
+//! EXACTLY as read -- no pitch shift, no display transposition. The mechanism: before replaceInstrument we ZERO the
+//! replacement instrument's transpose (instrument.setTranspose(Interval())), so muse's transpositionChanged sees no change
+//! and does not recompute TPC2 -- written == concert == printed is preserved, the Concert-pitch toggle is a no-op, and
+//! playback sounds the printed pitches. The scanned clef is likewise left untouched. Fork-side; muse\ untouched.
+//!
+//! HISTORY: through 0.38.x this was a COMPENSATION ENGINE that, after replaceInstrument, transposed the part's notes/keys/
+//! chords DOWN by the instrument interval so a transposing part printed at written pitch and exported a <transpose>. That
+//! was reversed here per user decision (2027-01-01): assigning e.g. Piccolo was dropping every note two octaves. Accepted
+//! trade-off: a genuinely transposed PRINTED part now plays at written pitch and exports no <transpose>.
 
 //! The outcome of one assignInstrumentToPart call -- carries enough detail for the --test MCP handler to report what it
 //! did (the split interval, the staff range, the template transpose) without re-deriving it.
@@ -52,16 +57,17 @@ struct AssignResult
     QString templateId;
     QString instrumentName;
 
-    //! The instrument template's transpose interval (written -> sounding), as read off instruments.xml. Negative = the
-    //! sounding pitch is below the written pitch (every ordinary transposing wind is).
+    //! The instrument template's NOMINAL transpose interval (written -> sounding), as read off instruments.xml -- reported
+    //! for the --test MCP surface only. 0.39.0: this is NOT applied to the part (the relabel installs a zeroed transpose);
+    //! it just tells a caller what transposition the picked instrument nominally implies.
     int32_t transposeDiatonic = 0;
     int32_t transposeChromatic = 0;
 
-    //! The compensating transpose we applied DOWN: `octavesDown` Perfect-Octave steps (allIntervals index 25) plus, when
-    //! non-zero, the REDUCED interval `reducedIntervalIndex` (an allIntervals index, DOWN). -1 means no reduced component.
+    //! 0.39.0: DEAD for the pure relabel -- kept for the stable MCP result shape. They always stay at their no-op defaults
+    //! (octavesDown=0, reducedIntervalIndex=-1) because no compensating transpose is ever applied.
     int32_t octavesDown = 0;
     int32_t reducedIntervalIndex = -1;
-    bool compensated = false;   // false for a non-transposing template (replace only)
+    bool compensated = false;   // 0.39.0: ALWAYS false -- assignment is a pure relabel, never a compensating transpose
 
     int32_t staffStart = 0;     // first staff index of the part (inclusive)
     int32_t staffEnd = 0;       // one past the last staff index of the part (exclusive)
@@ -75,16 +81,16 @@ int32_t allIntervalsIndexFor(int32_t diatonic, int32_t chromatic);
 //! "tenor-saxophone"); nullptr when no template has that id. Thin wrapper over engraving::searchTemplate.
 const engraving::InstrumentTemplate* findInstrumentTemplateById(const QString& templateId);
 
-//! Assign `templ` to the part `partId` of `notation` (its master) and, for a transposing template, apply the compensating
-//! DOWN transpose so WRITTEN pitches stay equal to the printed scan and the SOUNDING pitch becomes correct. Steps:
-//!  (a) replaceInstrument (muse recomputes written/TPC2, preserves concert/TPC1);
-//!  (b) compute the compensation interval = |templ->transpose|, split into whole octaves + a reduced interval;
-//!  (c) range-select the part's staves across the whole score;
-//!  (d) transpose BY_INTERVAL DOWN: one Perfect-Octave step per octave, then the reduced interval (needTransposeKeys =
-//!      false -- we do NOT re-shift the written key signature; it must stay the printed key);
-//!  (e) clear the selection.
-//! A non-transposing template (zero interval) does only step (a). Each facade transpose opens its OWN transaction, so the
-//! part range is re-selected before every transpose. Returns a fully-populated AssignResult (ok=false + error on failure).
+//! Assign `templ` to the part `partId` of `notation` (its master) as a PURE RELABEL (0.39.0): change only the displayed
+//! name and the sound/MIDI, leaving the recognized notes, key signatures, chord symbols, clef and (absent) transposition
+//! EXACTLY as Audiveris read them. Steps:
+//!  (a) build the replacement Instrument from `templ` and ZERO its transpose (instrument.setTranspose(Interval()));
+//!  (a1) replaceInstrument -- with a zero transpose muse's transpositionChanged sees no change, so it does NOT recompute
+//!       TPC2: written == concert == printed is preserved;
+//!  (a2) leave the SCANNED clef untouched (no template-clef re-stamp -- a relabel must not move an 8va onto a plain scan);
+//!  (b) report the template's nominal transpose and return (compensated is ALWAYS false; no note/key/chord transpose runs).
+//! Returns a fully-populated AssignResult (ok=false + error on failure). Accepted trade-off (user 2027-01-01): a genuinely
+//! transposed printed part then plays at written pitch and exports no <transpose>.
 //!
 //! 0.21.9 STAFF-NAME PRESERVATION: muse's replaceInstrument installs the TEMPLATE's long/short instrument names, clobbering
 //! the scanned staff labels (e.g. the scanned "I Soprano" would become the Soprano template's "S."). To keep the printed

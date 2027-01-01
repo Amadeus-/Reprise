@@ -22,6 +22,7 @@ set(MODULE_TEST reprise_tests)
 
 set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/scangeometrystripper_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/partinstrumentassign_tests.cpp
 )
 
 #! Reach the reprise module headers via "internal/..." (mirrors src/project/tests).
