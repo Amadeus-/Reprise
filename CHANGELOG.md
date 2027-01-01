@@ -8,6 +8,11 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.37.0] — 2026-12-31
+
+### Added
+- **The proofing band now reveals the bottom of the scanned page when you hover near the bottom of the score, mirroring the top-edge behavior.** Just as hovering the title area above the first system slides the original-scan band up to show the page's top, hovering in the empty margin below the last system now slides the band down to show the page's bottom margin/footer of the final page. The band header reads "Page N · footer" while you are there. It only triggers in that below-the-last-system region of the page — hovering over empty canvas beyond the page does nothing — and is a no-op on a short page that has no footer margin below its last system.
+
 ## [0.36.0] — 2026-12-31
 
 ### Added

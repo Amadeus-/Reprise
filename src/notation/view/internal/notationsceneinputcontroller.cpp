@@ -38,9 +38,12 @@
 #include "engraving/dom/measure.h"
 #include "engraving/dom/mscore.h"
 #include "engraving/dom/note.h"
+#include "engraving/dom/page.h"
 #include "engraving/dom/pitchspelling.h"
+#include "engraving/dom/score.h"
 #include "engraving/dom/shadownote.h"
 #include "engraving/dom/staff.h"
+#include "engraving/dom/system.h"
 
 #include "notation/inotation.h"
 #include "notation/inotationautomation.h"
@@ -1217,6 +1220,32 @@ void NotationSceneInputController::updateHoveredMeasure(const HoverEvent& event)
                 noteInfo.octave = note->octave();
                 noteInfo.tpc = note->tpc();
                 noteInfo.pitch = note->pitch();
+            }
+        }
+    }
+
+    // Reprise 0.37.0: FOOTER trigger (Trigger-B edge-zone hit-test) -- the bottom-edge MIRROR of the HEADER special-case
+    // above. When the hover resolved to NO measure and NOT the header frame (measureIndex still -1) AND the canvas cursor Y
+    // sits BELOW the last system's bottom edge but still within the LAST page's bounds (the below-last-system footer margin),
+    // report the FOOTER sentinel so the proofing band follows the page-bottom region below the final system -- exactly as the
+    // header path follows the region above the first system. REGION-ONLY: anchored to the last measure's page/system, so the
+    // x/y bound check confines it to that page's footer rect; a hover over empty canvas beyond the page (or on an earlier
+    // page) never fires it. Geometry is in CANVAS coordinates (the same space as logicPos, per hitElement/point2page).
+    if (measureIndex == -1) {
+        const INotationPtr notation = currentNotation();
+        const Score* score = (notation && notation->elements()) ? notation->elements()->msScore() : nullptr;
+        if (score) {
+            if (const Measure* lastMeasure = score->lastMeasureMM()) {
+                if (const System* lastSystem = lastMeasure->system()) {
+                    if (const Page* page = lastSystem->page()) {
+                        const RectF pageRect = page->canvasBoundingRect();
+                        const double lastSystemBottom = lastSystem->canvasBoundingRect().bottom();
+                        if (logicPos.y() > lastSystemBottom && logicPos.y() <= pageRect.bottom()
+                            && logicPos.x() >= pageRect.left() && logicPos.x() <= pageRect.right()) {
+                            measureIndex = INotationInteraction::HOVERED_MEASURE_FOOTER;
+                        }
+                    }
+                }
             }
         }
     }
