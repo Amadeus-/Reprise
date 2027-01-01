@@ -82,6 +82,7 @@
 #include "engraving/dom/measurebase.h"
 #include "engraving/dom/box.h"
 #include "engraving/dom/text.h"
+#include "engraving/dom/mscore.h"
 #include "engraving/dom/part.h"
 #include "engraving/dom/score.h"
 #include "engraving/dom/masterscore.h"
@@ -1503,6 +1504,7 @@ muse::RetVal<GetFrameTextsCommand::Output> AutomationController::getFrameTexts()
         QJsonArray texts;
         QStringList plainTexts;
         QString firstAlign;
+        double frameMaxTextWidth = 0.0;
         for (const engraving::EngravingItem* e : mb->el())
         {
             if (!e || !e->isText())
@@ -1517,13 +1519,22 @@ muse::RetVal<GetFrameTextsCommand::Output> AutomationController::getFrameTexts()
                 continue;
             }
 
+            //! Laid-out text width (EVU) so a tester can verify the footer line is constrained to the frame (the wrap fix).
+            double bboxW = 0.0;
+            if (txt->ldata() && txt->ldata()->isSetBbox())
+            {
+                bboxW = txt->ldata()->bbox().width();
+            }
+
             const QString alignH = alignName(txt->align().horizontal);
             QJsonObject to;
             to["style"] = styleName(txt->textStyleType());
             to["text"] = plain;
             to["alignH"] = alignH;
+            to["bboxWidth"] = bboxW;
             texts.append(to);
             plainTexts << plain;
+            frameMaxTextWidth = std::max(frameMaxTextWidth, bboxW);
             if (firstAlign.isEmpty())
             {
                 firstAlign = alignH;
@@ -1533,12 +1544,27 @@ muse::RetVal<GetFrameTextsCommand::Output> AutomationController::getFrameTexts()
         const bool hasText = !plainTexts.isEmpty();
         const bool isFooterFrame = (!isTitleFrame && hasText);
 
+        //! Frame printable content width (EVU) = laid-out frame width minus its L/R margins.
+        double frameWidth = 0.0;
+        if (mb->ldata() && mb->ldata()->isSetBbox())
+        {
+            frameWidth = mb->ldata()->bbox().width();
+        }
+        double contentWidth = frameWidth;
+        if (mb->isVBox())
+        {
+            const engraving::VBox* vb = engraving::toVBox(mb);
+            contentWidth = frameWidth - (vb->leftMargin() + vb->rightMargin()) * engraving::DPMM;
+        }
+
         QJsonObject fo;
         const engraving::Fraction tick = mb->tick();
         fo["tick"] = QString("%1/%2").arg(tick.numerator()).arg(tick.denominator());
         fo["index"] = frameIndex;
         fo["isTitleFrame"] = isTitleFrame;
         fo["isFooterFrame"] = isFooterFrame;
+        fo["frameWidth"] = frameWidth;
+        fo["contentWidth"] = contentWidth;
         fo["texts"] = texts;
         frames.append(fo);
 
@@ -1555,6 +1581,9 @@ muse::RetVal<GetFrameTextsCommand::Output> AutomationController::getFrameTexts()
             out.hasFooterText = true;
             out.footerText = plainTexts.join(" / ").toStdString();
             out.footerAlign = firstAlign.toStdString();
+            out.footerContentWidth = contentWidth;
+            out.footerMaxLineWidth = frameMaxTextWidth;
+            out.footerFits = (contentWidth <= 0.0) ? true : (frameMaxTextWidth <= contentWidth);
         }
 
         ++frameIndex;

@@ -41,6 +41,8 @@
 #include "engraving/style/style.h"
 #include "engraving/style/textstyle.h"
 
+#include "draw/fontmetrics.h"
+
 #include "engraving/types/symnames.h"
 
 #include "importmusicxmllogger.h"
@@ -794,6 +796,60 @@ static void addText2(VBox* vbx, Score* score, const String& strTxt, const TextSt
     }
 }
 
+// Reprise §8 divergence (re-check on +Update): footer word-wrap. MuseScore frame text does NOT auto-wrap -- createBlocks
+// breaks lines only on explicit '\n', so a long footer line overflows the right page margin. The scan-geometry stripper
+// removes <page-layout>, so the wrap width is taken from the SCORE STYLE's printable width (Sid::pagePrintableWidth, a
+// valid A4 default) in engraving units (inches * DPI), minus the frame margins. We measure with the footer text's OWN
+// resolved font via FontMetrics (the exact metric source the engraver uses -> its widths are in the same EVU as the
+// frame width), and insert '\n' at word boundaries so each resulting row fits. A single over-long token stays on its own
+// row (no mid-word break). Emits a DEFAULT-style footer text, left/center/right per the group's emitted halign.
+static void addWrappedFooterText(VBox* vbx, Score* score, const String& text, const Align align)
+{
+    if (text.isEmpty()) {
+        return;
+    }
+
+    Text* t = Factory::createText(vbx, TextStyleType::DEFAULT);
+    vbx->add(t);   // add first so the text resolves its style/parent before we read its font
+
+    // Printable width available to the frame, in engraving units (EVU), matching FontMetrics / frame width.
+    double maxWidth = score->style().styleD(Sid::pagePrintableWidth) * DPI
+                      - (vbx->leftMargin() + vbx->rightMargin()) * DPMM;
+
+    String wrapped = text;
+    if (maxWidth > 0.0) {
+        const muse::draw::FontMetrics fm(t->font());
+        StringList outLines;
+        const StringList lines = text.split(Char(u'\n'));
+        for (const String& line : lines) {
+            if (fm.width(line) <= maxWidth) {
+                outLines.push_back(line);
+                continue;
+            }
+            const StringList wordList = line.split(Char(u' '));
+            String cur;
+            for (const String& word : wordList) {
+                const String trial = cur.isEmpty() ? word : (cur + u" " + word);
+                if (!cur.isEmpty() && fm.width(trial) > maxWidth) {
+                    outLines.push_back(cur);
+                    cur = word;
+                } else {
+                    cur = trial;
+                }
+            }
+            if (!cur.isEmpty()) {
+                outLines.push_back(cur);
+            }
+        }
+        wrapped = outLines.join(u"\n");
+    }
+
+    t->setXmlText(wrapped.trimmed());
+    t->setAlign(align);
+    t->setPropertyFlags(Pid::ALIGN, PropertyFlags::UNSTYLED);
+    t->setPropertyFlags(Pid::OFFSET, PropertyFlags::UNSTYLED);
+}
+
 //---------------------------------------------------------
 //   findYMinYMaxInWords
 //---------------------------------------------------------
@@ -1182,7 +1238,7 @@ static VBox* addCreditWords(Score* score, const CreditWordsList& crWords, const 
             Fraction vBoxTick = top ? Fraction(0, 1) : tick;
             vbox = MusicXmlParserPass1::createAndAddVBoxForCreditWords(score, vBoxTick);
         }
-        addText2(vbox, score, fg.text, TextStyleType::DEFAULT, Align(fg.h, AlignV::TOP));
+        addWrappedFooterText(vbox, score, fg.text, Align(fg.h, AlignV::TOP));
     }
 
     if (vbox && !MScore::testMode) {

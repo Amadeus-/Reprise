@@ -377,6 +377,8 @@ struct RepriseFrameText {
     TextStyleType style = TextStyleType::DEFAULT;
     String text;
     AlignH alignH = AlignH::LEFT;
+    double bboxWidth = 0.0;     // laid-out text width (EVU)
+    double frameWidth = 0.0;    // owning frame laid-out width (EVU) = printable system width
 };
 
 //! Walk every title/text frame (VBox/TBox) of the score and collect its non-empty Text children.
@@ -388,6 +390,10 @@ static std::vector<RepriseFrameText> collectRepriseFrameTexts(MasterScore* score
     for (MeasureBase* mb = first; mb; mb = mb->next()) {
         if (!(mb->isVBox() || mb->isTBox())) {
             continue;
+        }
+        double frameWidth = 0.0;
+        if (mb->ldata() && mb->ldata()->isSetBbox()) {
+            frameWidth = mb->ldata()->bbox().width();
         }
         for (const EngravingItem* e : mb->el()) {
             if (!e || !e->isText()) {
@@ -403,6 +409,10 @@ static std::vector<RepriseFrameText> collectRepriseFrameTexts(MasterScore* score
             ft.style = txt->textStyleType();
             ft.text = txt->plainText();
             ft.alignH = txt->align().horizontal;
+            ft.frameWidth = frameWidth;
+            if (txt->ldata() && txt->ldata()->isSetBbox()) {
+                ft.bboxWidth = txt->ldata()->bbox().width();
+            }
             out.push_back(ft);
         }
         ++frameIndex;
@@ -642,6 +652,39 @@ TEST_F(MusicXml_Tests, repriseFooterMixedNoSpuriousRight) {
     EXPECT_TRUE(leftLineIsLeft) << "the emitted-left footer line must render LEFT";
     EXPECT_TRUE(centerLineIsCenter) << "the emitted-center footer line must render CENTER";
     EXPECT_EQ(footerCount, 2) << "left + center = two distinct alignment groups (one LEFT text, one CENTER text)";
+
+    delete score;
+}
+
+//! Reprise 0.38.0 (footer WRAP): a long single footer line on a stripped scan (NO <page-layout>) must WRAP within the
+//! score's printable page width, not run off the right margin. MuseScore frame text does not auto-wrap, so the importer
+//! inserts '\n' at word boundaries sized to Sid::pagePrintableWidth. Asserts the long line laid out to >1 row AND that
+//! the widest laid-out row fits within the footer frame's width (does not overflow).
+TEST_F(MusicXml_Tests, repriseFooterLongWraps) {
+    MScore::debugMode = true;
+    setValue(PREF_IMPORT_MUSICXML_INFERTEXT, Val(true));
+
+    MasterScore* score = readScore(XML_IO_DATA_DIR + "testRepriseFooterLongWrap.xml");
+    ASSERT_TRUE(score);
+    fixupScore(score);
+    score->doLayout();
+
+    const std::vector<RepriseFrameText> texts = collectRepriseFrameTexts(score);
+    int footerCount = 0;
+    RepriseFrameText footer;
+    for (const RepriseFrameText& ft : texts) {
+        if (!ft.firstFrame && ft.style == TextStyleType::DEFAULT) {
+            ++footerCount;
+            footer = ft;
+        }
+    }
+    ASSERT_EQ(footerCount, 1) << "expected exactly one footer text";
+    EXPECT_EQ(footer.alignH, AlignH::LEFT) << "the footer stays left-aligned after wrapping";
+    //! The long line wrapped onto multiple rows (the fix inserted at least one break).
+    EXPECT_GE(footer.text.count(String(u"\n")), 1) << "the long footer line must wrap onto more than one row";
+    //! And every laid-out row fits within the footer frame (does not overflow the printable width).
+    ASSERT_GT(footer.frameWidth, 0.0);
+    EXPECT_LE(footer.bboxWidth, footer.frameWidth) << "the wrapped footer must fit within the frame (no right-margin overflow)";
 
     delete score;
 }

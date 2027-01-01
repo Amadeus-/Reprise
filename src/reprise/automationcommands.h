@@ -636,7 +636,13 @@ struct GetFrameTextsCommand {
         bool hasFooterText = false;
         std::string footerText;      // the footer frame's texts, joined by " / "
         std::string footerAlign;     // horizontal alignment of the footer text: left / center / right / justify
-        std::string framesJson;      // [{tick,index,isTitleFrame,isFooterFrame,texts:[{style,text,alignH}]}]
+        //! Layout-width observability for the footer wrap fix (0.38.0). All in engraving units (EVU). footerFits is the
+        //! key proof a long footer line is constrained: the widest laid-out footer line (footerMaxLineWidth) is <= the
+        //! footer frame's printable content width (footerContentWidth). If a line still overflowed, footerFits is false.
+        bool footerFits = true;
+        double footerContentWidth = 0.0;
+        double footerMaxLineWidth = 0.0;
+        std::string framesJson;      // [{tick,index,isTitleFrame,isFooterFrame,frameWidth,contentWidth,texts:[{style,text,alignH,bboxWidth}]}]
     };
 
     using O = GetFrameTextsCommand::Output;
@@ -650,8 +656,12 @@ struct GetFrameTextsCommand {
         muse::rcommand::Field{ "hasFooterText", &O::hasFooterText, "Whether a non-title footer VBox carrying text was found" },
         muse::rcommand::Field{ "footerText", &O::footerText, "The footer frame's texts, joined by ' / ' (empty if none)" },
         muse::rcommand::Field{ "footerAlign", &O::footerAlign, "Footer text horizontal alignment: left / center / right / justify" },
+        muse::rcommand::Field{ "footerFits", &O::footerFits,
+                               "True if every laid-out footer line fits within the footer frame's printable content width (the wrap worked)" },
+        muse::rcommand::Field{ "footerContentWidth", &O::footerContentWidth, "Footer frame printable content width in engraving units (EVU)" },
+        muse::rcommand::Field{ "footerMaxLineWidth", &O::footerMaxLineWidth, "Widest laid-out footer line bbox width in engraving units (EVU)" },
         muse::rcommand::Field{ "framesJson", &O::framesJson,
-                               "JSON array: [{tick,index,isTitleFrame,isFooterFrame,texts:[{style,text,alignH}]}]" },
+                               "JSON array: [{tick,index,isTitleFrame,isFooterFrame,frameWidth,contentWidth,texts:[{style,text,alignH,bboxWidth}]}]" },
     };
 };
 
