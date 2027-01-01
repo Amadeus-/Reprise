@@ -505,6 +505,44 @@ TEST_F(MusicXml_Tests, repriseFooterRightsRegression) {
     delete score;
 }
 
+//! Reprise 0.38.0 (footer overprint fix): three footer credits that share a horizontal alignment (all centered) must
+//! STACK as DISTINCT rows, not superimpose. The fix merges same-alignment footer lines into ONE multi-line Text (the
+//! engine stacks its \n lines). Asserts exactly ONE non-title DEFAULT footer text exists (not three overprinting ones)
+//! and that it carries all three lines as three \n-separated rows, centered.
+TEST_F(MusicXml_Tests, repriseFooterStacking) {
+    MScore::debugMode = true;
+    setValue(PREF_IMPORT_MUSICXML_INFERTEXT, Val(true));
+
+    MasterScore* score = readScore(XML_IO_DATA_DIR + "testRepriseFooterStack.xml");
+    ASSERT_TRUE(score);
+    fixupScore(score);
+    score->doLayout();
+
+    const std::vector<RepriseFrameText> texts = collectRepriseFrameTexts(score);
+
+    int footerDefaultTextCount = 0;
+    String footerText;
+    AlignH footerAlign = AlignH::LEFT;
+    for (const RepriseFrameText& ft : texts) {
+        if (!ft.firstFrame && ft.style == TextStyleType::DEFAULT) {
+            ++footerDefaultTextCount;
+            footerText = ft.text;
+            footerAlign = ft.alignH;
+        }
+    }
+
+    //! Exactly ONE footer Text for the three same-alignment lines -> they were merged/stacked, not left as 3 overprints.
+    EXPECT_EQ(footerDefaultTextCount, 1) << "three same-alignment footer lines must merge into ONE stacked footer text, not overprint as three";
+    //! That one Text carries three DISTINCT stacked rows (two newlines) with all three lines, centered.
+    EXPECT_EQ(footerText.count(String(u"\n")), 2) << "the merged footer text must hold three \\n-separated (stacked) rows";
+    EXPECT_TRUE(footerText.contains(u"Footer line one"));
+    EXPECT_TRUE(footerText.contains(u"Footer line two"));
+    EXPECT_TRUE(footerText.contains(u"Footer line three"));
+    EXPECT_EQ(footerAlign, AlignH::HCENTER) << "centered footer lines keep center alignment";
+
+    delete score;
+}
+
 TEST_F(MusicXml_Tests, accidentals1) {
     musicXmlIoTest("testAccidentals1");
 }

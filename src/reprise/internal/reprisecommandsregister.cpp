@@ -171,6 +171,10 @@ static const std::vector<CommandInfo> s_commandInfos = {
     makeCommandInfo<SetControlPropertyCommand>(),
     makeCommandInfo<InvokeMethodCommand>(),
     makeCommandInfo<GetSelectionCommand>(),
+    // Reprise 0.38.0 read-only: title/footer VBox texts + alignment (footer-text observability). This metadata-register
+    // entry is REQUIRED for tools/list to enumerate the command -- the onRequest dispatch handler + the mcpcuration
+    // allowlist are NOT enough on their own (tools/list reads commandInfoList(), i.e. THIS s_commandInfos vector).
+    makeCommandInfo<GetFrameTextsCommand>(),
     makeCommandInfo<UndoStateCommand>(),
 
     // Reprise 0.21.0 dev-only (--test gated) AUTOMATION surface (W3: BREADTH): synthetic mouse, modal/popup detection,

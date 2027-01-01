@@ -1094,7 +1094,40 @@ static VBox* addCreditWords(Score* score, const CreditWordsList& crWords, const 
     int maxy = 0;
     findYMinYMaxInWords(words, miny, maxy);
 
+    // Reprise §8 divergence (re-check on +Update): footer-overprint fix. Footer-type credits (credit-type="footer") are
+    // collected and emitted as ONE multi-line Text per horizontal alignment, merged in document order. A single Text
+    // stacks its \n-separated lines, so multiple footer lines that share an alignment render as DISTINCT stacked rows
+    // instead of superimposing at the same frame position (every DEFAULT-style frame text otherwise self-anchors to the
+    // same spot in the VBox -> the ~3-lines-collapsed-into-one bug). Each alignment keeps its own L/C/R anchor (from
+    // default-x), so differently-aligned footer items occupy their own column without overlap.
+    struct FooterGroup { AlignH h; String text; };
+    std::vector<FooterGroup> footerGroups;
     for (const CreditWords* w : words) {
+        if (w->type != u"footer") {
+            continue;
+        }
+        const AlignH h = alignForCreditWords(w, pageSize.width(), TextStyleType::DEFAULT).horizontal;
+        FooterGroup* g = nullptr;
+        for (FooterGroup& fg : footerGroups) {
+            if (fg.h == h) {
+                g = &fg;
+                break;
+            }
+        }
+        if (!g) {
+            footerGroups.push_back({ h, String() });
+            g = &footerGroups.back();
+        }
+        if (!g->text.isEmpty()) {
+            g->text += String(u"\n");
+        }
+        g->text += w->words;
+    }
+
+    for (const CreditWords* w : words) {
+        if (w->type == u"footer") {
+            continue;   // footer credits are emitted via the grouped (merged, stacked) block below
+        }
         if (mustAddWordToVbox(w->type)) {
             const TextStyleType tid = top ? tidForCreditWords(w, words, pageSize.width()) : TextStyleType::DEFAULT;
             const Align align = alignForCreditWords(w, pageSize.width(), tid);
@@ -1110,6 +1143,17 @@ static VBox* addCreditWords(Score* score, const CreditWordsList& crWords, const 
             rights.remove(tagRe);
             score->setMetaTag(u"copyright", rights);
         }
+    }
+
+    for (const FooterGroup& fg : footerGroups) {
+        if (fg.text.isEmpty()) {
+            continue;
+        }
+        if (!vbox) {
+            Fraction vBoxTick = top ? Fraction(0, 1) : tick;
+            vbox = MusicXmlParserPass1::createAndAddVBoxForCreditWords(score, vBoxTick);
+        }
+        addText2(vbox, score, fg.text, TextStyleType::DEFAULT, Align(fg.h, AlignV::TOP));
     }
 
     if (vbox && !MScore::testMode) {
