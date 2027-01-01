@@ -98,6 +98,13 @@ class ProofingStripModel : public QObject, public muse::Contextable, public muse
     //! (red) colour is forced off. Mutually exclusive with a measure follow: followMeasure() clears it, followHeaderRegion() sets it.
     Q_PROPERTY(bool currentIsHeader READ currentIsHeader NOTIFY followChanged)
 
+    //! Reprise 0.37.0: true when the band is following the SCORE FOOTER region (the area BELOW the last measure/system on the
+    //! last page -- the bottom margin/footer), driven by hovering an element in that region (the HOVERED_MEASURE_FOOTER
+    //! sentinel). The bottom-edge MIRROR of currentIsHeader: in this mode the highlight rect spans the whole last-page footer
+    //! strip, the header label reads "Page N · footer", and the problem (red) colour is forced off. Mutually exclusive with a
+    //! measure follow AND with the header region: followMeasure() clears it, followHeaderRegion() clears it, followFooterRegion() sets it.
+    Q_PROPERTY(bool currentIsFooter READ currentIsFooter NOTIFY followChanged)
+
     //! User-driven zoom factor for the band (mouse-wheel follow-centered zoom). 1.0 = fit-to-width; the setter clamps to
     //! [0.5, 4.0]. A Q_PROPERTY (not a plain QML property) so it survives a model rebuild and can later be driven by a dev
     //! tool; QML binds to model.userZoom and folds it into imgScale + the page width.
@@ -127,6 +134,7 @@ public:
     int currentMeasureDisplay() const;
     bool currentMeasureIsProblem() const { return m_currentMeasureIsProblem; }
     bool currentIsHeader() const { return m_currentIsHeader; }
+    bool currentIsFooter() const { return m_currentIsFooter; }
     double userZoom() const { return m_userZoom; }
 
     //! Clamp zoom to [0.5, 4.0] and, if it changed, store it + emit userZoomChanged (the QML folds it into imgScale and
@@ -204,6 +212,14 @@ private:
     //! measure is held. Reached from the hover sentinel (INotationInteraction::HOVERED_MEASURE_HEADER) and the selection path.
     void followHeaderRegion();
 
+    //! Reprise 0.37.0: drive the band to the SCORE FOOTER region on the LAST page: the rect [last-measure scan bottom-Y -> page
+    //! bottom], computed from the map's LAST measure (max globalMeasureIndex) -- page = that entry's pageIndex, rect = { x:0,
+    //! y: m.y + m.h, w: pages[page].imageWidth, h: pages[page].imageHeight - (m.y + m.h) } in sheet-image pixel space. Sets
+    //! m_currentIsFooter, forces the problem flag off, renders the page if needed, and emits followChanged so the band scrolls to
+    //! the bottom and labels it "· footer". No-op (keeps the last follow) when no map / no measure / a degenerate (h <= 0) footer.
+    //! The bottom-edge mirror of followHeaderRegion; reached from the hover sentinel (HOVERED_MEASURE_FOOTER).
+    void followFooterRegion();
+
     //! Hover-follow entry (subscribed ALONGSIDE selectionChanged): a LEADING-edge + fixed-window throttle -- the first move
     //! applies immediately (snappy), then further moves within the window are latched and applied once per window (the
     //! trailing timeout), so a continuous sweep updates at a steady rate instead of only after the mouse fully stops.
@@ -246,6 +262,10 @@ private:
     //! true while the band is following the page-1 HEADER region (set by followHeaderRegion, cleared by followMeasure). Drives the
     //! "· header" label and forces the highlight blue (never red). See the currentIsHeader Q_PROPERTY.
     bool m_currentIsHeader = false;
+
+    //! Reprise 0.37.0: true while the band is following the last-page FOOTER region (set by followFooterRegion, cleared by
+    //! followMeasure + followHeaderRegion). Drives the "· footer" label and forces the highlight blue. See currentIsFooter.
+    bool m_currentIsFooter = false;
 
     //! User-driven band zoom (mouse-wheel). 1.0 = fit-to-width; clamped to [0.25, 4.0] by setUserZoom. 0.18.2: the BAND
     //! DEFAULT is 0.5 (half fit-to-width) so a fresh import opens zoomed out; restored from the .repr per-document (0.18.2).

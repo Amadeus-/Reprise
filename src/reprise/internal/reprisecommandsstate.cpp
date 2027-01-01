@@ -59,13 +59,14 @@ void RepriseCommandsState::init()
     //! 0.19.9: the Edit-import-details command is enabled ONLY on a .repr scan, so re-send its state whenever the current
     //! project changes (open / close / switch), to grey/un-grey the Tools menu item live. Same projectChanged signal the
     //! autosaver observes. All on the UI thread.
-    //! 0.19.12: a fresh import first OPENS the stripped temp .xml (projectChanged fires -> state recomputed DISABLED, suffix
-    //! != repr) and only THEN save-as's it to the .repr -- NotationProject::setPath fires pathChanged, NOT projectChanged --
-    //! so the stale DISABLED state used to persist and the Tools item stayed greyed until a close/reopen. Fix: ALSO re-send
-    //! the state on the CURRENT project's pathChanged, re-connecting it each time the project object changes, so the item
-    //! enables the instant the scan is saved as .repr. The onNotify(this, ...) receiver is this (Asyncable), so connections
-    //! auto-disconnect when a project is destroyed; projectChanged fires once per project object, so there is no duplicate
-    //! connection on the same object (mirrors projectsession.cpp's own per-setProject pathChanged hookup).
+    //! 0.19.12 / 0.37.0: a fresh 0.35.1 import OPENS as an unsaved working document (projectChanged fires -> state recomputed
+    //! DISABLED, suffix != repr and no scan path yet) and recordReprBundleInfo runs AFTER projectChanged with no pathChanged
+    //! firing pre-save, so without a provenance signal the stale DISABLED state would persist and the Tools item stay greyed
+    //! until a close/reopen. Fix: ALSO re-send the state on the CURRENT project's pathChanged AND reprBundleInfoChanged,
+    //! re-connecting them each time the project object changes -- reprBundleInfoChanged enables the item the instant the scan
+    //! provenance is recorded (pre-save), pathChanged covers the later save-as to the .repr (setPath fires pathChanged, NOT
+    //! projectChanged). The onNotify(this, ...) receiver is this (Asyncable), so connections auto-disconnect when a project is
+    //! destroyed; projectChanged fires once per project object, so there is no duplicate connection on the same object.
     projectSession()->projectChanged().onNotify(this, [this]()
     {
         m_commandStateChanged.send(REPRISE_EDIT_IMPORT_DETAILS_COMMAND, commandState(REPRISE_EDIT_IMPORT_DETAILS_COMMAND));
@@ -74,6 +75,11 @@ void RepriseCommandsState::init()
         if (project)
         {
             project->pathChanged().onNotify(this, [this]()
+            {
+                m_commandStateChanged.send(REPRISE_EDIT_IMPORT_DETAILS_COMMAND, commandState(REPRISE_EDIT_IMPORT_DETAILS_COMMAND));
+            });
+
+            project->reprBundleInfoChanged().onNotify(this, [this]()
             {
                 m_commandStateChanged.send(REPRISE_EDIT_IMPORT_DETAILS_COMMAND, commandState(REPRISE_EDIT_IMPORT_DETAILS_COMMAND));
             });
@@ -104,13 +110,16 @@ CommandState RepriseCommandsState::commandState(const Command& command) const
         return CommandState(!busy, false);
     }
 
-    //! 0.19.9: Edit-import-details is enabled ONLY when the open document is a Reprise scan -- i.e. the current project's file
-    //! suffix is "repr" (the REPRISE_PROJECT_SUFFIX, reprfile.h). On any other doc (a plain .mscz) or with nothing open, it is
-    //! DISABLED (greyed, not hidden), so the Tools item greys out off a scan. projectChanged re-sends this (see init()).
+    //! 0.19.9 / 0.37.0: Edit-import-details is enabled on ANY open imported scan -- either a SAVED .repr (file suffix "repr",
+    //! the REPRISE_PROJECT_SUFFIX, reprfile.h) OR a still-unsaved fresh import (reprOriginalScanPath() non-empty, recorded at
+    //! recognition BEFORE any save). 0.35.1 made an import open as an unsaved working document, so the suffix alone would grey
+    //! the item during a normal import (esp. after a cancelled save-collision); the scan-path signal keeps it enabled for the
+    //! whole import. On any other doc (a plain .mscz / New) or with nothing open, it is DISABLED (greyed, not hidden), so the
+    //! Tools item greys out off a scan. projectChanged / pathChanged / reprBundleInfoChanged re-send this (see init()).
     if (command == REPRISE_EDIT_IMPORT_DETAILS_COMMAND)
     {
         const mu::project::INotationProjectPtr project = projectSession() ? projectSession()->project() : nullptr;
-        const bool isScan = project && muse::io::suffix(project->path()) == "repr";
+        const bool isScan = project && (muse::io::suffix(project->path()) == "repr" || !project->reprOriginalScanPath().empty());
         return CommandState(isScan, false);
     }
 

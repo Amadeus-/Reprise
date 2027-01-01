@@ -122,6 +122,11 @@ Rectangle {
                     //! exclusive in practice (followHeaderRegion sets header + hasCurrent; a measure follow clears header).
                     if (bandModel.currentIsHeader) {
                         base += qsTrc("reprise", " · header")
+                    } else if (bandModel.currentIsFooter) {
+                        //! Reprise 0.37.0: footer-region follow (hovering below the last system) reads "Page N · footer" --
+                        //! the bottom-edge mirror of the header label. currentIsHeader/currentIsFooter/hasCurrent are mutually
+                        //! exclusive in practice (followFooterRegion sets footer + hasCurrent; a measure follow clears both).
+                        base += qsTrc("reprise", " · footer")
                     } else if (bandModel.hasCurrent) {
                         //! Reprise (0.32.2): the EDITOR's displayed number (currentMeasureDisplay), so the band header matches
                         //! the open editor + the navigator -- not the positional index. A leading pickup resolves to 0 -> "pickup".

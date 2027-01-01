@@ -1751,12 +1751,13 @@ void ImportPdfController::showImportConfirm()
 
 muse::Ret ImportPdfController::editImportDetails()
 {
-    //! 0.19.9: re-open the "Confirm import details" dialog on demand (the Tools-menu action). GUARD: only act when the current
-    //! document is a Reprise scan (its project file suffix is "repr", REPRISE_PROJECT_SUFFIX). This mirrors the command's enable
-    //! rule (reprisecommandsstate.cpp) so even if the command were somehow dispatched on a non-.repr doc (e.g. via MCP) it is a
-    //! benign no-op rather than opening a confirm dialog over a plain score.
+    //! 0.19.9 / 0.37.0: re-open the "Confirm import details" dialog on demand (the Tools-menu action). GUARD: only act on an
+    //! open imported scan -- either a SAVED .repr (project file suffix "repr", REPRISE_PROJECT_SUFFIX) OR a still-unsaved fresh
+    //! import (reprOriginalScanPath() non-empty, recorded at recognition before any save; 0.35.1 made an import open unsaved).
+    //! This mirrors the command's enable rule (reprisecommandsstate.cpp) so even if the command were somehow dispatched on a
+    //! non-scan doc (a plain .mscz / New, e.g. via MCP) it is a benign no-op rather than opening a confirm dialog over it.
     const mu::project::INotationProjectPtr project = projectSession() ? projectSession()->project() : nullptr;
-    const bool isScan = project && muse::io::suffix(project->path()) == "repr";
+    const bool isScan = project && (muse::io::suffix(project->path()) == "repr" || !project->reprOriginalScanPath().empty());
     if (!isScan)
     {
         LOGW() << "Reprise edit-import-details: ignored (no open .repr scan)";

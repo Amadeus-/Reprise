@@ -149,6 +149,7 @@ public:
                            const std::vector<double>& skewAnglesDeg = {}) override;
 
     muse::io::path_t reprOriginalScanPath() const override;
+    muse::async::Notification reprBundleInfoChanged() const override;
 
     void setImportConfirmState(const reprise::ImportConfirmState& state) override;
     bool hasImportConfirmState() const override;
@@ -205,6 +206,7 @@ private:
 
     // Reprise .repr: source scan + manifest provenance retained for Save/Save-As re-assembly (see setReprBundleInfo).
     muse::io::path_t m_reprOriginalPath;   // on-disk path to read the original scan bytes from when saving the bundle
+    muse::async::Notification m_reprBundleInfoChanged; // Reprise 0.37.0: notified at the end of setReprBundleInfo (see getter)
     std::string m_reprOriginalSuffix;      // e.g. "pdf"
     std::string m_reprOriginalFileName;    // e.g. "waltz.pdf" (recorded in the manifest)
     std::string m_reprManifestImport;      // manifest "import" provenance JSON object (compact), re-emitted on save

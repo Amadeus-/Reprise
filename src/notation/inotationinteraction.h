@@ -121,9 +121,17 @@ public:
     // keep this the single source of truth (the band references HOVERED_MEASURE_HEADER, not a bare -2).
     static constexpr int HOVERED_MEASURE_HEADER = -2;
 
+    // Reprise 0.37.0: sentinel hovered-measure index meaning "the cursor is over the score FOOTER region" -- the bottom
+    // margin of the LAST page BELOW the last system (mirror of HOVERED_MEASURE_HEADER above, which covers the region ABOVE
+    // the first system). Emitted on hoveredMeasureChanged() by the scene input controller when the hover resolves to no
+    // measure and the cursor sits below the last system's bottom edge yet still within the last page's bounds; consumed by
+    // the proofing band (ProofingStripModel) to follow the page-bottom footer region below the final system. Distinct from
+    // -1 (no measure / empty canvas beyond the page) and a real >= 0 measure; single source of truth for the value.
+    static constexpr int HOVERED_MEASURE_FOOTER = -3;
+
     // Reprise: ungated hover-follow. setHoveredMeasure() pushes the global measure index (positional, pickup = 0) under the
-    // mouse, -1 for none, or HOVERED_MEASURE_HEADER when over the header frame; hoveredMeasureChanged() notifies subscribers
-    // (the two-pane proofing band follows it).
+    // mouse, -1 for none, HOVERED_MEASURE_HEADER when over the header frame, or HOVERED_MEASURE_FOOTER when below the last
+    // system; hoveredMeasureChanged() notifies subscribers (the two-pane proofing band follows it).
     virtual void setHoveredMeasure(int measureIndex) = 0;
     virtual muse::async::Channel<int> hoveredMeasureChanged() const = 0;
 

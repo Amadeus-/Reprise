@@ -127,7 +127,7 @@ void ProofingStripModel::load()
         {
             //! Trailing edge: apply the latest target latched during the window (if any). Do NOT reopen the window here --
             //! the next move re-arms the leading edge, which keeps the steady cadence without busy-spinning when idle. The
-            //! target is a real measure (>= 0) or the HEADER sentinel (-2); -1 means nothing pending.
+            //! target is a real measure (>= 0), the HEADER sentinel (-2) or the FOOTER sentinel (-3); -1 means nothing pending.
             if (m_pendingHoverMeasure != -1)
             {
                 const int32_t target = m_pendingHoverMeasure;
@@ -135,6 +135,10 @@ void ProofingStripModel::load()
                 if (target == mu::notation::INotationInteraction::HOVERED_MEASURE_HEADER)
                 {
                     followHeaderRegion();
+                }
+                else if (target == mu::notation::INotationInteraction::HOVERED_MEASURE_FOOTER)
+                {
+                    followFooterRegion();
                 }
                 else
                 {
@@ -662,7 +666,10 @@ void ProofingStripModel::scheduleHoverFollow(int32_t measure)
     }
 
     const bool isHeader = (measure == mu::notation::INotationInteraction::HOVERED_MEASURE_HEADER);
-    if (measure < 0 && !isHeader)
+    //! Reprise 0.37.0: the FOOTER sentinel (-3, below the last system) is a REAL target too -- it passes through to a footer
+    //! follow exactly like the header sentinel, and must NOT be dropped by the measure < 0 guard below (mirror of isHeader).
+    const bool isFooter = (measure == mu::notation::INotationInteraction::HOVERED_MEASURE_FOOTER);
+    if (measure < 0 && !isHeader && !isFooter)
     {
         return;
     }
@@ -670,7 +677,8 @@ void ProofingStripModel::scheduleHoverFollow(int32_t measure)
     //! Already showing this target -> nothing to do (and clear any stale pending so the trailing edge doesn't re-apply it).
     const bool alreadyShowing = m_hasCurrent
                                 && (isHeader ? m_currentIsHeader
-                                             : (!m_currentIsHeader && measure == m_currentMeasure));
+                                    : isFooter ? m_currentIsFooter
+                                               : (!m_currentIsHeader && !m_currentIsFooter && measure == m_currentMeasure));
     if (alreadyShowing)
     {
         m_pendingHoverMeasure = -1;
@@ -686,6 +694,10 @@ void ProofingStripModel::scheduleHoverFollow(int32_t measure)
         if (isHeader)
         {
             followHeaderRegion();
+        }
+        else if (isFooter)
+        {
+            followFooterRegion();
         }
         else
         {
@@ -745,8 +757,9 @@ void ProofingStripModel::followMeasure(int32_t measure)
     m_hasCurrent = found;
     m_currentPageIndex = newPage;
 
-    //! Leaving header mode: a measure follow (or a cleared selection) is never the header region, so drop the header flag.
+    //! Leaving header/footer mode: a measure follow (or a cleared selection) is never the header OR footer region, so drop both flags.
     m_currentIsHeader = false;
+    m_currentIsFooter = false;
 
     if (found)
     {
@@ -833,6 +846,8 @@ void ProofingStripModel::followHeaderRegion()
     }
 
     m_currentIsHeader = true;
+    //! Mutually exclusive with the footer region: entering header mode always leaves footer mode.
+    m_currentIsFooter = false;
     m_hasCurrent = true;
     m_currentMeasure = -1;
     m_currentPageIndex = page;
@@ -845,6 +860,98 @@ void ProofingStripModel::followHeaderRegion()
     m_currentMeasureIsProblem = false;
 
     //! Render the header page if the follow is the first to land on it, so the bound QML Image has a url when followChanged fires.
+    if (page >= 0)
+    {
+        ensurePageRendered(page);
+    }
+
+    emit followChanged();
+
+    return;
+}
+
+void ProofingStripModel::followFooterRegion()
+{
+    //! Reprise 0.37.0: the bottom-edge MIRROR of followHeaderRegion(). Where the header region spans [page top -> first-system
+    //! top], the FOOTER region spans [last-system bottom -> page bottom] on the LAST page, at full page width, so hovering
+    //! below the final system reveals the scanned page's bottom margin/footer -- symmetric with the header reveal at the top.
+    if (!proofingMapService() || !proofingMapService()->hasMap())
+    {
+        return;
+    }
+
+    const ProofingMap& map = proofingMapService()->map();
+
+    //! The footer region is bounded above by the LAST measure's scan bottom-Y (the measure with the MAXIMUM globalMeasureIndex
+    //! -- the final measure of the score, which sits in the bottom-most system of the last page). Its rect's bottom edge (y + h)
+    //! IS the last-system bottom -- the clean upper edge of the footer block below it. Find that measure; without it there is
+    //! nothing to anchor the footer region to. (Mirror of followHeaderRegion, which anchors to globalMeasureIndex == 0.)
+    const ProofingMeasureRect* last = nullptr;
+    for (const ProofingMeasureRect& m : map.measures)
+    {
+        if (!last || m.globalMeasureIndex > last->globalMeasureIndex)
+        {
+            last = &m;
+        }
+    }
+
+    if (!last)
+    {
+        return;
+    }
+
+    const int32_t page = last->pageIndex;
+
+    //! Footer width = that page's full sheet-image width (so the strip spans the whole page). Fall back to the last measure's
+    //! right edge if an (older) map carries no per-page dims.
+    int32_t width = 0;
+    int32_t pageHeight = 0;
+    if (page >= 0 && page < static_cast<int32_t>(map.pages.size()))
+    {
+        width = map.pages[page].imageWidth;
+        pageHeight = map.pages[page].imageHeight;
+    }
+    if (width <= 0)
+    {
+        width = last->x + last->w;
+    }
+
+    //! Region in sheet-image pixel space: [last-measure bottom-Y (y + h) -> page bottom (imageHeight)], full page width.
+    const int32_t rx = 0;
+    const int32_t ry = last->y + last->h;
+    const int32_t rw = width;
+    const int32_t rh = pageHeight - ry;
+
+    //! Nothing to show when the last measure sits flush with the page bottom (no footer strip below it) -- a short/single-system
+    //! page where the footer height is ~0, or a map with no per-page height. Keep the last follow rather than drawing a
+    //! zero/negative rect (mirror of followHeaderRegion's rh <= 0 guard at the top edge).
+    if (rw <= 0 || rh <= 0)
+    {
+        return;
+    }
+
+    const bool unchanged = m_currentIsFooter && m_hasCurrent && (m_currentPageIndex == page)
+                           && (m_rectX == rx) && (m_rectY == ry) && (m_rectW == rw) && (m_rectH == rh);
+    if (unchanged)
+    {
+        return;
+    }
+
+    m_currentIsFooter = true;
+    //! Mutually exclusive with the header region: entering footer mode always leaves header mode.
+    m_currentIsHeader = false;
+    m_hasCurrent = true;
+    m_currentMeasure = -1;
+    m_currentPageIndex = page;
+    m_rectX = rx;
+    m_rectY = ry;
+    m_rectW = rw;
+    m_rectH = rh;
+
+    //! The footer is never a bad-timing problem measure: force the red highlight off (the QML binds currentMeasureIsProblem).
+    m_currentMeasureIsProblem = false;
+
+    //! Render the footer page if the follow is the first to land on it, so the bound QML Image has a url when followChanged fires.
     if (page >= 0)
     {
         ensurePageRendered(page);
