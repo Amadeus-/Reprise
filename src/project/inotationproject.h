@@ -102,6 +102,11 @@ public:
     // auto-persists at recognition, so the save path is built at confirm time -- see ImportConfirmModel::saveConfirmedProject).
     virtual muse::io::path_t reprOriginalScanPath() const = 0;
 
+    // Reprise 0.37.0: fires when setReprBundleInfo records the scan provenance. A fresh import records it AFTER projectChanged
+    // and with no pathChanged pre-save, so consumers that gate on "is an imported scan" (the Edit-import-details button /
+    // command) subscribe to this to recompute the instant provenance is recorded, not only at the later save-as to .repr.
+    virtual muse::async::Notification reprBundleInfoChanged() const = 0;
+
     // Reprise 0.19.0: record the "Confirm the basics" result so the NEXT save embeds importconfirm.json. Called by the confirm
     // dialog's apply (Save and Continue) BEFORE save(); never on Cancel. Idempotent; carried verbatim across later saves.
     virtual void setImportConfirmState(const reprise::ImportConfirmState& state) = 0;

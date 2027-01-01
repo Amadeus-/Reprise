@@ -778,6 +778,11 @@ void NotationProject::setReprBundleInfo(const muse::io::path_t& originalScanPath
     // m_reprSkewAnglesDeg on open; this closes the WRITE side so a FRESH import's angles are persisted by doSaveRepr.
     // Empty when the source was not deskewed -> the optional skewAnglesDeg key is omitted and the bundle stays identical.
     m_reprSkewAnglesDeg = skewAnglesDeg;
+
+    // Reprise 0.37.0: announce that this project now carries scan provenance. A fresh import records it AFTER projectChanged
+    // and with no pathChanged firing pre-save, so the Edit-import-details button/command subscribe to this to re-expose the
+    // moment the scan is an imported scan (rather than only at the later save-as to .repr). Harmless to re-fire on re-record.
+    m_reprBundleInfoChanged.notify();
 }
 
 muse::io::path_t NotationProject::reprOriginalScanPath() const
@@ -785,6 +790,13 @@ muse::io::path_t NotationProject::reprOriginalScanPath() const
     // Reprise 0.35.0: the source scan recorded by setReprBundleInfo. The Confirm dialog's "Save and Continue" names the
     // first .repr from this path's base name (empty for a non-import project).
     return m_reprOriginalPath;
+}
+
+muse::async::Notification NotationProject::reprBundleInfoChanged() const
+{
+    // Reprise 0.37.0: fired at the end of setReprBundleInfo (see above). Consumers that gate on "is an imported scan"
+    // recompute on this so a fresh unsaved import exposes the Edit-import-details affordance without waiting for a save.
+    return m_reprBundleInfoChanged;
 }
 
 void NotationProject::setImportConfirmState(const reprise::ImportConfirmState& state)
