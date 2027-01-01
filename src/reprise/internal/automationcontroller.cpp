@@ -79,6 +79,9 @@
 #include "engraving/dom/durationtype.h"
 #include "engraving/dom/select.h"
 #include "engraving/dom/measure.h"
+#include "engraving/dom/measurebase.h"
+#include "engraving/dom/box.h"
+#include "engraving/dom/text.h"
 #include "engraving/dom/part.h"
 #include "engraving/dom/score.h"
 #include "engraving/dom/masterscore.h"
@@ -248,6 +251,10 @@ void AutomationController::init()
     commandDispatcher()->onRequest<GetSelectionCommand>(
         this, std::function<muse::RetVal<GetSelectionCommand::Output>()>(
             [this]() { return getSelection(); }));
+
+    commandDispatcher()->onRequest<GetFrameTextsCommand>(
+        this, std::function<muse::RetVal<GetFrameTextsCommand::Output>()>(
+            [this]() { return getFrameTexts(); }));
 
     commandDispatcher()->onRequest<UndoStateCommand>(
         this, std::function<muse::RetVal<UndoStateCommand::Output>()>(
@@ -1417,6 +1424,144 @@ muse::RetVal<GetSelectionCommand::Output> AutomationController::getSelection()
     }
 
     out.elementsJson = QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact)).toStdString();
+    out.ok = true;
+
+    return RV::make_ok(out);
+}
+
+//! Reprise 0.38.0 (footer text observability): read the score's title/text frames (VBoxes) and the text they carry, so a
+//! Reprise-Tester can confirm the footer credit landed in the native footer VBox AND the title frame still built. Mirrors
+//! getSelection: read-only, --test-gated, returns make_ok with isScoreOpen=false rather than an error when no score is open.
+muse::RetVal<GetFrameTextsCommand::Output> AutomationController::getFrameTexts()
+{
+    using RV = muse::RetVal<GetFrameTextsCommand::Output>;
+
+    GetFrameTextsCommand::Output out;
+
+    if (!testModeActive())
+    {
+        out.error = "dev-only tool: refused outside --test mode";
+        return RV::make_ok(out);
+    }
+
+    const notation::INotationPtr notation = projectSession() ? projectSession()->currentNotation() : nullptr;
+    if (!notation)
+    {
+        out.ok = true;   // not an error: just no score open
+        return RV::make_ok(out);
+    }
+
+    engraving::Score* score = notation->elements() ? notation->elements()->msScore() : nullptr;
+    if (!score)
+    {
+        out.ok = true;
+        return RV::make_ok(out);
+    }
+
+    out.isScoreOpen = true;
+
+    auto styleName = [](engraving::TextStyleType t) -> QString
+    {
+        switch (t)
+        {
+        case engraving::TextStyleType::TITLE:      return "title";
+        case engraving::TextStyleType::SUBTITLE:   return "subtitle";
+        case engraving::TextStyleType::COMPOSER:   return "composer";
+        case engraving::TextStyleType::LYRICIST:   return "lyricist";
+        case engraving::TextStyleType::TRANSLATOR: return "translator";
+        case engraving::TextStyleType::FRAME:      return "frame";
+        case engraving::TextStyleType::DEFAULT:    return "default";
+        default:                                   return "other";
+        }
+    };
+
+    auto alignName = [](engraving::AlignH h) -> QString
+    {
+        switch (h)
+        {
+        case engraving::AlignH::LEFT:    return "left";
+        case engraving::AlignH::RIGHT:   return "right";
+        case engraving::AlignH::HCENTER: return "center";
+        case engraving::AlignH::JUSTIFY: return "justify";
+        default:                         return "left";
+        }
+    };
+
+    const engraving::MeasureBase* firstMb = score->first();
+
+    QJsonArray frames;
+    int frameIndex = 0;
+    for (const engraving::MeasureBase* mb = firstMb; mb; mb = mb->next())
+    {
+        if (!(mb->isVBox() || mb->isTBox()))
+        {
+            continue;
+        }
+
+        const bool isTitleFrame = (mb == firstMb);
+
+        QJsonArray texts;
+        QStringList plainTexts;
+        QString firstAlign;
+        for (const engraving::EngravingItem* e : mb->el())
+        {
+            if (!e || !e->isText())
+            {
+                continue;
+            }
+
+            const engraving::Text* txt = engraving::toText(e);
+            const QString plain = txt->plainText().toQString();
+            if (plain.isEmpty())
+            {
+                continue;
+            }
+
+            const QString alignH = alignName(txt->align().horizontal);
+            QJsonObject to;
+            to["style"] = styleName(txt->textStyleType());
+            to["text"] = plain;
+            to["alignH"] = alignH;
+            texts.append(to);
+            plainTexts << plain;
+            if (firstAlign.isEmpty())
+            {
+                firstAlign = alignH;
+            }
+        }
+
+        const bool hasText = !plainTexts.isEmpty();
+        const bool isFooterFrame = (!isTitleFrame && hasText);
+
+        QJsonObject fo;
+        const engraving::Fraction tick = mb->tick();
+        fo["tick"] = QString("%1/%2").arg(tick.numerator()).arg(tick.denominator());
+        fo["index"] = frameIndex;
+        fo["isTitleFrame"] = isTitleFrame;
+        fo["isFooterFrame"] = isFooterFrame;
+        fo["texts"] = texts;
+        frames.append(fo);
+
+        if (isTitleFrame)
+        {
+            out.hasTitleFrame = true;
+            if (hasText)
+            {
+                out.titleText = plainTexts.join(" / ").toStdString();
+            }
+        }
+        else if (isFooterFrame && !out.hasFooterText)
+        {
+            out.hasFooterText = true;
+            out.footerText = plainTexts.join(" / ").toStdString();
+            out.footerAlign = firstAlign.toStdString();
+        }
+
+        ++frameIndex;
+    }
+
+    out.frameCount = frameIndex;
+    out.framesJson = QString::fromUtf8(QJsonDocument(frames).toJson(QJsonDocument::Compact)).toStdString();
     out.ok = true;
 
     return RV::make_ok(out);

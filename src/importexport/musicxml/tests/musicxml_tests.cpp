@@ -28,6 +28,9 @@
 #include "engraving/dom/chord.h"
 #include "engraving/dom/jump.h"
 #include "engraving/dom/measure.h"
+#include "engraving/dom/measurebase.h"
+#include "engraving/dom/box.h"
+#include "engraving/dom/text.h"
 #include "engraving/dom/note.h"
 #include "engraving/dom/marker.h"
 #include "engraving/dom/masterscore.h"
@@ -359,6 +362,146 @@ void MusicXml_Tests::musicXmlImportTestRef(const muse::io::path_t& fileName)
     fixupScore(score);
     score->doLayout();
     EXPECT_TRUE(ScoreComp::saveCompareScore(score, fileName + ".mscx", XML_IO_DATA_DIR + fileName + "_ref.mscx"));
+    delete score;
+}
+
+//---------------------------------------------------------
+//   Reprise 0.38.0 footer-text import routing
+//---------------------------------------------------------
+
+namespace {
+//! One text found inside a title/text frame (VBox) of an imported score.
+struct RepriseFrameText {
+    int frameIndex = 0;
+    bool firstFrame = false;
+    TextStyleType style = TextStyleType::DEFAULT;
+    String text;
+    AlignH alignH = AlignH::LEFT;
+};
+
+//! Walk every title/text frame (VBox/TBox) of the score and collect its non-empty Text children.
+static std::vector<RepriseFrameText> collectRepriseFrameTexts(MasterScore* score)
+{
+    std::vector<RepriseFrameText> out;
+    MeasureBase* first = score->first();
+    int frameIndex = 0;
+    for (MeasureBase* mb = first; mb; mb = mb->next()) {
+        if (!(mb->isVBox() || mb->isTBox())) {
+            continue;
+        }
+        for (const EngravingItem* e : mb->el()) {
+            if (!e || !e->isText()) {
+                continue;
+            }
+            const Text* txt = toText(e);
+            if (txt->plainText().isEmpty()) {
+                continue;
+            }
+            RepriseFrameText ft;
+            ft.frameIndex = frameIndex;
+            ft.firstFrame = (mb == first);
+            ft.style = txt->textStyleType();
+            ft.text = txt->plainText();
+            ft.alignH = txt->align().horizontal;
+            out.push_back(ft);
+        }
+        ++frameIndex;
+    }
+    return out;
+}
+} // namespace
+
+//! Reprise 0.38.0: an import whose ONLY credits are credit-type="footer" must STILL build the native title frame
+//! (trap a -- the createDefaultHeader gate now keys off "no non-footer credits") AND route each footer credit into a
+//! SEPARATE footer VBox after the measures, with alignment derived from default-x via alignForCreditWords (trap c --
+//! deterministic routing off the explicit footer type, not y-position). Two footer credits (far-left default-x and
+//! far-right default-x) prove the alignment is read from default-x regardless of the exact page width.
+TEST_F(MusicXml_Tests, repriseFooterRouting) {
+    MScore::debugMode = true;
+    setValue(PREF_IMPORT_MUSICXML_INFERTEXT, Val(true));
+
+    MasterScore* score = readScore(XML_IO_DATA_DIR + "testRepriseFooter.xml");
+    ASSERT_TRUE(score);
+    fixupScore(score);
+    score->doLayout();
+
+    MeasureBase* first = score->first();
+    ASSERT_TRUE(first);
+    //! Trap a: the title frame must still be built even though a (footer) credit is present.
+    ASSERT_TRUE(first->isVBox()) << "title VBox must be built when only footer credits are present";
+
+    const std::vector<RepriseFrameText> texts = collectRepriseFrameTexts(score);
+
+    //! The title frame carries the title + composer from the metadata (createDefaultHeader ran).
+    bool titleInFirstFrame = false;
+    bool composerInFirstFrame = false;
+    for (const RepriseFrameText& ft : texts) {
+        if (ft.firstFrame && ft.style == TextStyleType::TITLE && ft.text == u"Footer Test Title") {
+            titleInFirstFrame = true;
+        }
+        if (ft.firstFrame && ft.style == TextStyleType::COMPOSER && ft.text == u"Test Composer") {
+            composerInFirstFrame = true;
+        }
+    }
+    EXPECT_TRUE(titleInFirstFrame) << "the title VBox must carry the work-title";
+    EXPECT_TRUE(composerInFirstFrame) << "the title VBox must carry the composer";
+
+    //! Trap c: each footer line landed in a NON-title frame (a footer VBox), NOT the title frame; alignment from default-x.
+    bool leftFooterInFooterFrame = false;
+    bool rightFooterInFooterFrame = false;
+    bool footerLeakedIntoTitle = false;
+    for (const RepriseFrameText& ft : texts) {
+        const bool isFooterLine = (ft.text == u"Left footer line" || ft.text == u"Right footer line");
+        if (isFooterLine && ft.firstFrame) {
+            footerLeakedIntoTitle = true;
+        }
+        if (!ft.firstFrame && ft.text == u"Left footer line") {
+            leftFooterInFooterFrame = true;
+            EXPECT_EQ(ft.alignH, AlignH::LEFT) << "far-left default-x footer must align LEFT";
+        }
+        if (!ft.firstFrame && ft.text == u"Right footer line") {
+            rightFooterInFooterFrame = true;
+            EXPECT_EQ(ft.alignH, AlignH::RIGHT) << "far-right default-x footer must align RIGHT";
+        }
+    }
+    EXPECT_TRUE(leftFooterInFooterFrame) << "the left footer credit must land in a footer VBox";
+    EXPECT_TRUE(rightFooterInFooterFrame) << "the right footer credit must land in a footer VBox";
+    EXPECT_FALSE(footerLeakedIntoTitle) << "a footer credit must NOT scatter into the title frame";
+
+    delete score;
+}
+
+//! Reprise 0.38.0 regression: a short copyright (c) line (no explicit credit-type; classified as rights via
+//! isLikelyRightsText) must STILL become the copyright metadata, NOT a footer VBox text -- the footer routing keys off
+//! the explicit credit-type="footer" only and must not swallow a rights line. The title frame + lyricist still build.
+TEST_F(MusicXml_Tests, repriseFooterRightsRegression) {
+    MScore::debugMode = true;
+    setValue(PREF_IMPORT_MUSICXML_INFERTEXT, Val(true));
+
+    MasterScore* score = readScore(XML_IO_DATA_DIR + "testRepriseFooterRights.xml");
+    ASSERT_TRUE(score);
+    fixupScore(score);
+    score->doLayout();
+
+    //! The (c) line became the copyright metadata (rights path), not a footer text.
+    const String copyright = score->metaTag(u"copyright");
+    EXPECT_TRUE(copyright.contains(u"2027 Test Composer")) << "a short copyright line must classify as Rights -> copyright metadata";
+
+    //! The title / lyricist metadata is untouched by the rights line (not wiped). (As upstream, a non-footer credit
+    //! present suppresses the default title FRAME, so we assert the preserved METADATA, not a built frame, here.)
+    EXPECT_TRUE(score->metaTag(u"workTitle").contains(u"Rights Regression Title")) << "title metadata must survive a rights line";
+    EXPECT_TRUE(score->metaTag(u"lyricist").contains(u"Test Lyricist")) << "lyricist metadata must survive a rights line";
+
+    //! The (c) line must NOT have been routed into a footer/frame VBox (footer routing is by explicit type only).
+    const std::vector<RepriseFrameText> texts = collectRepriseFrameTexts(score);
+    bool rightsLeakedIntoFrame = false;
+    for (const RepriseFrameText& ft : texts) {
+        if (ft.text.contains(u"2027 Test Composer")) {
+            rightsLeakedIntoFrame = true;
+        }
+    }
+    EXPECT_FALSE(rightsLeakedIntoFrame) << "the copyright line must NOT appear as a footer/frame text";
+
     delete score;
 }
 

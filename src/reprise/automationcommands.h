@@ -611,6 +611,50 @@ struct GetSelectionCommand {
     };
 };
 
+//! NOTE Reprise dev MCP/API read-only query (0.38.0, footer text): the score's TITLE/TEXT FRAMES (VBoxes) and the text they
+//! carry. Before this there was NO MCP accessor for frame/VBox text -- get-selection exposes element type/tick but not the
+//! text CONTENT of a title/footer frame. This walks the score's MeasureBase list, and per VBox frame reports its tick, its
+//! position (first frame == title frame; a non-first frame == footer frame) and its texts {style, text, alignH}. It also
+//! fills convenience fields so a Reprise-Tester can confirm the 0.38.0 footer routing in one read: the title frame still
+//! built (hasTitleFrame/titleText) AND the imported footer credit landed in the native footer VBox (hasFooterText /
+//! footerText / footerAlign = left|center|right). `framesJson` is the full JSON array encoded as a string. Read-only,
+//! --test-gated (mirrors get-selection).
+struct GetFrameTextsCommand {
+    static const inline auto id = muse::rcommand::Command("command://score/get-frame-texts");
+    static const inline auto title = muse::MnemonicString("action", "Get frame texts");
+    static const inline auto description = muse::TranslatableString("action", "Get the score's title/text frame (VBox) texts, styles and alignment");
+    static const inline auto availabilities = muse::rcommand::Availability::API;
+    static const inline auto annotations = muse::rcommand::Annotation::ReadOnly;
+
+    struct Output {
+        bool ok = false;
+        std::string error;
+        bool isScoreOpen = false;
+        int frameCount = 0;
+        bool hasTitleFrame = false;
+        std::string titleText;       // the first (title) frame's texts, joined by " / "
+        bool hasFooterText = false;
+        std::string footerText;      // the footer frame's texts, joined by " / "
+        std::string footerAlign;     // horizontal alignment of the footer text: left / center / right / justify
+        std::string framesJson;      // [{tick,index,isTitleFrame,isFooterFrame,texts:[{style,text,alignH}]}]
+    };
+
+    using O = GetFrameTextsCommand::Output;
+    static const inline auto output = std::tuple {
+        muse::rcommand::Field{ "ok", &O::ok, "Whether the frames were read" },
+        muse::rcommand::Field{ "error", &O::error, "Error message (empty on success)" },
+        muse::rcommand::Field{ "isScoreOpen", &O::isScoreOpen, "Whether a score is currently open" },
+        muse::rcommand::Field{ "frameCount", &O::frameCount, "Number of text/title frames (VBoxes) found" },
+        muse::rcommand::Field{ "hasTitleFrame", &O::hasTitleFrame, "Whether the score's first frame is a title VBox" },
+        muse::rcommand::Field{ "titleText", &O::titleText, "The title frame's texts, joined by ' / ' (empty if none)" },
+        muse::rcommand::Field{ "hasFooterText", &O::hasFooterText, "Whether a non-title footer VBox carrying text was found" },
+        muse::rcommand::Field{ "footerText", &O::footerText, "The footer frame's texts, joined by ' / ' (empty if none)" },
+        muse::rcommand::Field{ "footerAlign", &O::footerAlign, "Footer text horizontal alignment: left / center / right / justify" },
+        muse::rcommand::Field{ "framesJson", &O::framesJson,
+                               "JSON array: [{tick,index,isTitleFrame,isFooterFrame,texts:[{style,text,alignH}]}]" },
+    };
+};
+
 //! NOTE Reprise dev MCP/API read-only query: the notation UNDO/REDO stack -- canUndo/canRedo, the top undo + redo action
 //! labels, the total action count and current index, and whether the stack is clean. Reads muse's INotationUndoStack.
 //! Pairs with the (non-exposed) Undo/Redo commands so the harness can confirm an edit landed + is reversible. Read-only.

@@ -939,7 +939,23 @@ VBox* MusicXmlParserPass1::createAndAddVBoxForCreditWords(Score* score, Fraction
 
 static bool mustAddWordToVbox(const String& creditType)
 {
+    // Reprise §8 divergence (re-check on +Update): a credit-type=="footer" (emitted by the Audiveris fork's footer route)
+    // IS added to a vbox (it is routed deterministically to the footer vbox by the header/footer split in addCreditWords,
+    // never by y-position guessing); only copyright and page-number are still kept out, as before.
     return creditType != u"rights" && creditType != u"page number";
+}
+
+// Reprise §8 divergence (re-check on +Update): true when any credit is NOT an explicit footer credit. A footer-only
+// import must still build the native title frame (createDefaultHeader), so the createMeasuresAndVboxes gate keys off
+// THIS (not crWords.empty()) -- a lone footer credit no longer suppresses the title/composer/lyricist frame.
+static bool hasNonFooterCredit(const CreditWordsList& crWords)
+{
+    for (const CreditWords* w : crWords) {
+        if (w && w->type != u"footer") {
+            return true;
+        }
+    }
+    return false;
 }
 
 //---------------------------------------------------------
@@ -1047,7 +1063,13 @@ static VBox* addCreditWords(Score* score, const CreditWordsList& crWords, const 
     std::vector<const CreditWords*> footerWords;
     for (const CreditWords* w : crWords) {
         if (w->page == 1) {
-            if (w->defaultY > (pageSize.height() / 2)) {
+            // Reprise §8 divergence (re-check on +Update): an explicit credit-type=="footer" is ALWAYS routed to the
+            // footer vbox, deterministically, regardless of its default-y. Upstream splits header/footer purely by
+            // y-position (defaultY > pageHeight/2); a footer credit whose default-y lands in the top half would
+            // otherwise scatter into the title frame. Non-footer credits keep the upstream y-position split.
+            if (w->type == u"footer") {
+                footerWords.push_back(w);
+            } else if (w->defaultY > (pageSize.height() / 2)) {
                 headerWords.push_back(w);
             } else {
                 footerWords.push_back(w);
@@ -1174,7 +1196,11 @@ void MusicXmlParserPass1::createMeasuresAndVboxes(Score* score,
                                                   const CreditWordsList& crWords,
                                                   const Size& pageSize)
 {
-    if (crWords.empty()) {
+    // Reprise §8 divergence (re-check on +Update): build the default title frame when there are NO NON-footer credits
+    // (was `crWords.empty()`). A footer-only import (the Audiveris footer route emits just a credit-type="footer") would
+    // otherwise suppress the title/composer/lyricist frame, because ANY credit used to skip createDefaultHeader. The
+    // footer credit itself is still routed into the native footer vbox by addCreditWords below.
+    if (!hasNonFooterCredit(crWords)) {
         createDefaultHeader(score);
     }
 

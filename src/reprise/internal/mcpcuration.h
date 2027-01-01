@@ -107,6 +107,7 @@ inline const std::set<std::string>& mcpAllowlistPaths()
         "reprise/set-control-property",   // POWERFUL: mutating, --test-gated (runtime-refuses outside --test)
         "reprise/invoke-method",          // POWERFUL: mutating, --test-gated (runtime-refuses outside --test)
         "score/get-selection",
+        "score/get-frame-texts",          // 0.38.0: read title/footer VBox texts + alignment (footer-text observability)
         "reprise/undo-state",
         // 0.21.0 dev-only (--test gated) AUTOMATION surface (W3: BREADTH): synthetic mouse, modal/popup detection,
         // curated command dispatch, log tail, prefs get/set, window activate, event capture, OMR import cancel, region capture

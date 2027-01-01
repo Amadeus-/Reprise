@@ -104,18 +104,25 @@ static bool hasElementChild(const XmlNode* n)
     return false;
 }
 
+//! Forward decl: a credit carrying an explicit <credit-type>footer</credit-type> (defined with the credit apparatus
+//! below). stripGeometry needs it to PRESERVE the footer credit's default-x/default-y, which the importer reads for the
+//! footer VBox's alignment (Reprise 0.38.0).
+static bool isFooterCredit(const XmlNode* n);
+
 //! Strip geometry recursively: remove position + bezier attributes on every element, the <measure width> attribute,
 //! the <print> break attributes, and the whole geometry-block subtrees. A <print> left with no attributes AND no
 //! element children (e.g. one that carried only system-layout + staff-layout) is dropped; a <print> still carrying a
 //! non-geometry child (e.g. <measure-numbering>) is kept, reduced to that. A <defaults> left with no element children
-//! (its scaling + page-layout removed) is dropped; one still carrying fonts (e.g. <lyric-font>) is kept. By the time
-//! this runs the credit handling has already dropped every <credit> from the tree, so none reaches here.
-static void stripGeometry(XmlNode* n)
+//! (its scaling + page-layout removed) is dropped; one still carrying fonts (e.g. <lyric-font>) is kept.
+//! Reprise 0.38.0: a surviving credit-type="footer" credit NOW reaches here (it is kept through the credit apparatus);
+//! its subtree is stripped with `preservePosition` so the footer credit-words KEEP default-x/default-y -- the importer
+//! reads default-x to derive the footer VBox alignment (L/C/R). All other credits were already dropped upstream.
+static void stripGeometry(XmlNode* n, bool preservePosition = false)
 {
     std::vector<std::pair<QString, QString> > keptAttrs;
     for (std::pair<QString, QString>& a : n->attrs)
     {
-        if (isPositionAttr(a.first) || isBezierAttr(a.first))
+        if ((isPositionAttr(a.first) && !preservePosition) || isBezierAttr(a.first))
         {
             continue;
         }
@@ -144,7 +151,9 @@ static void stripGeometry(XmlNode* n)
                 continue;
             }
 
-            stripGeometry(k.get());
+            //! Keep position attrs inside a footer credit's subtree (its default-x drives the importer's footer alignment).
+            const bool childPreserve = preservePosition || (k->name == "credit" && isFooterCredit(k.get()));
+            stripGeometry(k.get(), childPreserve);
 
             if (k->name == "print" && k->attrs.empty() && !hasElementChild(k.get()))
             {
@@ -225,6 +234,25 @@ static bool isBoilerplateCredit(const QString& text)
     for (const QString& term : kBoilerplate)
     {
         if (text.contains(term, Qt::CaseInsensitive))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+//! Reprise 0.38.0 (footer text): true when a <credit> carries an explicit <credit-type>footer</credit-type> (emitted by
+//! the Audiveris fork's footer route). Such a credit is NOT title-frame material: the stripper carves it out of the whole
+//! credit apparatus (so it never trips the anyCredit rebuild that drops title/work/creator metadata) AND exempts it from
+//! the anyCredit rebuild's credit drop, leaving its node intact in the output for MuseScore's importer to route into the
+//! native footer VBox. Checks the credit's DIRECT children only (matches how collectCredit reads credit-type).
+static bool isFooterCredit(const XmlNode* n)
+{
+    for (const std::unique_ptr<XmlNode>& k : n->kids)
+    {
+        if (k->kind == XmlNode::Element && k->name == "credit-type"
+            && innerText(k.get()).trimmed().compare("footer", Qt::CaseInsensitive) == 0)
         {
             return true;
         }
@@ -1706,6 +1734,16 @@ QByteArray ScanGeometryStripper::stripBytes(const QByteArray& xml)
             continue;
         }
 
+        //! Reprise 0.38.0 (footer text): carve an explicit credit-type="footer" OUT of the whole credit apparatus BEFORE
+        //! `anyCredit` is set. A footer-only scan then leaves `anyCredit` false (the rebuild that WIPES title/work/creator
+        //! metadata never runs), and the footer credit passes through untouched for the importer to route into the native
+        //! footer VBox. This carve-out sits before the A1 positional footer-drop and the A2 boilerplate-drop below, so a
+        //! real footer credit can never be deleted by either. (Was the 2027-01-01 metadata-wipe incident.)
+        if (isFooterCredit(k.get()))
+        {
+            continue;
+        }
+
         anyCredit = true;
 
         CreditData data;
@@ -1846,11 +1884,14 @@ QByteArray ScanGeometryStripper::stripBytes(const QByteArray& xml)
         for (std::unique_ptr<XmlNode>& k : scoreRoot->kids)
         {
             if (k->kind == XmlNode::Element
-                && (k->name == "credit" || k->name == "work"
+                && ((k->name == "credit" && !isFooterCredit(k.get())) || k->name == "work"
                     || k->name == "movement-title" || k->name == "movement-number"))
             {
-                continue;                               // drop: credits removed; work/movement-* re-injected from slots
+                continue;                               // drop NON-footer credits; work/movement-* re-injected from slots
             }
+            //! Reprise 0.38.0 (footer text): a credit-type="footer" reaching here (a STOCK/pre-X2 scan that also carried
+            //! title/composer credits, so anyCredit fired) is KEPT in the rebuilt output -- the footer must survive to the
+            //! importer even when the fallback rebuild runs for the other credits.
 
             if (k->kind == XmlNode::Element && k->name == "identification")
             {

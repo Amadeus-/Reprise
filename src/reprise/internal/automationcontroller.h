@@ -111,6 +111,10 @@ private:
     //! Read the live notation selection (none/single/range/list + per-element type/tick/staff, pitch for notes).
     muse::RetVal<GetSelectionCommand::Output> getSelection();
 
+    //! Read the score's title/text frames (VBoxes): per-frame texts + styles + alignment, plus title/footer convenience
+    //! fields (0.38.0 footer text observability). Read-only, --test-gated.
+    muse::RetVal<GetFrameTextsCommand::Output> getFrameTexts();
+
     //! Read the notation undo/redo stack state (canUndo/canRedo, top labels, depth, clean).
     muse::RetVal<UndoStateCommand::Output> undoState();
 

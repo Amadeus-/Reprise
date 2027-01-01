@@ -8,6 +8,16 @@ below `1.0.0` is pre-release.
 
 ## [Unreleased]
 
+## [0.38.0] — 2027-01-01
+
+### Added
+- **Footer text on a scanned page is now recognized and placed in the score's footer, instead of being lost or scattered into the lyrics.** License lines, attributions and engraving notes printed along the bottom of the first page — the kind of text optical recognition used to mis-read as stray single-staff lyrics — are now captured as footer text and placed in the score's footer frame (just above the page's copyright line), with their left / center / right alignment carried over from the scan. The title, subtitle, composer and lyricist frame is still built exactly as before, so adding a footer never wipes or suppresses the title block. (Footer recognition itself happens in the Audiveris engine fork; this release adds the Reprise side that routes the footer into MuseScore's native footer frame.)
+
+### Internal
+- The scan pre-processor now carves an explicit footer credit out of its title/metadata rebuild so a footer-only scan can never trigger the rebuild that would otherwise drop the title, composer and lyricist (the 2027-01-01 metadata-wipe case), and preserves the footer credit's position so its alignment survives to import.
+- The MusicXML importer gate that builds the default title frame now keys off "no non-footer credits" rather than "no credits at all", and the header/footer split routes an explicit footer credit into the footer frame deterministically by its credit type rather than by guessing from its vertical position. Tracked as a new §8 divergence in the shared upstream import code, to be re-checked on each upstream sync.
+- New developer/test read-only automation tool `score.get-frame-texts` exposes the title/footer frame texts, their styles and alignment over the test-only MCP surface, so the footer import can be driven and verified headlessly. Absent from normal release builds.
+
 ## [0.37.0] — 2026-12-31
 
 ### Added

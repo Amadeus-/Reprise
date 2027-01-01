@@ -11,7 +11,7 @@ or image of sheet music, runs optical music recognition (OMR) with
 workflow to correct the result and export clean **MusicXML** — or hand the score
 onward to MuseScore to finish.
 
-> **Pre-release (0.37.0) — work in progress.** Reprise is early software under
+> **Pre-release (0.38.0) — work in progress.** Reprise is early software under
 > active development. Expect rough edges and changing behavior.
 
 See [`CHANGELOG.md`](CHANGELOG.md) for the version history.
@@ -171,6 +171,10 @@ release nor its development branch). This is a **living list**, extended as we a
 - **Octave (8va/8vb) lines** — reads the full dashed extent of an octave-shift line so it imports as a
   complete start-and-stop spanner instead of an orphan start that MuseScore silently drops, and attaches
   it to the correct staff of a grand staff.
+- **Footer text** — recognizes bottom-of-page footer lines (licenses, attributions, engraving notes) that
+  were previously read as scattered lyrics, and emits them as explicitly-typed footer credits. Reprise
+  places each one in the score's footer frame with its scan alignment (left / center / right) preserved,
+  without disturbing the title, composer, or lyricist.
 
 ## Building & running
 
